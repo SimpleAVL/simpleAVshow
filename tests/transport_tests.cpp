@@ -82,7 +82,7 @@ int main() {
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 8, out);
             near(out[4], .3, "last sample before hold");
             for (int i = 3; i < 8; ++i) near(out[i * 2], (.1 + .1 * i) * (fade - (i - 2)) / fade, "held normal audio fades out past the hold");
-            play(t); render(t, 1, out); near(out[0], .4 / fade, "normal audio resumes from hold position, fading in");
+            play(t); render(t, 1, out); near(out[0], .4 / fade + .8 * (fade - 6) / fade, "normal audio resumes from hold position, fading in over the ended tail");
         }},
         {"manual pause preserves async source", [] {
             Transport t; t.configure(show()); play(t); std::vector<float> out; render(t, 2, out);
@@ -93,9 +93,9 @@ int main() {
             auto p = show(); p->clips[0].duration = 10;
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 2, out);
             t.command({Action::Seek, 6}); render(t, 1, out); near(out[0], .3, "source retained on interior seek"); expect(t.position() == 7, "show seeks independently");
-            t.command({Action::Seek, 12}); render(t, 8, out); near(out[0], .4 * (fade - 1) / fade, "exterior seek fades the async source out"); near(out[10], 0, "fade ends with the source");
+            t.command({Action::Seek, 12}); render(t, 8, out); near(out[0], .4 * (fade - 1) / fade, "exterior seek fades the async source out"); near(out[10], .8 * (fade - 6) / fade, "past the source end the tail holds its last sample");
             expect(t.asyncVoices() == 0, "no lingering async voice");
-            t.command({Action::Seek, 1}); render(t, 1, out); near(out[0], .2, "inactive clip starts at seek position");
+            t.command({Action::Seek, 1}); render(t, 1, out); near(out[0], .2 + .8 * (fade - 9) / fade, "inactive clip starts at seek position over the old tail");
         }},
         {"seek to exclusive clip end stops paused async voice", [] {
             auto p = show(); p->clips[0].duration = 6; Transport t; t.configure(p); play(t);
@@ -106,8 +106,8 @@ int main() {
             auto p = show(); p->markers.push_back({"hold", "Hold", 1, true}); p->clips[0].loop = true;
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 100, out);
             near(out[198], .4, "loop wraps through source on hold"); expect(t.position() == 1, "show remains held"); expect(t.asyncVoices() == 1, "loop still active");
-            p = show(); p->markers.push_back({"hold", "Hold", 1, true}); t.configure(p); play(t); render(t, 100, out);
-            near(out[198], 0, "one-shot ends"); expect(t.asyncVoices() == 0, "one-shot is finished"); play(t); render(t, 1, out); near(out[0], 0, "one-shot does not restart on resume");
+            p = show(); p->markers.push_back({"hold", "Hold", 1, true}); t.configure(p); play(t); render(t, 8 + fade, out);
+            near(out[16], .8 * (fade - 1) / fade, "one-shot ramps down from its last sample"); near(out[(8 + fade - 1) * 2], 0, "one-shot ends"); expect(t.asyncVoices() == 0, "one-shot is finished"); play(t); render(t, 1, out); near(out[0], 0, "one-shot does not restart on resume");
         }},
         {"arrival and resume MIDI fire once; seeks do not send", [] {
             auto p = show(false); p->markers = {{"arrive", "Arrival", 2, true, MidiTiming::Arrival, {0x90, 60, 100}},
@@ -135,8 +135,8 @@ int main() {
         {"Stop All stops ambience without resetting show time", [] {
             Transport t; t.configure(show()); play(t); std::vector<float> out; render(t, 2, out); t.command({Action::StopAll}); render(t, fade + 4, out);
             expect(t.position() == 2 && t.state() == State::Stopped && t.asyncVoices() == 0, "hard stop state");
-            for (int i = 0; i < 6; ++i) near(out[i * 2], (.3 + .1 * i) * (fade - 1 - i) / fade, "Stop All fades out");
-            for (int i = 12; i < (fade + 4) * 2; ++i) near(out[i], 0, "silence after the fade");
+            for (int i = 0; i < fade; ++i) near(out[i * 2], (i < 6 ? .3 + .1 * i : .8) * (fade - 1 - i) / fade, "Stop All fades out, holding the source's last sample past its end");
+            for (int i = fade * 2; i < (fade + 4) * 2; ++i) near(out[i], 0, "silence after the fade");
         }},
         {"show end stops all voices", [] {
             auto p = show(); p->duration = 4; p->clips[0].duration = 4; p->clips[0].loop = true;
@@ -216,7 +216,7 @@ int main() {
         {"large unsorted timelines schedule boundaries without fixed capacities", [] {
             auto p = show(false); p->clips.clear(); p->duration = frames(48 * 3600);
             for (int i = 700; i >= 0; --i) {
-                Clip c; c.track = 0; c.start = i * 2; c.duration = 1; c.audio = audio({.1f}); p->clips.push_back(c);
+                Clip c; c.track = 0; c.start = i * 2; c.duration = 1; c.audio = audio({.1f, 0.f}); p->clips.push_back(c);
                 p->markers.push_back({"m", "Cue", i * 2, false, MidiTiming::Arrival, {0xfa}});
             }
             Transport t; t.configure(p); play(t); std::vector<float> out(2804);
@@ -513,6 +513,26 @@ int main() {
             check(300, [&](Frame k) { return (k < fade ? (400 + k) / 1000. * out(k) : 0.) + (600 + k) / 1000. * (k < 200 ? in(k) : out(k - 200)); },
                 "a clip cut by its timeline end fades out past it");
             expect(t.position() == 900, "fades never move show time");
+        }},
+        {"a one-shot ending mid-waveform ramps to silence instead of clicking", [] {
+            const auto tail = [](Frame k) { return static_cast<double>(fade - 1 - std::min<Frame>(k, fade - 1)) / fade; }; // Gain k frames past the end.
+            const auto ramp = [](Frame i) { return .5 + i / 2000.; };
+            auto data = std::make_shared<AudioData>(); for (int i = 0; i < 1000; ++i) data->samples.insert(data->samples.end(), {static_cast<float>(ramp(i)), static_cast<float>(ramp(i))});
+            auto p = show(false); p->duration = 3000; p->clips[0].duration = 2000; p->clips[0].audio = data;
+            Transport t; t.configure(p); play(t); std::vector<float> out((1000 + fade + 10) * 2);
+            checkedRender(t, out.data(), 1000 + fade + 10, 2);
+            for (Frame k = 0; k < 1000; ++k) near(out[k * 2], ramp(k), "the source plays unaltered to its last frame");
+            for (Frame k = 0; k < fade + 10; ++k) near(out[(1000 + k) * 2], ramp(999) * tail(k), "past its end the last frame ramps to silence");
+            for (Frame k = 1000; k < 1000 + fade + 10; ++k) expect(std::abs(out[k * 2] - out[(k - 1) * 2]) <= ramp(999) / fade + 1e-5, "no step at the source end");
+            // A cut shortly before the end: its release runs into the end and holds the last frame.
+            t.configure(p); play(t); checkedRender(t, out.data(), 995, 2); t.command({Action::Pause});
+            checkedRender(t, out.data(), fade + 5, 2);
+            for (Frame k = 0; k < fade + 5; ++k) near(out[k * 2], ramp(std::min<Frame>(995 + k, 999)) * tail(k), "a release crossing the source end holds its last frame");
+            // A streamed source ends the same way.
+            auto storage = std::make_shared<PatternStorage>(1000); p->clips[0].audio = diskAudio(storage);
+            t.configure(p); play(t); checkedRender(t, out.data(), 1000 + fade + 10, 2);
+            near(out[999 * 2], PatternStorage::value(999), "the streamed source plays to its last frame");
+            for (Frame k = 0; k < fade + 10; ++k) near(out[(1000 + k) * 2], PatternStorage::value(999) * tail(k), "a streamed one-shot ramps to silence");
         }},
         {"a release tail that misses on disk ends silently without waiting", [] {
             auto storage = std::make_shared<PatternStorage>(frames(60)); const Frame end = 4 * AudioBuffer::blockFrames;

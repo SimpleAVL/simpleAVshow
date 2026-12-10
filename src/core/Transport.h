@@ -94,7 +94,9 @@ private:
         std::size_t volumeKey = 0, balanceKey = 0; double pan = 2, leftGain = 1, rightGain = 1, gain = 0;
     };
     // A cut voice keeps reading its source past the cut, fading from its last gains to silence.
-    struct Release { Frame source = 0; double gain = 0, leftGain = 1, rightGain = 1; int frames = 0; };
+    // A one-shot source has nothing past its end: the tail holds its last frame (left, right) instead,
+    // so a file ending mid-waveform ramps to silence rather than stepping there with a click.
+    struct Release { Frame source = 0; double gain = 0, leftGain = 1, rightGain = 1; int frames = 0; float left = 0, right = 0; bool hold = false; };
     std::shared_ptr<const Show> show_;
     std::vector<Voice> voices_;
     std::vector<Release> releases_;

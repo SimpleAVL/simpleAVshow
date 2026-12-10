@@ -71,10 +71,10 @@ void Transport::cut(std::size_t i) noexcept {
     if (!voice.audible) return;
     voice.audible = false; voice.attack = 0;
     const Frame source = wrap(show_->clips[i], voice.next);
-    if (source < 0) return; // The source itself ended.
     auto& release = releases_[i];
     if (release.frames == 0) releasing_.push_back(i);
-    release = {source, voice.gain, voice.leftGain, voice.rightGain, fadeFrames};
+    release = {source, voice.gain, voice.leftGain, voice.rightGain, fadeFrames, voice.left, voice.right, source < 0};
+    if (release.hold) return; // The source itself ended on the frame the voice last played.
     float left, right;
     if (buffers_[i]) buffers_[i]->peek(source, left, right); // Hold the tail's block before the voice retargets.
 }
@@ -342,10 +342,11 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
         // Release tails never wait: a disk miss ends the fade. They leave show time and async cursors alone.
         for (std::size_t r = 0; r < releasing_.size();) {
             const auto i = releasing_[r]; const auto& clip = show_->clips[i]; auto& release = releases_[i];
-            const Frame source = wrap(clip, release.source);
-            float left = 0, right = 0; bool read = source >= 0;
-            if (read && buffers_[i]) read = buffers_[i]->peek(source, left, right);
-            else if (read) { left = clip.audio->samples[source * 2]; right = clip.audio->samples[source * 2 + 1]; }
+            const Frame source = release.hold ? -1 : wrap(clip, release.source);
+            release.hold = source < 0; // Past a one-shot's end the tail holds its last frame.
+            float& left = release.left; float& right = release.right; bool read = true;
+            if (!release.hold && buffers_[i]) read = buffers_[i]->peek(source, left, right);
+            else if (!release.hold) { left = clip.audio->samples[source * 2]; right = clip.audio->samples[source * 2 + 1]; }
             if (read) {
                 release.source = source + 1; --release.frames;
                 if (frame) route(frame, channels, show_->tracks[clip.track], clip.audio->mono, left, right,
