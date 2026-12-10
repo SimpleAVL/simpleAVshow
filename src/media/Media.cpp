@@ -455,6 +455,10 @@ public:
         const std::lock_guard lock(registry().mutex); registry().storages.push_back(this); id_ = ++registry().clock;
     }
     ~StreamStorage() override { const std::lock_guard lock(registry().mutex); std::erase(registry().storages, this); }
+    // The same decoded source read from a byte-identical copy whose current state is version.
+    std::shared_ptr<StreamStorage> withPath(QString path, detail::FileVersion version) const {
+        return std::make_shared<StreamStorage>(std::move(path), length_, points_, version);
+    }
     Frame length() const noexcept override { return length_; }
     bool decodes() const noexcept override { return true; }
     bool readsSource() const noexcept override { return true; }
@@ -748,6 +752,17 @@ std::shared_ptr<const AudioData> decodeAudio(const QString& path, AudioPreparati
 }
 
 void closeIdleStreams(bool wait) { StreamStorage::closeIdle(wait); }
+std::shared_ptr<const AudioData> rebindAudioSource(const std::shared_ptr<const AudioData>& audio, const QString& copy, const QString& target) {
+    if (!audio || !audio->storage) return {};
+    if (const auto* stream = dynamic_cast<const StreamStorage*>(audio->storage.get())) {
+        auto rebound = std::make_shared<AudioData>();
+        rebound->mono = audio->mono; rebound->peaks = audio->peaks;
+        // A same-volume rename keeps size, modification time and file identity, so the copy's version holds at target.
+        rebound->storage = stream->withPath(target, detail::fileVersion(copy));
+        return rebound;
+    }
+    return detail::rebindPcmWavePath(audio, target, QFileInfo(copy).size());
+}
 void setAudioPreparation(AudioPreparation value) noexcept { preference.store(value); }
 AudioPreparation audioPreparation() noexcept { return preference.load(); }
 

@@ -842,7 +842,6 @@ StagedProjectMedia stageProjectMedia(const Project& p, const QString& stagingDir
     if (!QDir().mkpath(dir.absolutePath())) throw std::runtime_error("Cannot create media staging directory");
     StagedProjectMedia staged;
     QMap<QString, QString> copiedNames;
-    QMap<QString, qint64> stagedSizes;
     for (auto it = p.assets.cbegin(); it != p.assets.cend(); ++it) {
         if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
         const auto& a = it.value();
@@ -855,13 +854,12 @@ StagedProjectMedia stageProjectMedia(const Project& p, const QString& stagingDir
                 const QString stagedPath = dir.filePath(fileName);
                 copyFileCancellable(a.path, stagedPath, isCancelled);
                 copiedNames.insert(a.path, fileName);
-                stagedSizes.insert(fileName, QFileInfo(stagedPath).size());
             }
             const QString fileName = copiedNames.value(a.path);
             staged.assetFileNames.insert(it.key(), fileName);
-            // Pre-build rebound WaveStorage + peaks on the worker thread so GUI publish is pointer-swap only.
+            // Pre-build rebound source storage + peaks on the worker thread so GUI publish is pointer-swap only.
             if (a.audio) {
-                if (auto rebound = detail::rebindPcmWavePath(a.audio, finalDir.filePath(fileName), stagedSizes.value(fileName, -1)))
+                if (auto rebound = rebindAudioSource(a.audio, dir.filePath(fileName), finalDir.filePath(fileName)))
                     staged.reboundAudio.insert(it.key(), std::move(rebound));
             }
         } else {
