@@ -34,6 +34,10 @@ MediaAsset loadMedia(const QString& path, AudioPreparation preparation, const st
 // show, undo history), so files are not kept open indefinitely; a later read reopens and seeks.
 // Decoders of files that are gone close too, after a check that runs in the background unless wait.
 void closeIdleStreams(bool wait = false);
+// Audio that reads its source file (direct WAV or streamed), rebound to a byte-identical copy of that
+// file: copy is where it is now, target where it will be renamed to unchanged. Null for audio that does
+// not read its source (prepared caches, generated audio), which stays valid as it is.
+std::shared_ptr<const AudioData> rebindAudioSource(const std::shared_ptr<const AudioData>& audio, const QString& copy, const QString& target);
 // Decodes a single video frame at time (seconds) for offline previews without disturbing active readers.
 // Returns a null image (and populates optional error) if the target timestamp cannot be reached.
 QImage videoFrameAt(const QString& path, double time, QSize maximum = QSize(1920, 1080), QString* error = nullptr,
