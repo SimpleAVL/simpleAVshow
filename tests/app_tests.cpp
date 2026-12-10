@@ -2294,6 +2294,24 @@ private slots:
         held.close(); retryPackageRemovals(true);
         QVERIFY2(!QFileInfo::exists(extraction), qPrintable(extraction));
     }
+    void stagedSaveRebindsStreamedPackageAudio() {
+        // Save As from an opened package copies its media next to the show; streamed audio must follow
+        // the copy, or playback reads the extraction that the save releases.
+        setAudioPreparation(AudioPreparation::Stream);
+        QTemporaryDir dir; const auto source = dir.filePath("cue.wav"); writeBytes(source, waveBytes(16, 1, 2, 44100, false, 4410));
+        auto project = newProject(); project.show.clips.clear(); project.show.markers.clear(); project.assets.clear();
+        auto asset = loadMedia(source); QVERIFY(asset.audio->storage->decodes()); project.assets.insert(asset.id, asset);
+        const auto package = dir.filePath("show.savpack"); writeProjectPackage(project, package);
+        auto opened = readProject(package); const auto extraction = opened.packageDirectory->path();
+        const auto target = dir.filePath("saved.savshow"), media = Controller::mediaDirectory(target);
+        QTemporaryDir staging(dir.filePath(".stage-XXXXXX"));
+        const auto staged = stageProjectMedia(opened, staging.path(), media);
+        publishStagedProjectMedia(opened, staging.path(), media, staged);
+        retryPackageRemovals(true); QVERIFY2(!QFileInfo::exists(extraction), qPrintable(extraction));
+        const auto& saved = opened.assets.first(); QVERIFY(saved.path.startsWith(media + "/"));
+        std::vector<float> samples(200); saved.audio->storage->read(0, samples.data(), 100);
+        QVERIFY(std::any_of(samples.begin(), samples.end(), [](float s) { return s != 0; }));
+    }
     void idleStreamDecodersCloseTheirFiles() {
 #ifdef Q_OS_WIN
         QSKIP("counts descriptors through /dev/fd");
