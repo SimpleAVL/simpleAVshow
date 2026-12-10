@@ -122,6 +122,11 @@ jobs:
               exit 1
             fi
           done
+          icon=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" dist/simpleavshow.app/Contents/Info.plist)
+          if [[ "$icon" != "icon.icns" || ! -s "dist/simpleavshow.app/Contents/Resources/$icon" ]]; then
+            echo "Missing or misconfigured macOS app icon: '$icon'." >&2
+            exit 1
+          fi
       - name: Smoke test the packaged app
         if: needs.changes.outputs.package == 'true'
         run: QT_QPA_PLATFORM=offscreen dist/simpleavshow.app/Contents/MacOS/simpleavshow --demo --preview-time 6 --screenshot artifacts/editor.png
@@ -180,9 +185,9 @@ jobs:
           chmod +x /tmp/linuxdeploy*.AppImage
           cp packaging/README.txt README.md LICENSE AppDir/usr/share/simpleavshow/
           cp -R docs AppDir/usr/share/simpleavshow/
-          cp assets/icon.svg /tmp/simpleavshow.svg
+          cp assets/icon.png /tmp/simpleavshow.png
           # Deploy first so notices cover exactly the bundled libraries, then pack.
-          /tmp/linuxdeploy-x86_64.AppImage --appdir AppDir --executable build/simpleavshow --desktop-file packaging/simpleavshow.desktop --icon-file /tmp/simpleavshow.svg --plugin qt
+          /tmp/linuxdeploy-x86_64.AppImage --appdir AppDir --executable build/simpleavshow --desktop-file packaging/simpleavshow.desktop --icon-file /tmp/simpleavshow.png --plugin qt
           python3 packaging/collect_licenses.py linux AppDir/usr/share/simpleavshow/licenses --appdir AppDir
           /tmp/linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
           mv SimpleAVShow-linux-x86_64.AppImage artifacts/
