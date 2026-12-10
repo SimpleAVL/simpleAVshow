@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QPalette>
 #include <QFont>
+#include <QIcon>
 #include <QThreadPool>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -39,6 +40,7 @@ int main(int argc, char** argv) {
     palette.setColor(QPalette::HighlightedText, Qt::white); palette.setColor(QPalette::Disabled, QPalette::Text, QColor("#607188"));
     app.setPalette(palette);
     app.setOrganizationName("SimpleAVShow"); app.setApplicationName("SimpleAVShow"); app.setApplicationVersion(SAV_VERSION);
+    app.setWindowIcon(QIcon(":/app/icon.png"));
     QCommandLineParser parser; parser.addHelpOption(); parser.addVersionOption();
     parser.addOption({"demo", "Open the built-in demonstration"});
     parser.addOption({"screenshot", "Save an editor screenshot and exit (for visual QA)", "path"});
