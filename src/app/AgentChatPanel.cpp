@@ -440,34 +440,19 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
             focusPrompt();
     });
     connect(&acp_, &AcpClient::messageChunk, this, [this](const QString& chunk) {
-        constexpr qsizetype maxEntryChars = 8 * 1024;
-        constexpr qsizetype maxTotalChars = 96 * 1024;
         if (entries_.empty() || entries_.back().kind != ChatEntry::Kind::Assistant)
             appendEntry({ChatEntry::Kind::Assistant, {}, acp_.agentName().isEmpty() ? QString("Agent") : acp_.agentName(), {}, {}, {}, {}});
-        auto& text = entries_.back().text;
-        if (text.size() < maxEntryChars) {
-            text += chunk;
-            if (text.size() > maxEntryChars) text = text.left(maxEntryChars) + "\n… [truncated]";
-            qsizetype totalChars = 0;
-            for (const auto& e : entries_) totalChars += e.text.size() + e.thought.size();
-            while (entries_.size() > 1 && totalChars > maxTotalChars) {
-                totalChars -= entries_.front().text.size() + entries_.front().thought.size();
-                entries_.erase(entries_.begin());
-                entriesTrimmed_ = true;
-            }
-            scheduleRender();
-        }
+        // Never truncate a reply: the operator must be able to read the agent's full answer.
+        entries_.back().text += chunk;
+        trimHistory();
+        scheduleRender();
     });
     connect(&acp_, &AcpClient::thoughtChunk, this, [this](const QString& chunk) {
-        constexpr qsizetype maxEntryChars = 4 * 1024;
         if (entries_.empty() || entries_.back().kind != ChatEntry::Kind::Assistant)
             appendEntry({ChatEntry::Kind::Assistant, {}, acp_.agentName().isEmpty() ? QString("Agent") : acp_.agentName(), {}, {}, {}, {}});
-        auto& thought = entries_.back().thought;
-        if (thought.size() < maxEntryChars) {
-            thought += chunk;
-            if (thought.size() > maxEntryChars) thought = thought.left(maxEntryChars) + "\n… [truncated]";
-            scheduleRender();
-        }
+        entries_.back().thought += chunk;
+        trimHistory();
+        scheduleRender();
     });
     connect(&acp_, &AcpClient::toolCallUpdated, this, [this](const AcpToolCallUpdate& update) {
         auto clampField = [](const QString& s, qsizetype limit) {
@@ -973,12 +958,16 @@ QString AgentChatPanel::buildFirstTurnPrompt(const QString& userText) const {
 }
 
 void AgentChatPanel::appendEntry(ChatEntry entry) {
-    constexpr std::size_t maxEntries = 80;
-    constexpr qsizetype maxEntryChars = 8 * 1024;
-    constexpr qsizetype maxTotalChars = 96 * 1024;
-    if (entry.text.size() > maxEntryChars) entry.text = entry.text.left(maxEntryChars) + "\n… [truncated]";
-    if (entry.thought.size() > maxEntryChars) entry.thought = entry.thought.left(maxEntryChars) + "\n… [truncated]";
     entries_.push_back(std::move(entry));
+    trimHistory();
+    scheduleRender();
+}
+
+void AgentChatPanel::trimHistory() {
+    // Bound memory and re-render cost by dropping the oldest whole entries only; the newest entry
+    // (the reply currently streaming) is always kept complete, however long it is.
+    constexpr std::size_t maxEntries = 400;
+    constexpr qsizetype maxTotalChars = 2 * 1024 * 1024;
     if (entries_.size() > maxEntries) {
         entries_.erase(entries_.begin(), entries_.begin() + static_cast<std::ptrdiff_t>(entries_.size() - maxEntries));
         entriesTrimmed_ = true;
@@ -990,7 +979,6 @@ void AgentChatPanel::appendEntry(ChatEntry entry) {
         entries_.erase(entries_.begin());
         entriesTrimmed_ = true;
     }
-    scheduleRender();
 }
 
 void AgentChatPanel::showEvent(QShowEvent* event) {
@@ -1025,7 +1013,13 @@ void AgentChatPanel::scheduleRender() {
         renderPending_ = true;
         return;
     }
-    if (!renderTimer_.isActive()) renderTimer_.start();
+    if (!renderTimer_.isActive()) {
+        // The whole transcript is re-rendered each tick; slow the tick down as it grows so very
+        // long replies never stall the GUI thread that also drives playback controls.
+        qsizetype totalChars = 0;
+        for (const auto& e : entries_) totalChars += e.text.size() + e.thought.size();
+        renderTimer_.start(static_cast<int>(std::clamp<qsizetype>(60 + totalChars / 1024, 60, 1000)));
+    }
 }
 
 void AgentChatPanel::renderTranscript() {
