@@ -1,29 +1,14 @@
-SimpleAVShow 0.7.0 adds an embedded agent chat, streamed audio, a recent-shows menu and timeline-style layer stacking. This is a development prerelease.
+SimpleAVShow 0.7.1 is a bug-fix release that also adds an app icon. This is a development prerelease.
 
-## Picture layers stack like other editors
+## Fixes
 
-The topmost picture track is now the front layer, and tracks below it sit further back. New shows start with **Overlay** above **Background**. Shows saved by earlier versions have their picture tracks reordered when opened, so they look the same as before; save them to keep the new order. See [editing a show](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.0/docs/editing-a-show.md).
+- **Audio**: one-shot audio files no longer click when they reach their end; playback ramps to silence over the usual short release tail instead of stopping dead.
+- **Saving packages**: opening a `.savpack` and saving it as a `.savshow` no longer breaks playback of streamed audio (compressed files, video soundtracks, non-48 kHz WAV) until the show is reopened.
+- **Agent chat**: long agent replies and thinking text are no longer cut off with `… [truncated]`, and long chats no longer slow down the editor.
 
-## Open recent
+## App icon
 
-**File → Open recent** lists the last 10 shows and packages you opened or saved. Missing files are marked and can be removed from the list, and **Clear recent shows** empties it.
-
-## Agent chat and MCP tools
-
-**Project → Agent chat** (Ctrl+Shift+A) opens a chat panel that runs an ACP coding agent, such as Claude Code, Codex or Antigravity, against the open show. The MCP server gains an app guide, environment inspection and the full set of operator controls, behind the same edit locks as the editor. See [agent collaboration](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.0/docs/agent-collaboration.md).
-
-## Audio
-
-- **Audio sources** (experimental, in **Outputs**): **Stream** decodes compressed audio from the original files during playback instead of preparing a PCM cache; **Prepared** keeps the cache. Show mode warns while audio still streams.
-- **If audio is late**: **Freeze** holds show time as before; **Gap** keeps time running and silences only the late voices.
-
-See [audio and outputs](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.0/docs/audio-and-outputs.md).
-
-## Editing
-
-- Placing, moving, trimming, pasting or duplicating clips and cues past the end of the show now lengthens it instead of being refused.
-- Drag in the timeline ruler to scrub the playhead; it snaps to clip edges and cues.
-- The user manual was rewritten for readability and accuracy.
+SimpleAVShow now has its own icon on Windows, macOS, Linux and in the app window.
 
 ## Downloads and source
 
@@ -33,8 +18,8 @@ See [audio and outputs](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.0/do
 | macOS 15+ Apple Silicon | `SimpleAVShow-macos-arm64.zip` | Extract; move `simpleavshow.app` to Applications |
 | Linux x64 | `SimpleAVShow-linux-x86_64.AppImage` | `chmod +x`, then run; Ubuntu 24.04 / glibc 2.39 or newer |
 
-Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
+Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.1/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
 
-SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-0.7.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
+SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-0.7.1-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
 
-These builds are unsigned; macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.0/docs/hardware-validation.md).
+These builds are unsigned; macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v0.7.1/docs/hardware-validation.md).
