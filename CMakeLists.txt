@@ -87,6 +87,7 @@ if(SAV_BUILD_APP)
   )
   target_include_directories(sav_desktop PUBLIC src ${RTMIDI_HEADER_DIR} PRIVATE ${FFMPEG_INCLUDE_DIR})
   qt_add_resources(sav_desktop remote PREFIX "/remote" BASE src/app FILES src/app/remote.html)
+  qt_add_resources(sav_desktop app_icon PREFIX "/app" BASE assets FILES assets/icon.png)
   qt_add_resources(sav_desktop docs PREFIX "/docs" BASE docs FILES
     docs/README.md docs/getting-started.md docs/editing-a-show.md
     docs/audio-and-outputs.md docs/cues-and-midi.md docs/running-a-show.md
@@ -106,7 +107,15 @@ if(SAV_BUILD_APP)
   else()
     target_compile_options(sav_desktop PRIVATE -Wall -Wextra -Wpedantic)
   endif()
-  add_executable(simpleavshow WIN32 MACOSX_BUNDLE src/app/main.cpp)
+  set(SAV_APP_SOURCES src/app/main.cpp)
+  if(APPLE)
+    set(SAV_MACOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.icns")
+    set_source_files_properties("${SAV_MACOS_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    list(APPEND SAV_APP_SOURCES "${SAV_MACOS_ICON}")
+  elseif(WIN32)
+    list(APPEND SAV_APP_SOURCES packaging/simpleavshow.rc)
+  endif()
+  add_executable(simpleavshow WIN32 MACOSX_BUNDLE ${SAV_APP_SOURCES})
   target_link_libraries(simpleavshow PRIVATE sav_desktop)
   # --version reports the project version, so packages and the app cannot drift apart.
   target_compile_definitions(simpleavshow PRIVATE SAV_VERSION="${PROJECT_VERSION}")
@@ -154,6 +163,7 @@ if(SAV_BUILD_APP)
   set_target_properties(simpleavshow PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.simpleavshow.app"
     MACOSX_BUNDLE_BUNDLE_NAME "SimpleAVShow"
+    MACOSX_BUNDLE_ICON_FILE "icon.icns"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
   )
