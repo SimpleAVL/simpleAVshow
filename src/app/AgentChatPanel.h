@@ -115,6 +115,7 @@ private:
     void startNewSession();
     void sendCurrentPrompt();
     void sendPromptText(const QString& userText);
+    void trimHistory();
     void scheduleRender();
     void renderTranscript();
     void flushLogs();
