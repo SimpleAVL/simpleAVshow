@@ -1751,6 +1751,9 @@ void MainWindow::agentSettings() {
     auto* enabled = new QCheckBox("Enable local MCP server"); enabled->setObjectName("agentServerEnabled"); layout->addWidget(enabled);
     auto* form = new QFormLayout; layout->addLayout(form);
     auto* port = intSpin(1024, 65535); port->setObjectName("agentServerPort"); port->setValue(mcp_.running() ? QUrl(mcp_.endpoint()).port() : 48123); form->addRow("Local port", port);
+    auto* external = new QCheckBox("Allow connections from other computers on the network"); external->setObjectName("agentServerExternal");
+    external->setToolTip("Listens on all network interfaces instead of only this computer. Clients still need the bearer token. Traffic is unencrypted HTTP; use only on trusted networks.");
+    external->setChecked(mcp_.externalAccess()); form->addRow(external);
     auto* editing = new QCheckBox("Allow agent edits and controls (show, media, outputs, remote, files, rehearsal)"); editing->setObjectName("agentEditingEnabled"); form->addRow(editing);
     auto* endpoint = new QLineEdit; endpoint->setReadOnly(true); form->addRow("MCP URL", endpoint);
     auto* token = new QLineEdit; token->setReadOnly(true); token->setEchoMode(QLineEdit::Password); form->addRow("Bearer token", token);
@@ -1760,16 +1763,18 @@ void MainWindow::agentSettings() {
     auto refresh = [&] {
         QSignalBlocker a(enabled), b(editing);
         enabled->setChecked(mcp_.running()); editing->setChecked(mcp_.editingEnabled());
-        port->setEnabled(!mcp_.running()); editing->setEnabled(mcp_.running());
+        port->setEnabled(!mcp_.running()); external->setEnabled(!mcp_.running()); editing->setEnabled(mcp_.running());
+        if (mcp_.running()) external->setChecked(mcp_.externalAccess());
         copy->setEnabled(mcp_.running()); copyToken->setEnabled(mcp_.running());
-        endpoint->setText(mcp_.endpoint()); token->setText(mcp_.token());
-        status->setText(mcp_.running() ? (mcp_.editingEnabled() ? "Agent edits and controls enabled. Project edits use Undo; Show mode locks all changes and transport." : "Read only. Enable edits and controls above to let the agent modify the show or settings.") : "Disabled. Connections and tokens last for this app session only.");
+        const auto lan = mcp_.networkEndpoints();
+        endpoint->setText(lan.isEmpty() ? mcp_.endpoint() : lan.join("  ·  ")); token->setText(mcp_.token());
+        status->setText(mcp_.running() ? (mcp_.externalAccess() ? QString("Reachable from the network (unencrypted HTTP, token required). ") : QString()) +  (mcp_.editingEnabled() ? "Agent edits and controls enabled. Project edits use Undo; Show mode locks all changes and transport." : "Read only. Enable edits and controls above to let the agent modify the show or settings.") : "Disabled. Connections and tokens last for this app session only.");
     };
     connect(&mcp_, &McpServer::stateChanged, &dialog, refresh);
     connect(enabled, &QCheckBox::toggled, &dialog, [&](bool on) {
         if (on) {
             commitInspector();
-            if (!mcp_.start(static_cast<quint16>(port->value()))) {
+            if (!mcp_.start(static_cast<quint16>(port->value()), external->isChecked())) {
                 refresh(); status->setText("Cannot start MCP server: " + mcp_.errorString());
             } else {
                 mcp_.markExternallyShared();
