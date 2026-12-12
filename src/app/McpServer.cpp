@@ -1,4 +1,5 @@
 #include "app/McpServer.h"
+#include <QNetworkInterface>
 #include "app/MidiMessageEditor.h"
 #include <QBuffer>
 #include <QCoreApplication>
@@ -519,9 +520,10 @@ void McpServer::invalidatePreviews() {
     if (previewCancelled_) previewCancelled_->store(true);
     previewCancelled_ = std::make_shared<std::atomic<bool>>(false);
 }
-bool McpServer::start(quint16 port) {
+bool McpServer::start(quint16 port, bool allowExternal) {
     if (running()) return true;
-    if (!server_.listen(QHostAddress::LocalHost, port)) return false;
+    if (!server_.listen(allowExternal ? QHostAddress::AnyIPv4 : QHostAddress::LocalHost, port)) return false;
+    external_ = allowExternal;
     token_ = newId() + newId(); editing_ = false; externallyShared_ = false;
     chatTokens_.clear();
     chatTokenCancelled_.clear();
@@ -613,8 +615,28 @@ void McpServer::setEditingEnabled(bool enabled) {
     emit stateChanged();
 }
 QString McpServer::endpoint() const { return running() ? QString("http://127.0.0.1:%1/mcp").arg(server_.serverPort()) : QString(); }
+static QStringList lanAddresses() {
+    QStringList result;
+    for (const auto& interface : QNetworkInterface::allInterfaces()) {
+        const auto flags = interface.flags();
+        if (!flags.testFlag(QNetworkInterface::IsUp) || !flags.testFlag(QNetworkInterface::IsRunning) || flags.testFlag(QNetworkInterface::IsLoopBack)) continue;
+        for (const auto& entry : interface.addressEntries()) {
+            const auto ip = entry.ip();
+            if (ip.protocol() == QAbstractSocket::IPv4Protocol && !ip.isLinkLocal()) result << ip.toString();
+        }
+    }
+    result.removeDuplicates();
+    return result;
+}
+QStringList McpServer::networkEndpoints() const {
+    QStringList result;
+    if (!externalAccess()) return result;
+    for (const auto& ip : lanAddresses()) result << QString("http://%1:%2/mcp").arg(ip).arg(server_.serverPort());
+    return result;
+}
 QJsonObject McpServer::clientConfig() const {
-    return {{"mcpServers", QJsonObject{{"simpleavshow", QJsonObject{{"url", endpoint()},
+    const auto lan = networkEndpoints();
+    return {{"mcpServers", QJsonObject{{"simpleavshow", QJsonObject{{"url", lan.isEmpty() ? endpoint() : lan.front()},
         {"headers", QJsonObject{{"Authorization", "Bearer " + token_}}}}}}}};
 }
 QJsonObject McpServer::snapshot() const {
@@ -2269,10 +2291,15 @@ void McpServer::acceptConnection() {
                 headers.insert(key, lines[i].mid(colon + 1).trimmed());
             }
             const auto port = QByteArray::number(server_.serverPort());
-            if (headers["host"] != "127.0.0.1:" + port && headers["host"] != "localhost:" + port) { respond(403, "Forbidden"); return; }
+            // Host/Origin allow-list guards against DNS rebinding; with external access the machine's LAN IPs are allowed too.
+            QStringList allowedHosts{"127.0.0.1", "localhost"};
+            if (external_) allowedHosts += lanAddresses();
+            const auto hostHeader = QString::fromUtf8(headers["host"]);
+            const auto hostColon = hostHeader.lastIndexOf(':');
+            if (hostColon <= 0 || hostHeader.mid(hostColon + 1).toUtf8() != port || !allowedHosts.contains(hostHeader.left(hostColon), Qt::CaseInsensitive)) { respond(403, "Forbidden"); return; }
             if (headers.contains("origin")) {
                 const QUrl origin(QString::fromUtf8(headers["origin"]));
-                if (origin.scheme() != "http" || (origin.host() != "127.0.0.1" && origin.host() != "localhost") || origin.port() != server_.serverPort() ||
+                if (origin.scheme() != "http" || !allowedHosts.contains(origin.host(), Qt::CaseInsensitive) || origin.port() != server_.serverPort() ||
                     !origin.userInfo().isEmpty() || !origin.path().isEmpty() || origin.hasQuery() || origin.hasFragment()) { respond(403, "Forbidden"); return; }
             }
             const QByteArray auth = headers.value("authorization");
