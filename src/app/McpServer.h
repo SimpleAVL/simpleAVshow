@@ -25,10 +25,14 @@ class McpServer : public QObject {
 public:
     explicit McpServer(Controller& controller, QObject* parent = nullptr);
     void setHost(McpHost host) { host_ = std::move(host); }
-    bool start(quint16 port = 48123);
+    // allowExternal binds all IPv4 interfaces so other machines on the LAN can connect (bearer token still required).
+    bool start(quint16 port = 48123, bool allowExternal = false);
     void stop();
     bool running() const { return server_.isListening(); }
     QString endpoint() const;
+    bool externalAccess() const { return running() && external_; }
+    // LAN URLs reachable from other machines; empty unless external access is on.
+    QStringList networkEndpoints() const;
     QString token() const { return token_; }
     // Issues a revocable bearer token for an embedded chat session without affecting external clients.
     QString issueChatToken();
@@ -55,6 +59,7 @@ private:
     QMap<QString, QStringList> bearerSessions_; // bearer token -> FIFO session IDs
     QStringList sessionOrder_; // global FIFO session IDs
     bool editing_ = false;
+    bool external_ = false;
     bool externallyShared_ = false;
     quint64 revision_ = 0;
     quint64 generation_ = 0;
