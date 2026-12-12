@@ -47,7 +47,7 @@ The copied configuration looks like this (using the live URL and token from the 
 
 ### Connection details and limits
 
-- **Local to this window only:** The server binds to `127.0.0.1` on your machine, so remote/cloud-hosted agents cannot reach it.
+- **Local by default:** The server binds to `127.0.0.1`, so other machines cannot reach it. Check **Allow connections from other computers on the network** (before enabling) to listen on all interfaces; the MCP URL field then shows the LAN address(es), and **Copy connection configuration** uses the first one. Clients still need the bearer token, and traffic is plain HTTP, so only use this on trusted networks. Cloud-hosted agents still cannot reach it.
 - **Session-only credentials:** The server starts **off** on every app launch. Disabling it or restarting SimpleAVShow generates a brand-new bearer token, so update your client's config when reconnecting.
 - **Protocol support:** Implements MCP versions `2025-11-25`, `2025-06-18`, and `2025-03-26` using Streamable HTTP JSON responses and polling (no server-push notifications or standalone SSE stream). Clients that only speak stdio need an HTTP-to-stdio bridge.
 - **Process cleanup (ACP):** Disconnecting or closing SimpleAVShow stops the built-in ACP agent and its child process tree (using a Job Object on Windows and the agent's process group on macOS/Linux; helper daemons that explicitly detach into a new POSIX session may outlive the app).
