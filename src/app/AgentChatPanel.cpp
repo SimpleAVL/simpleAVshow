@@ -610,6 +610,20 @@ void AgentChatPanel::focusPrompt() {
     promptInput_->setFocus();
 }
 
+namespace {
+// Names the missing piece for npx-capable presets instead of only repeating the generic install hint.
+QString missingAgentHint(const AcpAgentPreset& preset) {
+    if (preset.npmPackage.isEmpty() || preset.agentCli.isEmpty()) return preset.installHint;
+    if (findAcpExecutable(preset.agentCli).isEmpty())
+        return "Could not find `" + preset.agentCli + "`. " + preset.installHint;
+    if (findAcpExecutable("npx").isEmpty())
+        return "Found `" + preset.agentCli + "`, but not Node.js (`npx`), which runs the ACP adapter. "
+               "Install Node.js LTS (e.g. `winget install OpenJS.NodeJS.LTS`) or make sure its folder is on PATH, then try again. "
+               "Or install the adapter with `npm install -g " + preset.npmPackage + "`.";
+    return preset.installHint;
+}
+}
+
 void AgentChatPanel::populatePresets() {
     presets_ = defaultAcpPresets();
     QSignalBlocker block(presetCombo_);
@@ -646,7 +660,7 @@ void AgentChatPanel::updatePresetUi() {
     } else {
         const AcpLaunch launch = resolveAcpPreset(preset);
         const bool found = !launch.program.isEmpty();
-        presetHint_->setText(!found ? preset.installHint
+        presetHint_->setText(!found ? missingAgentHint(preset)
             : launch.viaNpx ? "Runs the ACP adapter " + preset.npmPackage + " through npx with your existing " + preset.agentCli + " login; the first start downloads it."
             : QString());
         presetHint_->setVisible(!presetHint_->text().isEmpty());
@@ -806,7 +820,7 @@ void AgentChatPanel::toggleConnection() {
         activePresetId_ = preset.id;
         const AcpLaunch launch = resolveAcpPreset(preset);
         if (launch.program.isEmpty()) {
-            appendEntry({ChatEntry::Kind::Error, {}, {}, {}, preset.name + " is not available on this computer. " + preset.installHint, {}, {}});
+            appendEntry({ChatEntry::Kind::Error, {}, {}, {}, preset.name + " is not available on this computer. " + missingAgentHint(preset), {}, {}});
             return;
         }
         program = launch.program;

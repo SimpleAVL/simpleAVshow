@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QStandardPaths>
 #include <chrono>
 #include <cmath>
@@ -162,18 +163,67 @@ struct AcpClient::ProcessTreeHandle {
     ~ProcessTreeHandle() { close(); }
 };
 namespace {
+#ifdef Q_OS_WIN
+QString expandWindowsEnv(const QString& value) {
+    if (!value.contains('%')) return value;
+    const std::wstring in = value.toStdWString();
+    const DWORD needed = ExpandEnvironmentStringsW(in.c_str(), nullptr, 0);
+    if (needed == 0) return value;
+    std::wstring out(needed, L'\0');
+    const DWORD written = ExpandEnvironmentStringsW(in.c_str(), out.data(), needed);
+    if (written == 0 || written > needed) return value;
+    out.resize(written - 1);
+    return QString::fromStdWString(out);
+}
+
+// The live User + Machine PATH from the registry. A GUI app inherits PATH from Explorer at launch,
+// so tools installed afterwards (e.g. `npm install -g` in a PowerShell window) are otherwise invisible
+// until the user signs out and back in.
+QStringList registryPathDirs() {
+    QStringList dirs;
+    for (const char* key : {"HKEY_CURRENT_USER\\Environment",
+                            "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"}) {
+        const QSettings reg(QString::fromLatin1(key), QSettings::NativeFormat);
+        const QString raw = reg.value("Path").toString();
+        for (const auto& part : raw.split(';', Qt::SkipEmptyParts)) {
+            const QString dir = QDir::cleanPath(expandWindowsEnv(part.trimmed()));
+            if (!dir.isEmpty()) dirs << dir;
+        }
+    }
+    return dirs;
+}
+#endif
+
 QStringList extraSearchPaths() {
     QStringList dirs;
     const QString home = QDir::homePath();
 #ifdef Q_OS_WIN
     const QString appData = qEnvironmentVariable("APPDATA");
     const QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
+    const QString programFiles = qEnvironmentVariable("ProgramFiles");
     if (!appData.isEmpty()) dirs << QDir(appData).filePath("npm");
     if (!localAppData.isEmpty()) dirs << QDir(localAppData).filePath("Programs");
     dirs << QDir(home).filePath(".local/bin")
          << QDir(home).filePath(".bun/bin")
          << QDir(home).filePath(".cargo/bin")
          << QDir(home).filePath(".opencode/bin");
+    dirs << registryPathDirs();
+    // Node installs and version managers whose dirs are often only on PATH inside a shell profile.
+    if (!programFiles.isEmpty()) dirs << QDir(programFiles).filePath("nodejs");
+    if (const QString nvmSymlink = qEnvironmentVariable("NVM_SYMLINK"); !nvmSymlink.isEmpty()) dirs << nvmSymlink;
+    dirs << "C:/nvm4w/nodejs";
+    if (const QString fnmDir = qEnvironmentVariable("FNM_DIR"); !fnmDir.isEmpty())
+        dirs << QDir(fnmDir).filePath("aliases/default");
+    if (!appData.isEmpty()) dirs << QDir(appData).filePath("fnm/aliases/default");
+    if (!localAppData.isEmpty()) {
+        dirs << QDir(localAppData).filePath("fnm/aliases/default")
+             << QDir(localAppData).filePath("Volta/bin")
+             << QDir(localAppData).filePath("pnpm")
+             << QDir(localAppData).filePath("Microsoft/WinGet/Links");
+    }
+    dirs << QDir(home).filePath("scoop/shims")
+         << QDir(home).filePath("scoop/persist/nodejs/bin")
+         << QDir(home).filePath("scoop/apps/nodejs/current/bin");
 #else
     dirs << "/opt/homebrew/bin"
          << "/usr/local/bin"
@@ -184,7 +234,15 @@ QStringList extraSearchPaths() {
          << QDir(home).filePath(".npm-global/bin");
 #endif
     QStringList existing;
-    for (const auto& dir : dirs) if (QDir(dir).exists() && !existing.contains(dir)) existing << dir;
+    for (const auto& dir : dirs) {
+        const QString clean = QDir::cleanPath(dir);
+#ifdef Q_OS_WIN
+        const bool seen = existing.contains(clean, Qt::CaseInsensitive);
+#else
+        const bool seen = existing.contains(clean);
+#endif
+        if (!clean.isEmpty() && !seen && QDir(clean).exists()) existing << clean;
+    }
     return existing;
 }
 
@@ -639,7 +697,14 @@ void AcpClient::launchProcess(bool emitDisconnectedOnReset) {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const QString sep = QDir::listSeparator();
     QStringList pathParts = env.value("PATH").split(sep, Qt::SkipEmptyParts);
+#ifdef Q_OS_WIN
+    for (const auto& extra : extraSearchPaths()) {
+        const QString native = QDir::toNativeSeparators(extra);
+        if (!pathParts.contains(native, Qt::CaseInsensitive)) pathParts << native;
+    }
+#else
     for (const auto& extra : extraSearchPaths()) if (!pathParts.contains(extra)) pathParts << extra;
+#endif
     env.insert("PATH", pathParts.join(sep));
 #ifdef Q_OS_WIN
     env.insert("NoDefaultCurrentDirectoryInExePath", "1");
