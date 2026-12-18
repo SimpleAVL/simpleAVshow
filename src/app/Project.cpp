@@ -58,10 +58,29 @@ QString timecode(Frame position, double fps) {
     return QString("%1:%2:%3:%4").arg(whole / 3600, 2, 10, QChar('0')).arg(whole / 60 % 60, 2, 10, QChar('0'))
         .arg(whole % 60, 2, 10, QChar('0')).arg(frame, 2, 10, QChar('0'));
 }
+std::optional<double> parseTime(QString text, double fps) {
+    text = text.trimmed(); const auto parts = text.split(':'); bool ok = true; double total = 0;
+    if (parts.size() > 4 || text.isEmpty()) return std::nullopt;
+    if (parts.size() >= 3) {
+        // The last field counts frames; the rest are [hours:]minutes:seconds.
+        const double frame = parts.back().toInt(&ok); if (!ok || frame < 0 || frame >= std::ceil(fps)) return std::nullopt;
+        for (int i = 0; i + 1 < parts.size(); ++i) { const int field = parts[i].toInt(&ok); if (!ok || field < 0) return std::nullopt; total = total * 60 + field; }
+        return total + frame / fps;
+    }
+    for (const auto& part : parts) { const double field = part.toDouble(&ok); if (!ok || field < 0) return std::nullopt; total = total * 60 + field; }
+    return total;
+}
 QString countdown(Frame duration) {
     const auto total = static_cast<qint64>(std::ceil(seconds(std::max<Frame>(0, duration))));
     return total >= 3600 ? QString("%1:%2:%3").arg(total / 3600).arg(total / 60 % 60, 2, 10, QChar('0')).arg(total % 60, 2, 10, QChar('0'))
                          : QString("%1:%2").arg(total / 60).arg(total % 60, 2, 10, QChar('0'));
+}
+Frame sourceLength(const Project& project, const Clip& clip) {
+    if (clip.loop || !clip.text.empty()) return std::numeric_limits<Frame>::max();
+    const auto asset = project.assets.value(QString::fromStdString(clip.assetId));
+    Frame length = asset.video && asset.duration > 0 ? frames(asset.duration) : 0;
+    if (clip.audio) length = std::max(length, clip.audio->length());
+    return length > 0 ? length : std::numeric_limits<Frame>::max();
 }
 void retime(Clip& clip, Frame start, Frame duration, Frame offset) {
     // Left trims shift clip-relative automation with the source content.
@@ -82,6 +101,74 @@ void retimeLinked(Project& p, const std::string& id, Frame start, Frame duration
     const Frame dStart = start - it->start, dDuration = duration - it->duration, dOffset = offset - it->offset; const auto link = it->link;
     retime(*it, start, duration, offset);
     if (!link.empty()) for (auto& c : p.show.clips) if (c.link == link && c.id != id) retime(c, c.start + dStart, c.duration + dDuration, c.offset + dOffset);
+}
+namespace {
+void rippleCurve(Envelope& curve, Frame cut, Frame delta) {
+    auto& points = curve.points;
+    if (points.empty() || points.back().time < cut) return;
+    const auto before = [](const Keyframe& k, Frame t) { return k.time < t; };
+    auto first = std::lower_bound(points.begin(), points.end(), cut, before);
+    if (delta > 0) {
+        // Pause a ramp across the new interval. A held step at the boundary moves intact.
+        const bool ramp = first != points.begin() && (first - 1)->shape != CurveShape::Hold &&
+                          (first - 1)->value != first->value;
+        auto resume = cutPoint(curve, cut, 0);
+        for (auto it = first; it != points.end(); ++it) it->time += delta;
+        if (ramp) {
+            resume.time += delta;
+            if (first->time != resume.time) first = points.insert(first, resume);
+            points.insert(first, {cut, resume.value, CurveShape::Hold});
+        }
+        return;
+    }
+    // Keep the samples either side of the splice independent, including when a
+    // keyframe exactly at the far edge moves onto the cut.
+    const Frame far = cut - delta;
+    const auto left = cutPoint(curve, cut - 1, 0);
+    auto right = cutPoint(curve, far, 0);
+    right.time = cut;
+    const bool anchorLeft = first == points.begin() || (first - 1)->time < cut - 1;
+    first = points.erase(first, std::lower_bound(first, points.end(), far, before));
+    for (auto it = first; it != points.end(); ++it) it->time += delta;
+    if (first == points.end() || first->time != cut) first = points.insert(first, right);
+    if (anchorLeft) points.insert(first, left);
+}
+}
+void rippleTime(Project& p, Frame at, Frame delta, const std::string& trimId) {
+    auto& show = p.show;
+    if (at < 0 || at > show.duration || delta < at - show.duration || delta <= -show.duration ||
+        delta > maxFrame - show.duration)
+        throw std::runtime_error("Choose a range inside the show and leave a positive show duration.");
+    if (!delta) return;
+    const Frame far = at - std::min<Frame>(0, delta);
+    const auto trim = trimId.empty() ? std::vector<std::string>{} : linkedClips(p, trimId);
+    std::erase_if(show.markers, [=](const Marker& m) { return m.time >= at && m.time < far; });
+    for (auto& m : show.markers) if (m.time >= far) m.time += delta;
+    std::erase_if(show.clips, [=](const Clip& c) { return c.start >= at && c.end() <= far; });
+    for (auto& c : show.clips) {
+        if (c.start >= far) { c.start += delta; continue; }
+        const bool extend = delta > 0 && c.end() == at && std::find(trim.begin(), trim.end(), c.id) != trim.end();
+        if (c.end() <= at && !extend) continue;
+        if (c.start >= at) {
+            // The head was removed. Advance the source like a left trim, then
+            // close the gap. A loop restarts at its original loop point.
+            const Frame skip = far - c.start, offset = c.offset;
+            retime(c, far, c.duration - skip, offset + skip);
+            if (c.loop) c.offset = offset;
+            c.start = at;
+            continue;
+        }
+        if (delta > 0 && c.duration + delta > sourceLength(p, c) - c.offset)
+            throw std::runtime_error("A clip would run past its source. Shorten the insertion, split the clip or enable Loop source.");
+        if (c.end() < far) {
+            // Only a prefix survives. As with a regular end trim, leave its curve intact.
+            c.duration = at - c.start;
+            continue;
+        }
+        for (int i = 0; i < 6; ++i) rippleCurve(*envelope(c, i), at - c.start, delta);
+        c.duration += delta;
+    }
+    show.duration += delta;
 }
 Frame contentEnd(const Show& show) {
     Frame end = 0;

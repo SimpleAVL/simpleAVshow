@@ -2530,6 +2530,131 @@ private slots:
         }
         }
     }
+    void rippleAcrossTracksAndAutomation() {
+        auto p = demoProject();
+        auto& show = p.show;
+        // The ambience spans the edit. The click starts and a MIDI hold fires exactly there.
+        show.markers.push_back({"midi", "GO", frames(18), true, MidiTiming::Resume, {0x90, 60, 127}});
+        auto& bed = show.clips[2];
+        for (int i = 0; i < 6; ++i)
+            envelope(bed, i)->points = {{frames(16), .25}, {frames(20), .75, CurveShape::SCurve, .5}, {frames(23), .5}};
+        show.clips[3].volume.points = {{0, 1}, {frames(1), 0}};
+        rippleTime(p, frames(18), frames(3)); validate(p);
+        QCOMPARE(show.duration, frames(73));
+        QCOMPARE(show.clips[0].duration, frames(73));
+        QCOMPARE(show.clips[3].start, frames(21));
+        QCOMPARE(show.clips[3].volume.points.back().time, frames(1));
+        QCOMPARE(show.markers[0].time, frames(12));
+        QCOMPARE(show.markers.back().time, frames(21));
+        QCOMPARE(show.markers.back().timing, MidiTiming::Resume);
+        QCOMPARE(show.markers.back().message.size(), std::size_t{3});
+        QCOMPARE(bed.start, Frame{0}); QCOMPARE(bed.end(), frames(41)); QVERIFY(bed.loop);
+        for (int i = 0; i < 6; ++i) {
+            const auto& curve = *envelope(bed, i);
+            QCOMPARE(curve.at(frames(17), 0), .375);
+            QCOMPARE(curve.at(frames(20), 0), .5);
+            QCOMPARE(curve.at(frames(22), 0), .625);
+            QCOMPARE(curve.points.back().time, frames(26));
+            QCOMPARE(curve.points[curve.points.size() - 2].shape, CurveShape::SCurve);
+        }
+        rippleTime(p, frames(18), -frames(3)); validate(p);
+        QCOMPARE(show.markers.back().time, frames(18));
+        QCOMPARE(show.clips[3].start, frames(18));
+        QCOMPARE(bed.volume.at(frames(19), 0), .625);
+        QCOMPARE(bed.end(), frames(38));
+        // No room to extend the non-looping click. No partial edits or history entry.
+        Controller c; c.replace(p);
+        QVERIFY(!c.edit([](Project& next) { rippleTime(next, frames(19), frames(1)); }));
+        QVERIFY(!c.edit([](Project& next) { rippleTime(next, 0, -next.show.duration); }));
+        QVERIFY(!c.edit([](Project& next) { rippleTime(next, frames(69), -frames(2)); }));
+        QVERIFY(!c.edit([](Project& next) { rippleTime(next, 0, maxFrame); }));
+        QCOMPARE(c.undoCount(), std::size_t{0}); QCOMPARE(c.project.show.duration, frames(70));
+        QCOMPARE(c.project.show.markers[1].time, frames(38));
+    }
+    void rippleRemovalBoundaries() {
+        auto p = newProject();
+        auto& show = p.show;
+        Clip a; a.id = "a"; a.text = "A"; a.duration = frames(4);
+        Clip b = a; b.id = "b"; b.start = frames(4); b.duration = frames(1);
+        Clip d = a; d.id = "d"; d.start = frames(5); d.alpha.points = {{0, 0}, {frames(4), 1}};
+        Clip bed = a; bed.id = "bed"; bed.track = 1; bed.duration = frames(12);
+        bed.alpha.points = {{0, 1, CurveShape::Hold}, {frames(4), .5}, {frames(6), .25}, {frames(8), .75}};
+        show.clips = {a, b, d, bed};
+        show.markers = {{"left", "Left", frames(3)}, {"inside", "Inside", frames(5)}, {"right", "Right", frames(6)}};
+        rippleTime(p, frames(3), -frames(3)); validate(p);
+        QCOMPARE(show.duration, frames(57)); QCOMPARE(show.clips.size(), std::size_t{3});
+        QCOMPARE(show.clips[0].end(), frames(3)); QCOMPARE(show.clips[1].start, frames(3));
+        QCOMPARE(show.clips[1].offset, frames(1)); QCOMPARE(show.clips[1].duration, frames(3));
+        QCOMPARE(show.clips[1].alpha.points.front().value, .25);
+        QCOMPARE(show.clips[2].alpha.at(frames(3) - 1, 0), 1.);
+        QCOMPARE(show.clips[2].alpha.at(frames(3), 0), .25);
+        QCOMPARE(show.clips[2].alpha.points.back().time, frames(5));
+        QCOMPARE(show.markers.size(), std::size_t{1}); QCOMPARE(show.markers[0].time, frames(3));
+        QCOMPARE(show.markers[0].id, std::string("right"));
+    }
+    void rippleDragAndUndo() {
+        auto p = newProject();
+        Clip a; a.id = "a"; a.text = "A"; a.duration = frames(4); a.link = "pair";
+        Clip b = a; b.id = "b"; b.track = 1;
+        Clip next = a; next.id = "next"; next.start = frames(4); next.link.clear();
+        p.show.clips = {a, b, next}; p.show.markers = {{"m", "Go", frames(4)}};
+        Controller c; c.replace(p);
+        Timeline timeline(c); timeline.resize(900, 300); timeline.show(); QVERIFY(QTest::qWaitForWindowExposed(&timeline));
+        timeline.setZoom(50); auto* view = timeline.viewport();
+        auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers modifiers) {
+            const auto revision = c.projectRevision();
+            QTest::mousePress(view, Qt::LeftButton, modifiers, from);
+            QMouseEvent move(QEvent::MouseMove, to, view->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, modifiers);
+            QApplication::sendEvent(view, &move);
+            view->repaint();
+            QCOMPARE(c.projectRevision(), revision);
+            QTest::mouseRelease(view, Qt::LeftButton, modifiers, to);
+        };
+        drag({388, 72}, {488, 72}, Qt::ShiftModifier);
+        QCOMPARE(c.project.show.clips[0].end(), frames(6)); QCOMPARE(c.project.show.clips[1].end(), frames(6));
+        QCOMPARE(c.project.show.clips[2].start, frames(6)); QCOMPARE(c.project.show.markers[0].time, frames(6));
+        QCOMPARE(c.project.show.duration, frames(62)); QCOMPARE(c.undoCount(), std::size_t{1});
+        c.undo(); QCOMPARE(c.project.show.clips[2].start, frames(4)); c.redo();
+        drag({488, 72}, {338, 72}, Qt::ShiftModifier);
+        QCOMPARE(c.project.show.clips[0].end(), frames(3)); QCOMPARE(c.project.show.clips[1].end(), frames(3));
+        QCOMPARE(c.project.show.markers[0].time, frames(3)); QCOMPARE(c.project.show.duration, frames(59));
+        drag({338, 72}, {288, 72}, Qt::NoModifier);
+        QCOMPARE(c.project.show.clips[0].end(), frames(2)); QCOMPARE(c.project.show.clips[2].start, frames(3));
+        drag({340, 12}, {440, 12}, Qt::ShiftModifier);
+        QCOMPARE(c.project.show.clips[2].start, frames(5)); QCOMPARE(c.project.show.markers[0].time, frames(5));
+        drag({440, 12}, {200, 12}, Qt::ShiftModifier);
+        QCOMPARE(c.project.show.clips[2].start, frames(2)); QCOMPARE(c.project.show.markers[0].time, frames(2));
+        c.dirty = false;
+    }
+    void rippleDialogsAndCancellation() {
+        Controller c; auto p = newProject();
+        Clip title; title.id = "title"; title.text = "Title"; title.start = frames(5);
+        p.show.clips = {title}; p.show.markers = {{"cue", "Cue", frames(5)}};
+        c.replace(p); Timeline timeline(c); timeline.show();
+        auto enter = [&](Timeline::TimeEdit action, QString value, bool accept) {
+            QTimer::singleShot(0, &timeline, [=] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto* field = dialog->findChild<QLineEdit*>();
+                if (!value.isEmpty()) field->setText(value);
+                if (accept) dialog->accept(); else dialog->reject();
+            });
+            timeline.editTime(action, frames(2));
+        };
+        enter(Timeline::TimeEdit::Remove, "6", false);
+        QCOMPARE(c.undoCount(), std::size_t{0}); QCOMPARE(c.project.show.markers.size(), std::size_t{1});
+        enter(Timeline::TimeEdit::Insert, "00:02:12", true);
+        QCOMPARE(c.project.show.markers[0].time, frames(7.5));
+        enter(Timeline::TimeEdit::Remove, "1.5", true);
+        QCOMPARE(c.project.show.markers[0].time, frames(6));
+        enter(Timeline::TimeEdit::CloseGap, {}, true);
+        QCOMPARE(c.project.show.clips[0].start, Frame{0}); QCOMPARE(c.project.show.markers[0].time, Frame{0});
+        c.undo(); QCOMPARE(c.project.show.clips[0].start, frames(6));
+        QTimer::singleShot(0, &timeline, [&] { c.edit([](Project& next) { next.title = "Changed"; }); });
+        timeline.editTime(Timeline::TimeEdit::Insert, 0);
+        QCOMPARE(c.project.title, QString("Changed")); QCOMPARE(c.project.show.clips[0].start, frames(6));
+        c.dirty = false;
+    }
     void timelineDragsAndTrimsPastTheEnd() {
         Controller c; auto project = newProject(); project.show.clips.clear(); project.show.markers.clear(); project.assets.clear();
         project.show.tracks = {{"audio", "Audio", false, false, false, 1, 0, 0, 1}}; project.show.duration = frames(4);

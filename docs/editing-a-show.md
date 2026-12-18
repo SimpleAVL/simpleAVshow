@@ -78,6 +78,31 @@ Timeline navigation tools on the toolbar:
 
 ---
 
+## Ripple editing across all tracks
+
+Use **Stop All** and leave **Show mode** first. A ripple edit shifts later clips, their automation, hold and MIDI cues, and the show end together. It includes muted and hidden tracks. **Undo** reverses the whole edit in one step.
+
+**Example** — A speech ends at 01:30 and needs to finish five seconds earlier. Hold **Shift** and drag the right edge of its clip to 01:25. A lighting cue at 01:30 moves to 01:25, and music starting at 01:42 moves to 01:37. The twelve seconds between them stay intact. Drag without Shift to trim just the clip and its linked partner.
+
+| What you want to do | How to do it |
+| --- | --- |
+| Shorten or extend a clip and shift the rest of the show | Hold **Shift** before grabbing the clip’s **right edge**. Drag near the top of the clip to avoid grabbing a keyframe. Release to apply. |
+| Move everything from a point onward | **Shift-drag the ruler** right to make room or left to take up space. Moving left stops before it would erase earlier material, cues or keyframes. |
+| Make room for a new section | Right-click the ruler and choose **Insert time…**. Enter seconds or [timecode](#entering-timecode). Clips and cues exactly at that position move later too. |
+| Cut a section across all tracks | Right-click at the start and choose **Remove time…**. Enter the length to cut. Clips entirely inside the cut disappear. Cues at the start or inside the cut disappear too. Items at the far edge move to the start of the cut. |
+| Close an empty gap | Right-click inside the gap and choose **Close gap…**. Check the proposed range. The gap must be clear across all tracks, and cues count as boundaries. |
+
+The **Edit** menu offers the same three commands at the playhead. The timeline previews the new positions and highlights the affected range. Check the duration and any deletion warning before applying. If a Shift-trim would delete a whole clip or cue, the editor asks before committing it.
+
+### Clips and fades that cross the edit
+
+A clip spanning both sides of the edit keeps playing from its original start. Its end and later keyframes shift with the show. An insertion holds a fade at the edit point and then resumes it. A cut joins the automation values on either side, which can create a jump or change a curved fade. Rehearse the transition.
+
+- To leave a silent or blank gap **inside** a non-looping clip, **split it at the playhead first**, then insert time there. This also works when the source has no extra material to play.
+- If a cut removes the beginning of a clip, the surviving part starts at the cut. A one-shot advances **Source in** past the removed material. A loop restarts from its existing **Source in**.
+
+---
+
 ## Clip timing and properties
 
 Select any clip to inspect its timing and appearance on the right.

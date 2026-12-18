@@ -11,6 +11,13 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
 #include <cmath>
 #include <limits>
 
@@ -84,14 +91,123 @@ void Timeline::onTick() {
     if ((now > c_.project.show.duration || playhead_ > c_.project.show.duration) && now != playhead_) { refresh(); return; }
     viewport()->update(strip(playhead_)); viewport()->update(strip(now)); playhead_ = now; drawnState_ = state;
 }
-Frame Timeline::sourceLength(const Clip& clip) const {
-    if (clip.loop || !clip.text.empty()) return std::numeric_limits<Frame>::max();
-    const auto asset = c_.project.assets.value(QString::fromStdString(clip.assetId));
-    Frame length = asset.video && asset.duration > 0 ? frames(asset.duration) : 0;
-    if (clip.audio) length = std::max(length, clip.audio->length());
-    return length > 0 ? length : std::numeric_limits<Frame>::max();
+void Timeline::previewRipple(Frame at, Frame delta) {
+    ripplePreview_.reset();
+    rippleError_.clear();
+    rippleAt_ = at;
+    rippleDelta_ = delta;
+    if (delta) {
+        try {
+            Project next = c_.project;
+            rippleTime(next, at, delta, rippleTrim_ ? dragClipId_ : std::string{});
+            validate(next);
+            ripplePreview_ = std::move(next.show);
+        } catch (const std::exception& e) {
+            rippleError_ = QString::fromUtf8(e.what());
+        }
+    }
+    viewport()->update();
+}
+QString Timeline::removalWarning() const {
+    if (!ripplePreview_) return {};
+    const auto clips = c_.project.show.clips.size() - ripplePreview_->clips.size();
+    const auto cues = c_.project.show.markers.size() - ripplePreview_->markers.size();
+    if (!clips && !cues) return {};
+    QStringList items;
+    if (clips) items << (clips == 1 ? "1 clip" : QString("%1 clips").arg(clips));
+    if (cues) items << (cues == 1 ? "1 cue" : QString("%1 cues").arg(cues));
+    return "This cut deletes " + items.join(" and ") + ".";
+}
+void Timeline::finishRipple(bool confirmRemoval) {
+    const QString warning = removalWarning(), error = rippleError_;
+    const auto revision = c_.projectRevision();
+    auto result = std::move(ripplePreview_);
+    cancelDrag();
+    viewport()->update();
+    if (!error.isEmpty()) { c_.report(error); return; }
+    if (!result || !c_.canEdit()) return;
+    if (confirmRemoval && !warning.isEmpty() &&
+        QMessageBox::warning(this, "Ripple trim", warning + " Apply the trim across all tracks?",
+            QMessageBox::Apply | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Apply) return;
+    if (revision != c_.projectRevision()) { c_.report("Ripple edit cancelled because the show changed."); return; }
+    if (c_.edit([&](Project& p) { p.show = std::move(*result); })) emit selectionChanged();
+}
+void Timeline::editTime(TimeEdit action, Frame at) {
+    if (!c_.canEdit()) return;
+    cancelDrag();
+    const auto revision = c_.projectRevision();
+    const auto& show = c_.project.show;
+    if (at > show.duration) { c_.report("Choose a position within the show."); return; }
+    const bool insert = action == TimeEdit::Insert, gap = action == TimeEdit::CloseGap;
+    Frame gapLength = 0;
+    if (gap) {
+        Frame start = 0, end = maxFrame;
+        for (const auto& clip : show.clips) {
+            if (clip.end() <= at) start = std::max(start, clip.end());
+            else end = std::min(end, clip.start);
+        }
+        for (const auto& cue : show.markers) {
+            if (cue.time < at) start = std::max(start, cue.time + 1);
+            else end = std::min(end, cue.time);
+        }
+        if (end <= at || end == maxFrame) { c_.report("Choose a gap across all tracks before a clip or cue."); return; }
+        gapLength = end - start;
+        at = start;
+    }
+    const auto fps = c_.project.fps;
+    const QString title = insert ? "Insert time" : gap ? "Close gap" : "Remove time";
+    QDialog dialog(this);
+    dialog.setWindowTitle(title);
+    auto* layout = new QFormLayout(&dialog);
+    layout->addRow("Start", new QLabel(timecode(at, fps)));
+    auto* duration = new QLineEdit(gap ? QString::number(seconds(gapLength), 'f', 6) : "1");
+    duration->setReadOnly(gap);
+    duration->selectAll();
+    layout->addRow(gap ? "Seconds" : "Seconds or timecode", duration);
+    auto* summary = new QLabel;
+    summary->setWordWrap(true);
+    summary->setMinimumWidth(360);
+    layout->addRow(summary);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setText(title);
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const auto preview = [&] {
+        const double value = parseTime(duration->text(), fps).value_or(0);
+        const Frame length = gap ? gapLength : value > 0 && value <= maxSeconds ? frames(value) : 0;
+        previewRipple(at, insert ? length : -length);
+        ok->setEnabled(ripplePreview_.has_value());
+        if (!length) summary->setText("Enter a positive duration in seconds or HH:MM:SS:FF.");
+        else if (!ripplePreview_) summary->setText(rippleError_);
+        else {
+            QString text = insert ? "All tracks shift later from %1.\nShow ends at %2."
+                                  : "Cut all tracks up to %1.\nShow ends at %2.";
+            summary->setText(text.arg(timecode(insert ? at : at + length, fps), timecode(ripplePreview_->duration, fps))
+                             + "\n" + removalWarning());
+        }
+    };
+    connect(duration, &QLineEdit::textChanged, &dialog, preview);
+    connect(&c_, &Controller::changed, &dialog, [&] {
+        if (revision != c_.projectRevision() || !c_.canEdit(false)) dialog.reject();
+    });
+    preview();
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    if (revision != c_.projectRevision()) c_.report("Time edit cancelled because the show changed.");
+    else if (accepted && c_.canEdit()) {
+        preview(); // A viewport resize can clear the painted preview while the dialog is open.
+        finishRipple(false);
+        return;
+    }
+    cancelDrag();
+    viewport()->update();
 }
 void Timeline::cancelDrag() {
+    rippleTrim_ = moveAfter_ = false;
+    ripplePreview_.reset();
+    rippleError_.clear();
+    rippleDelta_ = 0;
     dragging_ = false; scrubbing_ = false; scrubTarget_ = -1;
     dragClip_ = -1;
     dragMarker_ = -1;
@@ -275,7 +391,7 @@ void Timeline::selectTrack(int index) {
 void Timeline::paintEvent(QPaintEvent* event) {
     QPainter p(viewport()); p.setRenderHint(QPainter::Antialiasing);
     p.fillRect(viewport()->rect(), QColor("#111720"));
-    const auto& show = c_.project.show; const QRect area = event->rect();
+    const auto& show = ripplePreview_ ? *ripplePreview_ : c_.project.show; const QRect area = event->rect();
     // 1-2-5 seconds/minutes spacing keeps ruler labels at least 70 px apart.
     double interval = 1;
     for (double step : {1., 2., 5., 10., 20., 30., 60., 120., 300., 600., 1200., 1800., 3600.}) if ((interval = step) * zoom_ >= 70) break;
@@ -301,9 +417,9 @@ void Timeline::paintEvent(QPaintEvent* event) {
     }
     for (std::size_t index = 0; index < show.clips.size(); ++index) {
         const auto& clip = show.clips[index]; QRectF rect = clipRect(clip);
-        if (dragging_ && dragClip_ == static_cast<int>(index)) {
+        if (!rippleTrim_ && dragging_ && dragClip_ == static_cast<int>(index)) {
             Clip ghost = clip; ghost.start = dragStart_; ghost.duration = dragDuration_; ghost.track = dragTrack_; rect = clipRect(ghost);
-        } else if (dragging_ && dragClip_ >= 0 && !clip.link.empty() && clip.link == show.clips[dragClip_].link) {
+        } else if (!rippleTrim_ && dragging_ && dragClip_ >= 0 && !clip.link.empty() && clip.link == show.clips[dragClip_].link) {
             // Linked partners follow the drag on their own tracks.
             const auto& dragged = show.clips[dragClip_];
             Clip ghost = clip; ghost.start += dragStart_ - dragged.start; ghost.duration += dragDuration_ - dragged.duration; rect = clipRect(ghost);
@@ -413,16 +529,53 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.setPen(QPen(color, 1.5)); p.drawLine(QPointF(playhead, 0), QPointF(playhead, viewport()->height()));
         p.setBrush(color); p.drawPolygon(QPolygonF{QPointF(playhead - 5, 0), QPointF(playhead + 5, 0), QPointF(playhead, 7)});
     }
+    if (rippleDelta_ != 0) {
+        p.save();
+        p.setClipRect(QRect(header, 0, viewport()->width() - header, viewport()->height()));
+        const double x = xAt(rippleAt_), width = seconds(std::abs(rippleDelta_)) * zoom_;
+        const QColor color = rippleDelta_ > 0 && ripplePreview_ ? QColor("#65d9bf") : QColor("#ffac91");
+        p.fillRect(QRectF(x, 0, width, viewport()->height()), QColor(color.red(), color.green(), color.blue(), 35));
+        p.setPen(QPen(color, 1, Qt::DashLine));
+        for (double edge : {x, x + width}) p.drawLine(QPointF(edge, 0), QPointF(edge, viewport()->height()));
+        const QString label = !rippleError_.isEmpty() ? rippleError_ :
+            QString("Ripple  %1%2 s   %3").arg(rippleDelta_ > 0 ? "+" : "").arg(seconds(rippleDelta_), 0, 'f', 3).arg(removalWarning()).trimmed();
+        const int space = std::max(0, viewport()->width() - header - 8);
+        const auto text = p.fontMetrics().elidedText(label, Qt::ElideRight, std::max(0, space - 16));
+        const int w = std::min(space, p.fontMetrics().horizontalAdvance(text) + 16);
+        const QRectF box(std::clamp(x, header + 4., header + 4. + space - w), 3, w, 24);
+        p.fillRect(box, QColor("#101722"));
+        p.setPen(color);
+        p.drawText(box, Qt::AlignCenter, text);
+        p.restore();
+    }
     // Keyboard focus is visible, so arrow-key navigation has an obvious target.
     if (hasFocus()) { p.setPen(QPen(QColor("#7ea6eb"), 2)); p.setBrush(Qt::NoBrush); p.drawRect(QRectF(viewport()->rect()).adjusted(1, 1, -1, -1)); }
 }
 void Timeline::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) return;
-    press_ = event->position().toPoint(); dragTime_ = timeAt(press_.x()); dragging_ = false; scrubbing_ = false; dragClip_ = -1; dragMarker_ = -1;
+    cancelDrag();
+    press_ = event->position().toPoint(); dragTime_ = timeAt(press_.x());
     if (press_.x() < header) {
         const int track = trackAt(press_.y());
         if (track >= 0 && static_cast<std::size_t>(track) < c_.project.show.tracks.size()) {
             selectedTrack = track; lastTrackedIndex_ = track; selectedTrackId_ = c_.project.show.tracks[track].id; selectedClip.clear(); selectedMarker.clear(); emit selectionChanged(); viewport()->update();
+        }
+        return;
+    }
+    if (press_.y() < ruler && (event->modifiers() & Qt::ShiftModifier) && c_.canEdit(false)) {
+        dragTime_ = snap(dragTime_);
+        const auto& show = c_.project.show;
+        if (dragTime_ > show.duration) return;
+        moveAfter_ = true;
+        // Moving earlier may consume space but never erase earlier events.
+        moveLimit_ = 0;
+        for (const auto& m : show.markers) if (m.time < dragTime_) moveLimit_ = std::max(moveLimit_, m.time + 1);
+        for (const auto& clip : show.clips) {
+            if (clip.start >= dragTime_) continue;
+            if (clip.end() <= dragTime_) { moveLimit_ = std::max(moveLimit_, clip.end()); continue; }
+            moveLimit_ = std::max(moveLimit_, clip.start + 1);
+            for (int i = 0; i < 6; ++i) for (const auto& k : envelope(clip, i)->points)
+                if (clip.start + k.time < dragTime_) moveLimit_ = std::max(moveLimit_, clip.start + k.time + 1);
         }
         return;
     }
@@ -471,6 +624,7 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
         if (!c_.canEdit(false)) return;
         dragClip_ = i; dragClipId_ = clip.id; dragStart_ = clip.start; dragDuration_ = clip.duration; dragOffset_ = clip.offset; dragTrack_ = clip.track;
         dragMode_ = clipDragMode(rect, press_.x());
+        rippleTrim_ = dragMode_ == 2 && (event->modifiers() & Qt::ShiftModifier);
         return;
     }
     const int track = trackAt(press_.y());
@@ -479,6 +633,14 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
 }
 void Timeline::mouseMoveEvent(QMouseEvent* event) {
     const QPointF pos = event->position();
+    if (moveAfter_ && (event->buttons() & Qt::LeftButton)) {
+        if (!c_.canEdit(false)) { cancelDrag(); viewport()->update(); return; }
+        if (!dragging_ && std::abs(pos.x() - press_.x()) < 4) return;
+        dragging_ = true;
+        const Frame target = std::max(moveLimit_, snap(dragTime_ + timeAt(pos.x()) - timeAt(press_.x())));
+        previewRipple(std::min(target, dragTime_), target - dragTime_);
+        return;
+    }
     if (scrubbing_) {
         if (!(event->buttons() & Qt::LeftButton) || c_.showMode || c_.busy) { scrubbing_ = false; dragging_ = false; return; }
         const Frame target = snap(timeAt(pos.x()), {}, false);
@@ -508,7 +670,9 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
     if (!event->buttons()) {
         // Show what a press would grab.
         Qt::CursorShape shape = Qt::ArrowCursor;
-        if (const int index = clipAt(pos); pos.x() >= header && pos.y() >= ruler && index >= 0 && c_.canEdit(false)) {
+        if (pos.x() >= header && pos.y() < ruler && (event->modifiers() & Qt::ShiftModifier) && c_.canEdit(false))
+            shape = Qt::SizeHorCursor;
+        else if (const int index = clipAt(pos); pos.x() >= header && pos.y() >= ruler && index >= 0 && c_.canEdit(false)) {
             const auto& clip = c_.project.show.clips[index]; const auto hit = curveHit(clip, pos);
             if (hit.point >= 0) shape = Qt::SizeAllCursor;
             else if (hit.line && clip.id == selectedClip.toStdString()) shape = event->modifiers() & Qt::AltModifier ? Qt::SizeVerCursor : Qt::CrossCursor;
@@ -537,8 +701,13 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
         dragDuration_ = original.end() - dragStart_; dragOffset_ = original.offset + dragStart_ - original.start;
     } else if (dragMode_ == 2) {
         // Non-looping media cannot run past its source end.
-        const Frame limit = std::min(maxFrame - original.start, sourceLength(original) - original.offset);
+        const Frame limit = std::min(maxFrame - original.start, sourceLength(c_.project, original) - original.offset);
         dragDuration_ = std::clamp(snap(original.end() + delta, original.id) - original.start, minimum, std::max(minimum, limit));
+        if (rippleTrim_) {
+            const Frame change = dragDuration_ - original.duration;
+            previewRipple(original.end() + std::min<Frame>(0, change), change);
+            return;
+        }
     }
     else {
         dragStart_ = std::clamp(snap(original.start + delta, original.id), Frame{0}, maxFrame - original.duration);
@@ -549,6 +718,7 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
     viewport()->update();
 }
 void Timeline::mouseReleaseEvent(QMouseEvent*) {
+    if (rippleTrim_ || moveAfter_) { finishRipple(true); return; }
     if (scrubbing_) { scrubbing_ = false; dragging_ = false; return; }
     if (curveDrag_ != CurveDrag::None) {
         const bool valid = curveClip_ >= 0 && static_cast<std::size_t>(curveClip_) < c_.project.show.clips.size() &&
@@ -600,6 +770,19 @@ void Timeline::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->position().x() >= header && !c_.showMode) c_.seek(snap(timeAt(event->position().x()), {}, false));
 }
 void Timeline::contextMenuEvent(QContextMenuEvent* event) {
+    if (event->pos().x() >= header && event->pos().y() < ruler && c_.canEdit(false)) {
+        const Frame at = snap(timeAt(event->pos().x()));
+        const auto rev = c_.projectRevision();
+        QMenu menu(this);
+        menu.addSection(timecode(at, c_.project.fps));
+        auto* insert = menu.addAction("Insert time…");
+        auto* remove = menu.addAction("Remove time…");
+        menu.addAction("Close gap…");
+        auto* chosen = menu.exec(event->globalPos());
+        if (chosen && c_.projectRevision() == rev)
+            editTime(chosen == insert ? TimeEdit::Insert : chosen == remove ? TimeEdit::Remove : TimeEdit::CloseGap, at);
+        return;
+    }
     const int index = clipAt(event->pos()); if (index < 0 || !c_.canEdit(false)) return;
     const auto& clip = c_.project.show.clips[index]; const auto hit = curveHit(clip, event->pos());
     if (hit.point < 0 && !(hit.line && clip.id == selectedClip.toStdString())) return;
