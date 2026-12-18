@@ -17,6 +17,8 @@
 #include <QListWidget>
 #include <QTableWidget>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QContextMenuEvent>
 #include <QMessageBox>
 #include <QLabel>
 #include <QAction>
@@ -2592,6 +2594,56 @@ private slots:
         QCOMPARE(show.markers.size(), std::size_t{1}); QCOMPARE(show.markers[0].time, frames(3));
         QCOMPARE(show.markers[0].id, std::string("right"));
     }
+    void rippleLoopStartsInsideCut() {
+        auto p = demoProject();
+        auto& bed = p.show.clips[2];
+        bed.start = frames(3); bed.offset = frames(1);
+        rippleTime(p, frames(2), -frames(3)); validate(p);
+        QCOMPARE(bed.start, frames(2)); QCOMPARE(bed.duration, frames(36));
+        QCOMPARE(bed.offset, frames(1)); QCOMPARE(bed.volume.at(0, 0), 1.);
+        QCOMPARE(bed.volume.points.back().time, frames(14));
+    }
+    void rippleGapMenuAndRulerKeepBoundaryCue() {
+        auto p = newProject();
+        Clip title; title.id = "t"; title.text = "Title"; title.start = frames(4.5);
+        p.show.clips = {title};
+        p.show.markers = {{"hold", "Wait", frames(4)}, {"next", "Next", frames(10)}};
+        Controller c; c.replace(p);
+        Timeline timeline(c); timeline.resize(900, 300); timeline.show(); QVERIFY(QTest::qWaitForWindowExposed(&timeline));
+        timeline.setZoom(22);
+        auto* view = timeline.viewport();
+        // Snap would put this click on the next clip instead of inside the gap.
+        const QPoint pos(190 + 99 - 3, 12);
+        QTimer::singleShot(0, &timeline, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            menu->setActiveAction(menu->actions().last());
+            QTest::keyClick(menu, Qt::Key_Return);
+            QTimer::singleShot(0, &timeline, [] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                dialog->accept();
+            });
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, view->mapToGlobal(pos));
+        QApplication::sendEvent(view, &event);
+        const auto check = [&] {
+            QCOMPARE(c.project.show.clips[0].start, frames(4));
+            QCOMPARE(c.project.show.markers.size(), std::size_t{2});
+            QCOMPARE(c.project.show.markers[0].time, frames(4));
+            QCOMPARE(c.project.show.markers[1].time, frames(9.5));
+            QCOMPARE(c.project.show.duration, frames(59.5));
+        };
+        check();
+        c.undo();
+        const QPoint from(289, 12), to(278, 12);
+        QTest::mousePress(view, Qt::LeftButton, Qt::ShiftModifier, from);
+        QMouseEvent move(QEvent::MouseMove, to, view->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+        QApplication::sendEvent(view, &move);
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier, to);
+        check();
+        c.dirty = false;
+    }
     void rippleDragAndUndo() {
         auto p = newProject();
         Clip a; a.id = "a"; a.text = "A"; a.duration = frames(4); a.link = "pair";
@@ -2650,8 +2702,15 @@ private slots:
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 QVERIFY(dialog);
                 auto* field = dialog->findChild<QLineEdit*>();
-                if (!value.isEmpty()) field->setText(value);
-                if (accept) dialog->accept(); else dialog->reject();
+                auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                if (!value.isEmpty()) {
+                    field->setText("0");
+                    const bool invalidDisabled = !ok->isEnabled();
+                    field->setText(value);
+                    if (!invalidDisabled) { dialog->reject(); QFAIL("Zero duration enabled"); }
+                }
+                if (!ok->isEnabled()) { dialog->reject(); QFAIL("Valid duration disabled"); }
+                if (accept) ok->click(); else dialog->reject();
             });
             timeline.editTime(action, frames(2));
         };

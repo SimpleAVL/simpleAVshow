@@ -138,7 +138,7 @@ void rippleCurve(Envelope& curve, Frame cut, Frame delta, bool atEnd) {
     if (anchorLeft) points.insert(first, left);
 }
 }
-void rippleTime(Project& p, Frame at, Frame delta, const std::string& trimId) {
+void rippleTime(Project& p, Frame at, Frame delta, RippleMode mode, const std::string& trimId) {
     auto& show = p.show;
     if (at < 0 || at > show.duration || delta < at - show.duration || delta <= -show.duration ||
         delta > maxFrame - show.duration)
@@ -146,7 +146,8 @@ void rippleTime(Project& p, Frame at, Frame delta, const std::string& trimId) {
     if (!delta) return;
     const Frame far = at - std::min<Frame>(0, delta);
     const auto trim = trimId.empty() ? std::vector<std::string>{} : linkedClips(p, trimId);
-    std::erase_if(show.markers, [=](const Marker& m) { return m.time >= at && m.time < far; });
+    if (mode == RippleMode::Cut)
+        std::erase_if(show.markers, [=](const Marker& m) { return m.time >= at && m.time < far; });
     for (auto& m : show.markers) if (m.time >= far) m.time += delta;
     std::erase_if(show.clips, [=](const Clip& c) { return c.start >= at && c.end() <= far; });
     for (auto& c : show.clips) {

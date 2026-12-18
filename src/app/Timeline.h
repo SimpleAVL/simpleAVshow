@@ -81,7 +81,7 @@ private:
     Frame moveLimit_ = 0, rippleAt_ = 0, rippleDelta_ = 0;
     std::optional<Show> ripplePreview_;
     QString rippleError_;
-    void previewRipple(Frame at, Frame delta);
+    void previewRipple(Frame at, Frame delta, RippleMode mode);
     QString removalWarning() const;
     void finishRipple(bool confirmRemoval);
     double xAt(Frame time) const;

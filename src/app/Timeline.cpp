@@ -80,6 +80,7 @@ QRect Timeline::strip(Frame time) const {
 }
 // Playhead-only ticks repaint two narrow strips; follow pages while playing unless the user just scrolled.
 void Timeline::onTick() {
+    if ((rippleTrim_ || moveAfter_) && !c_.canEdit(false)) { cancelDrag(); viewport()->update(); }
     const Frame now = c_.position(); const State state = c_.transport.state();
     if (follow && (state == State::Playing || state == State::Held) && !dragging_ && !(manual_.isValid() && !manual_.hasExpired(3000))) {
         const double x = xAt(now), width = viewport()->width() - header; const int before = horizontalScrollBar()->value();
@@ -91,7 +92,7 @@ void Timeline::onTick() {
     if ((now > c_.project.show.duration || playhead_ > c_.project.show.duration) && now != playhead_) { refresh(); return; }
     viewport()->update(strip(playhead_)); viewport()->update(strip(now)); playhead_ = now; drawnState_ = state;
 }
-void Timeline::previewRipple(Frame at, Frame delta) {
+void Timeline::previewRipple(Frame at, Frame delta, RippleMode mode) {
     ripplePreview_.reset();
     rippleError_.clear();
     rippleAt_ = at;
@@ -99,7 +100,7 @@ void Timeline::previewRipple(Frame at, Frame delta) {
     if (delta) {
         try {
             Project next = c_.project;
-            rippleTime(next, at, delta, rippleTrim_ ? dragClipId_ : std::string{});
+            rippleTime(next, at, delta, mode, rippleTrim_ ? dragClipId_ : std::string{});
             validate(next);
             ripplePreview_ = std::move(next.show);
         } catch (const std::exception& e) {
@@ -147,7 +148,7 @@ void Timeline::editTime(TimeEdit action, Frame at) {
             else end = std::min(end, clip.start);
         }
         for (const auto& cue : show.markers) {
-            if (cue.time < at) start = std::max(start, cue.time + 1);
+            if (cue.time < at) start = std::max(start, cue.time);
             else end = std::min(end, cue.time);
         }
         if (end <= at || end == maxFrame) { c_.report("Choose a gap across all tracks before a clip or cue."); return; }
@@ -177,7 +178,7 @@ void Timeline::editTime(TimeEdit action, Frame at) {
     const auto preview = [&] {
         const double value = parseTime(duration->text(), fps).value_or(0);
         const Frame length = gap ? gapLength : value > 0 && value <= maxSeconds ? frames(value) : 0;
-        previewRipple(at, insert ? length : -length);
+        previewRipple(at, insert ? length : -length, gap ? RippleMode::Move : RippleMode::Cut);
         ok->setEnabled(ripplePreview_.has_value());
         if (!length) summary->setText("Enter a positive duration in seconds or HH:MM:SS:FF.");
         else if (!ripplePreview_) summary->setText(rippleError_);
@@ -569,7 +570,7 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
         moveAfter_ = true;
         // Moving earlier may consume space but never erase earlier events.
         moveLimit_ = 0;
-        for (const auto& m : show.markers) if (m.time < dragTime_) moveLimit_ = std::max(moveLimit_, m.time + 1);
+        for (const auto& m : show.markers) if (m.time < dragTime_) moveLimit_ = std::max(moveLimit_, m.time);
         for (const auto& clip : show.clips) {
             if (clip.start >= dragTime_) continue;
             if (clip.end() <= dragTime_) { moveLimit_ = std::max(moveLimit_, clip.end()); continue; }
@@ -633,12 +634,12 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
 }
 void Timeline::mouseMoveEvent(QMouseEvent* event) {
     const QPointF pos = event->position();
+    if ((rippleTrim_ || moveAfter_) && !c_.canEdit(false)) { cancelDrag(); viewport()->update(); return; }
     if (moveAfter_ && (event->buttons() & Qt::LeftButton)) {
-        if (!c_.canEdit(false)) { cancelDrag(); viewport()->update(); return; }
         if (!dragging_ && std::abs(pos.x() - press_.x()) < 4) return;
         dragging_ = true;
         const Frame target = std::max(moveLimit_, snap(dragTime_ + timeAt(pos.x()) - timeAt(press_.x())));
-        previewRipple(std::min(target, dragTime_), target - dragTime_);
+        previewRipple(std::min(target, dragTime_), target - dragTime_, RippleMode::Move);
         return;
     }
     if (scrubbing_) {
@@ -705,7 +706,7 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
         dragDuration_ = std::clamp(snap(original.end() + delta, original.id) - original.start, minimum, std::max(minimum, limit));
         if (rippleTrim_) {
             const Frame change = dragDuration_ - original.duration;
-            previewRipple(original.end() + std::min<Frame>(0, change), change);
+            previewRipple(original.end() + std::min<Frame>(0, change), change, RippleMode::Cut);
             return;
         }
     }
@@ -771,16 +772,18 @@ void Timeline::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 void Timeline::contextMenuEvent(QContextMenuEvent* event) {
     if (event->pos().x() >= header && event->pos().y() < ruler && c_.canEdit(false)) {
-        const Frame at = snap(timeAt(event->pos().x()));
+        const Frame raw = timeAt(event->pos().x()), at = snap(raw);
         const auto rev = c_.projectRevision();
         QMenu menu(this);
         menu.addSection(timecode(at, c_.project.fps));
         auto* insert = menu.addAction("Insert time…");
         auto* remove = menu.addAction("Remove time…");
-        menu.addAction("Close gap…");
+        auto* gap = menu.addAction("Close gap…");
         auto* chosen = menu.exec(event->globalPos());
-        if (chosen && c_.projectRevision() == rev)
-            editTime(chosen == insert ? TimeEdit::Insert : chosen == remove ? TimeEdit::Remove : TimeEdit::CloseGap, at);
+        if (!chosen || c_.projectRevision() != rev) return;
+        // A click inside a narrow gap may snap onto the clip just outside it.
+        if (chosen == gap) editTime(TimeEdit::CloseGap, raw);
+        else if (chosen == insert || chosen == remove) editTime(chosen == insert ? TimeEdit::Insert : TimeEdit::Remove, at);
         return;
     }
     const int index = clipAt(event->pos()); if (index < 0 || !c_.canEdit(false)) return;
