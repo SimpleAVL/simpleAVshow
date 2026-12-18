@@ -2,6 +2,7 @@
 #include <QPainter>
 #include <QMouseEvent>
 #include <QScrollBar>
+#include <QStyle>
 #include <QMimeData>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -15,6 +16,9 @@
 
 namespace sav {
 namespace {
+int clipDragMode(const QRectF& rect, double x) {
+    return x < rect.left() + 7 ? 1 : x > rect.right() - 7 ? 2 : 0;
+}
 QColor trackColor(const Track& track) {
     if (track.visual) return QColor("#648fef");
     if (track.async) return QColor("#45bfa6");
@@ -24,6 +28,10 @@ QColor trackColor(const Track& track) {
 Timeline::Timeline(Controller& c, QWidget* parent) : QAbstractScrollArea(parent), c_(c) {
     setFocusPolicy(Qt::StrongFocus); setAccessibleName("Timeline");
     connect(this, &Timeline::selectionChanged, this, [this] { setAccessibleDescription(describe()); });
+    // Overlay scrollbars occupy part of the viewport margin on macOS.
+    auto* bar = horizontalScrollBar();
+    const int overlap = bar->style()->pixelMetric(QStyle::PM_ScrollView_ScrollBarOverlap, nullptr, bar);
+    setViewportMargins(0, 0, 0, 20 + overlap);
     setMinimumHeight(240); setFrameShape(QFrame::NoFrame); setAcceptDrops(true); setMouseTracking(true);
     viewport()->setAcceptDrops(true); viewport()->setMouseTracking(true);
     connect(&c, &Controller::changed, this, &Timeline::refresh);
@@ -462,7 +470,7 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
         selectClip(QString::fromStdString(clip.id));
         if (!c_.canEdit(false)) return;
         dragClip_ = i; dragClipId_ = clip.id; dragStart_ = clip.start; dragDuration_ = clip.duration; dragOffset_ = clip.offset; dragTrack_ = clip.track;
-        dragMode_ = press_.x() < rect.left() + 7 ? 1 : press_.x() > rect.right() - 7 ? 2 : 0;
+        dragMode_ = clipDragMode(rect, press_.x());
         return;
     }
     const int track = trackAt(press_.y());
@@ -500,10 +508,11 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
     if (!event->buttons()) {
         // Show what a press would grab.
         Qt::CursorShape shape = Qt::ArrowCursor;
-        if (const int index = clipAt(pos); index >= 0 && c_.canEdit(false)) {
+        if (const int index = clipAt(pos); pos.x() >= header && pos.y() >= ruler && index >= 0 && c_.canEdit(false)) {
             const auto& clip = c_.project.show.clips[index]; const auto hit = curveHit(clip, pos);
             if (hit.point >= 0) shape = Qt::SizeAllCursor;
             else if (hit.line && clip.id == selectedClip.toStdString()) shape = event->modifiers() & Qt::AltModifier ? Qt::SizeVerCursor : Qt::CrossCursor;
+            else if (clipDragMode(clipRect(clip), pos.x())) shape = Qt::SizeHorCursor;
         }
         if (viewport()->cursor().shape() != shape) viewport()->setCursor(shape);
         return;
