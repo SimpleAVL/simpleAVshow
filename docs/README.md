@@ -2,7 +2,7 @@
 
 SimpleAVShow lets you build a stage show on a timeline—combining sound, video, still images, text, holds, and MIDI cues—and run it reliably in front of a live audience. This manual walks you through setting up, editing, rehearsing, operating, and moving shows between computers.
 
-*Written for **SimpleAVShow 0.6.0**. Screenshots show the native macOS editor; Windows and Linux share the same layout and controls, though device names, fonts, decimal separators, and platform shortcuts can differ.*
+*Written for **SimpleAVShow 0.8.0**. Screenshots show the native macOS editor; Windows and Linux share the same layout and controls, though device names, fonts, decimal separators, and platform shortcuts can differ.*
 
 ![SimpleAVShow editor with the demonstration show at six seconds](screenshots/01-editor-overview.png)
 
@@ -19,7 +19,7 @@ SimpleAVShow lets you build a stage show on a timeline—combining sound, video,
 | Chapter | What you will learn |
 | --- | --- |
 | [1. Getting started](getting-started.md) | Install the app, tour the interface, run the demo show, and build your first scene. |
-| [2. Editing a show](editing-a-show.md) | Import media, organize tracks, trim and link clips, add text, and shape automation curves. |
+| [2. Editing a show](editing-a-show.md) | Import media, organize tracks, trim and link clips, [shift the rest of the show](editing-a-show.md#ripple-editing-across-all-tracks), add text, and shape automation curves. |
 | [3. Audio and outputs](audio-and-outputs.md) | Connect audio interfaces, route audience/guide/click channels, use async playback, and open the audience display. |
 | [4. Cues and MIDI](cues-and-midi.md) | Place holds and timed cues, connect MIDI ports, build messages, and test them safely. |
 | [5. Running a show](running-a-show.md) | Rehearse, pass the Show mode preflight, run holds and pauses, and handle faults calmly. |

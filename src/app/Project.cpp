@@ -103,27 +103,31 @@ void retimeLinked(Project& p, const std::string& id, Frame start, Frame duration
     if (!link.empty()) for (auto& c : p.show.clips) if (c.link == link && c.id != id) retime(c, c.start + dStart, c.duration + dDuration, c.offset + dOffset);
 }
 namespace {
-void rippleCurve(Envelope& curve, Frame cut, Frame delta) {
+void rippleCurve(Envelope& curve, Frame cut, Frame delta, bool atEnd) {
     auto& points = curve.points;
     if (points.empty() || points.back().time < cut) return;
     const auto before = [](const Keyframe& k, Frame t) { return k.time < t; };
     auto first = std::lower_bound(points.begin(), points.end(), cut, before);
+    const Frame far = cut - std::min<Frame>(0, delta);
+    const bool ramp = first != points.begin() && (first - 1)->shape != CurveShape::Hold &&
+                      (first - 1)->value != first->value;
+    // Leave flat sections alone. When trimming a fade's endpoint, keep its ramp
+    // connected to the new end instead of adding a hold or a one-sample step.
+    if (first->time >= far && (!ramp || (atEnd && first->time == far))) {
+        for (auto it = first; it != points.end(); ++it) it->time += delta;
+        return;
+    }
     if (delta > 0) {
         // Pause a ramp across the new interval. A held step at the boundary moves intact.
-        const bool ramp = first != points.begin() && (first - 1)->shape != CurveShape::Hold &&
-                          (first - 1)->value != first->value;
         auto resume = cutPoint(curve, cut, 0);
         for (auto it = first; it != points.end(); ++it) it->time += delta;
-        if (ramp) {
-            resume.time += delta;
-            if (first->time != resume.time) first = points.insert(first, resume);
-            points.insert(first, {cut, resume.value, CurveShape::Hold});
-        }
+        resume.time += delta;
+        if (first->time != resume.time) first = points.insert(first, resume);
+        points.insert(first, {cut, resume.value, CurveShape::Hold});
         return;
     }
     // Keep the samples either side of the splice independent, including when a
     // keyframe exactly at the far edge moves onto the cut.
-    const Frame far = cut - delta;
     const auto left = cutPoint(curve, cut - 1, 0);
     auto right = cutPoint(curve, far, 0);
     right.time = cut;
@@ -165,7 +169,7 @@ void rippleTime(Project& p, Frame at, Frame delta, const std::string& trimId) {
             c.duration = at - c.start;
             continue;
         }
-        for (int i = 0; i < 6; ++i) rippleCurve(*envelope(c, i), at - c.start, delta);
+        for (int i = 0; i < 6; ++i) rippleCurve(*envelope(c, i), at - c.start, delta, c.end() == far);
         c.duration += delta;
     }
     show.duration += delta;
