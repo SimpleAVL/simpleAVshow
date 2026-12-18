@@ -190,9 +190,11 @@ void Timeline::editTime(TimeEdit action, Frame at) {
         }
     };
     connect(duration, &QLineEdit::textChanged, &dialog, preview);
-    connect(&c_, &Controller::changed, &dialog, [&] {
+    const auto cancelIfLocked = [&] {
         if (revision != c_.projectRevision() || !c_.canEdit(false)) dialog.reject();
-    });
+    };
+    connect(&c_, &Controller::changed, &dialog, cancelIfLocked);
+    connect(&c_, &Controller::tick, &dialog, cancelIfLocked);
     preview();
     const bool accepted = dialog.exec() == QDialog::Accepted;
     if (revision != c_.projectRevision()) c_.report("Time edit cancelled because the show changed.");

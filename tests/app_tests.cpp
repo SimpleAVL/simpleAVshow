@@ -2692,6 +2692,44 @@ private slots:
         QCOMPARE(c.project.show.markers.size(), std::size_t{2});
         c.dirty = false;
     }
+    void playbackCancelsRipplePreview() {
+        Controller c; auto p = newProject();
+        Clip title; title.id = "t"; title.text = "Title"; title.duration = frames(4);
+        p.show.clips = {title};
+        c.replace(p); Timeline timeline(c); timeline.resize(900, 300); timeline.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&timeline));
+        timeline.setZoom(50);
+        const auto startPlayback = [&] {
+            QVERIFY(c.transport.command({Action::Play}));
+            c.transport.render(nullptr, 1, 0);
+            QCOMPARE(c.transport.state(), State::Playing);
+            emit c.tick();
+        };
+        auto* view = timeline.viewport();
+        const QPoint from(388, 72), to(438, 72);
+        QTest::mousePress(view, Qt::LeftButton, Qt::ShiftModifier, from);
+        QMouseEvent move(QEvent::MouseMove, to, view->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+        QApplication::sendEvent(view, &move);
+        startPlayback();
+        c.stopAll();
+        QVERIFY(c.canEdit(false));
+        // Release after stopping must not commit an earlier preview.
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier, to);
+        QCOMPARE(c.undoCount(), std::size_t{0});
+        bool dismissed = false;
+        QTimer::singleShot(0, &timeline, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            startPlayback();
+            dismissed = !dialog->isVisible();
+            if (!dismissed) dialog->reject();
+        });
+        timeline.editTime(Timeline::TimeEdit::Insert, frames(1));
+        QVERIFY(dismissed);
+        QCOMPARE(c.undoCount(), std::size_t{0});
+        QCOMPARE(c.project.show.clips[0].duration, frames(4));
+        c.stopAll();
+    }
     void rippleDialogsAndCancellation() {
         Controller c; auto p = newProject();
         Clip title; title.id = "title"; title.text = "Title"; title.start = frames(5);
