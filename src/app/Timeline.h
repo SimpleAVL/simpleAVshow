@@ -18,6 +18,8 @@ public:
     void selectClip(QString id);
     void selectMarker(QString id);
     void selectTrack(int index);
+    enum class TimeEdit { Insert, Remove, CloseGap };
+    void editTime(TimeEdit action, Frame at);
     void refresh();
     // The automation property drawn and edited on the selected clip (other clips show volume/opacity).
     void setCurveProperty(int property);
@@ -75,7 +77,13 @@ private:
     double tail() const;
     void setOffset(double pixels);
     QRect strip(Frame time) const;
-    Frame sourceLength(const Clip& clip) const;
+    bool rippleTrim_ = false, moveAfter_ = false;
+    Frame moveLimit_ = 0, rippleAt_ = 0, rippleDelta_ = 0;
+    std::optional<Show> ripplePreview_;
+    QString rippleError_;
+    void previewRipple(Frame at, Frame delta, RippleMode mode);
+    QString removalWarning() const;
+    void finishRipple(bool confirmRemoval);
     double xAt(Frame time) const;
     Frame timeAt(double x) const;
     int trackAt(double y) const;
