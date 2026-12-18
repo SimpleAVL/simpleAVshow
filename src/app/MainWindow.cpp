@@ -80,28 +80,16 @@ public:
         setRange(min, maxSeconds); setDecimals(3); setSingleStep(1); setKeyboardTracking(false);
         setToolTip("Timecode HH:MM:SS:FF. You can also type seconds (12.5), MM:SS, or MM:SS:FF.");
     }
-    static std::optional<double> parse(QString text, double fps) {
-        text = text.trimmed(); const auto parts = text.split(':'); bool ok = true; double total = 0;
-        if (parts.size() > 4 || text.isEmpty()) return std::nullopt;
-        if (parts.size() >= 3) {
-            // The last field counts frames; the rest are [hours:]minutes:seconds.
-            const double frame = parts.back().toInt(&ok); if (!ok || frame < 0 || frame >= std::ceil(fps)) return std::nullopt;
-            for (int i = 0; i + 1 < parts.size(); ++i) { const int field = parts[i].toInt(&ok); if (!ok || field < 0) return std::nullopt; total = total * 60 + field; }
-            return total + frame / fps;
-        }
-        for (const auto& part : parts) { const double field = part.toDouble(&ok); if (!ok || field < 0) return std::nullopt; total = total * 60 + field; }
-        return total;
-    }
 protected:
     QString textFromValue(double value) const override { return timecode(frames(value), fps_); }
     double valueFromText(const QString& text) const override {
         // Leaving an unedited field must not round a sub-frame time to the displayed frame.
         if (text == textFromValue(value())) return value();
-        return parse(text, fps_).value_or(value());
+        return parseTime(text, fps_).value_or(value());
     }
     QValidator::State validate(QString& text, int&) const override {
         for (const QChar c : text) if (!c.isDigit() && c != ':' && c != '.' && !c.isSpace()) return QValidator::Invalid;
-        const auto parsed = parse(text, fps_);
+        const auto parsed = parseTime(text, fps_);
         return parsed && *parsed >= minimum() && *parsed <= maximum() ? QValidator::Acceptable : QValidator::Intermediate;
     }
 private:
@@ -304,6 +292,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
             {"Nudge left one frame", "Alt+Left", -1}, {"Nudge right one frame", "Alt+Right", 1},
             {"Nudge left one second", "Alt+Shift+Left", -1000}, {"Nudge right one second", "Alt+Shift+Right", 1000}})
         edit->addAction(label, QKeySequence(keys), this, [this, step] { nudge(step); });
+    edit->addSeparator();
+    edit->addAction("Insert time at playhead…", this, [this] { timeline_->editTime(Timeline::TimeEdit::Insert, c_.position()); });
+    edit->addAction("Remove time at playhead…", this, [this] { timeline_->editTime(Timeline::TimeEdit::Remove, c_.position()); });
+    edit->addAction("Close gap at playhead…", this, [this] { timeline_->editTime(Timeline::TimeEdit::CloseGap, c_.position()); });
     auto* playback = menuBar()->addMenu("Playback");
     playback->addAction("Previous cue", QKeySequence("Ctrl+Left"), this, [this] { jumpToCue(false); });
     playback->addAction("Next cue", QKeySequence("Ctrl+Right"), this, [this] { jumpToCue(true); });
@@ -654,7 +646,7 @@ void MainWindow::updatePlayback() {
             (c_.playbackProblem.isEmpty() || c_.playbackProblem == media ? QString() : "  ·  ⚠  " + c_.playbackProblem));
     } else if (!c_.playbackProblem.isEmpty()) hint_->setText("⚠  " + c_.playbackProblem + (c_.showMode ? " Leave Show mode to change Outputs." : ""));
     else if (c_.project.show.clips.empty() && c_.project.show.markers.empty()) hint_->setText("Start with + Import media or + Text. Press Play to use your speakers automatically.");
-    else hint_->setText(c_.showMode ? "SHOW MODE  ·  Space: play / pause  ·  Escape twice: Stop All" : "Space: play / pause  ·  Escape: Stop All  ·  Ruler: seek  ·  Edges: trim");
+    else hint_->setText(c_.showMode ? "SHOW MODE  ·  Space: play / pause  ·  Escape twice: Stop All" : "Space: play / pause  ·  Escape: Stop All  ·  Shift-drag the ruler or a clip’s right edge to ripple");
     const bool problem = state != State::Held && !c_.playbackProblem.isEmpty();
     hint_->setStyleSheet(state == State::Held ? "color: #e5c47d; font-weight: 600;" :
         problem ? "color: #ffd7d2; background: #5a2523; border-radius: 4px; padding: 6px 8px;" : "color: #8fa8c9;");
