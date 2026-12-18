@@ -108,12 +108,12 @@ void rippleCurve(Envelope& curve, Frame cut, Frame delta, bool atEnd) {
     if (points.empty() || points.back().time < cut) return;
     const auto before = [](const Keyframe& k, Frame t) { return k.time < t; };
     auto first = std::lower_bound(points.begin(), points.end(), cut, before);
-    const Frame far = cut - std::min<Frame>(0, delta);
+    const Frame cutEnd = cut - std::min<Frame>(0, delta);
     const bool ramp = first != points.begin() && (first - 1)->shape != CurveShape::Hold &&
                       (first - 1)->value != first->value;
     // Leave flat sections alone. When trimming a fade's endpoint, keep its ramp
     // connected to the new end instead of adding a hold or a one-sample step.
-    if (first->time >= far && (!ramp || (atEnd && first->time == far))) {
+    if (first->time >= cutEnd && (!ramp || (atEnd && first->time == cutEnd))) {
         for (auto it = first; it != points.end(); ++it) it->time += delta;
         return;
     }
@@ -129,10 +129,10 @@ void rippleCurve(Envelope& curve, Frame cut, Frame delta, bool atEnd) {
     // Keep the samples either side of the splice independent, including when a
     // keyframe exactly at the far edge moves onto the cut.
     const auto left = cutPoint(curve, cut - 1, 0);
-    auto right = cutPoint(curve, far, 0);
+    auto right = cutPoint(curve, cutEnd, 0);
     right.time = cut;
     const bool anchorLeft = first == points.begin() || (first - 1)->time < cut - 1;
-    first = points.erase(first, std::lower_bound(first, points.end(), far, before));
+    first = points.erase(first, std::lower_bound(first, points.end(), cutEnd, before));
     for (auto it = first; it != points.end(); ++it) it->time += delta;
     if (first == points.end() || first->time != cut) first = points.insert(first, right);
     if (anchorLeft) points.insert(first, left);
@@ -144,33 +144,33 @@ void rippleTime(Project& p, Frame at, Frame delta, RippleMode mode, const std::s
         delta > maxFrame - show.duration)
         throw std::runtime_error("Choose a range inside the show and leave a positive show duration.");
     if (!delta) return;
-    const Frame far = at - std::min<Frame>(0, delta);
+    const Frame cutEnd = at - std::min<Frame>(0, delta);
     const auto trim = trimId.empty() ? std::vector<std::string>{} : linkedClips(p, trimId);
     if (mode == RippleMode::Cut)
-        std::erase_if(show.markers, [=](const Marker& m) { return m.time >= at && m.time < far; });
-    for (auto& m : show.markers) if (m.time >= far) m.time += delta;
-    std::erase_if(show.clips, [=](const Clip& c) { return c.start >= at && c.end() <= far; });
+        std::erase_if(show.markers, [=](const Marker& m) { return m.time >= at && m.time < cutEnd; });
+    for (auto& m : show.markers) if (m.time >= cutEnd) m.time += delta;
+    std::erase_if(show.clips, [=](const Clip& c) { return c.start >= at && c.end() <= cutEnd; });
     for (auto& c : show.clips) {
-        if (c.start >= far) { c.start += delta; continue; }
+        if (c.start >= cutEnd) { c.start += delta; continue; }
         const bool extend = delta > 0 && c.end() == at && std::find(trim.begin(), trim.end(), c.id) != trim.end();
         if (c.end() <= at && !extend) continue;
         if (c.start >= at) {
             // The head was removed. Advance the source like a left trim, then
             // close the gap. A loop restarts at its original loop point.
-            const Frame skip = far - c.start, offset = c.offset;
-            retime(c, far, c.duration - skip, offset + skip);
+            const Frame skip = cutEnd - c.start, offset = c.offset;
+            retime(c, cutEnd, c.duration - skip, offset + skip);
             if (c.loop) c.offset = offset;
             c.start = at;
             continue;
         }
         if (delta > 0 && c.duration + delta > sourceLength(p, c) - c.offset)
             throw std::runtime_error("A clip would run past its source. Shorten the insertion, split the clip or enable Loop source.");
-        if (c.end() < far) {
+        if (c.end() < cutEnd) {
             // Only a prefix survives. As with a regular end trim, leave its curve intact.
             c.duration = at - c.start;
             continue;
         }
-        for (int i = 0; i < 6; ++i) rippleCurve(*envelope(c, i), at - c.start, delta, c.end() == far);
+        for (int i = 0; i < 6; ++i) rippleCurve(*envelope(c, i), at - c.start, delta, c.end() == cutEnd);
         c.duration += delta;
     }
     show.duration += delta;
