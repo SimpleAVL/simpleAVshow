@@ -59,7 +59,8 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Project width × height** | `320–7680` × `240–4320` pixels. |
 | **Project frame rate** | `1–120` fps (default `24`). |
 | **Project duration** | Positive seconds in Project settings (no fixed 24-hour cap; extends automatically to contain all clips and cues). |
-| **Clip, cue and ripple time fields** | Display `HH:MM:SS:FF`; accept seconds (`12.5`), `MM:SS`, or `MM:SS:FF`. |
+| **Clip and cue times** | Display `HH:MM:SS:FF`. Enter timecode, seconds (`12.5`), `MM:SS`, or `MM:SS:FF`. |
+| **Ripple duration** | Defaults to seconds. Insert and Remove also accept `MM:SS`, `MM:SS:FF`, or `HH:MM:SS:FF`. Close gap shows the calculated duration in seconds. |
 | **Automation time** | Nonnegative seconds relative to clip **Start**; no duplicate times. |
 | **Automation shape & bend** | `Linear`, `Hold`, `Curve`, or `S-curve` per segment; bend `−1…+1` (`0` = straight). |
 | **Track & clip volume** | `0–4` linear gain (`1` = unity; same range for Volume automation). |

@@ -69,9 +69,11 @@ QString timecode(Frame position, double fps = 24);
 QString countdown(Frame duration);
 std::optional<double> parseTime(QString text, double fps);
 Frame sourceLength(const Project& project, const Clip& clip);
+// A move consumes available space without deleting a cue at the destination.
+enum class RippleMode { Cut, Move };
 // Positive delta opens space at 'at'. Negative delta removes [at, at - delta).
 // Apply to a working copy. A right-edge trim also extends the chosen clip and its link on insertion.
-void rippleTime(Project& project, Frame at, Frame delta, const std::string& trimId = {});
+void rippleTime(Project& project, Frame at, Frame delta, RippleMode mode = RippleMode::Cut, const std::string& trimId = {});
 Envelope* envelope(Clip& clip, int property);
 // Sets a clip's timing; a left trim (start and offset moving together) shifts its automation.
 void retime(Clip& clip, Frame start, Frame duration, Frame offset);
