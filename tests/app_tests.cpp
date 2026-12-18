@@ -2541,6 +2541,10 @@ private slots:
         auto send = [&](QEvent::Type type, int x, Qt::MouseButtons buttons) {
             QMouseEvent e(type, QPointF(x, 90), view->mapToGlobal(QPointF(x, 90)), Qt::LeftButton, buttons, Qt::NoModifier); QApplication::sendEvent(view, &e);
         };
+        for (int x : {192, 288, 240}) {
+            QMouseEvent hover(QEvent::MouseMove, QPointF(x, 65), view->mapToGlobal(QPointF(x, 65)), Qt::NoButton, Qt::NoButton, Qt::NoModifier); QApplication::sendEvent(view, &hover);
+            QCOMPARE(view->cursor().shape(), x == 240 ? Qt::ArrowCursor : Qt::SizeHorCursor);
+        }
         // Moving the clip from 0 s to 5 s carries it past the 4 s end, which grows to 7 s.
         send(QEvent::MouseButtonPress, 240, Qt::LeftButton); send(QEvent::MouseMove, 300, Qt::LeftButton); send(QEvent::MouseMove, 490, Qt::LeftButton);
         send(QEvent::MouseButtonRelease, 490, Qt::NoButton);
@@ -2641,6 +2645,18 @@ private slots:
         QCOMPARE(zoomed.count(), 1); QVERIFY(timeline.zoom() > 40); QVERIFY(std::abs(x(anchor) - 400) <= 1);
         timeline.zoomToFit(); QCOMPARE(zoomed.count(), 2); QCOMPARE(timeline.horizontalScrollBar()->maximum(), 0);
         QVERIFY(600 * timeline.zoom() <= timeline.viewport()->width() - 190);
+    }
+    void timelineScrollbarGapIgnoresClicks() {
+        Controller c; c.replace(longShow()); Timeline timeline(c); timeline.resize(900, 300); timeline.show(); QVERIFY(QTest::qWaitForWindowExposed(&timeline));
+        const int barTop = timeline.horizontalScrollBar()->mapTo(&timeline, QPoint()).y();
+        QCOMPARE(barTop - timeline.viewport()->geometry().bottom() - 1, 20);
+        const QPoint gap(400, barTop - 15);
+        QVERIFY(timeline.rect().contains(gap));
+        QVERIFY(!timeline.childAt(gap));
+        const auto before = c.position();
+        QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, gap);
+        QTest::mouseDClick(&timeline, Qt::LeftButton, Qt::NoModifier, gap);
+        QCOMPARE(c.position(), before);
     }
     void timelineFollowsPlayheadUnlessUserScrolled() {
         Controller c; c.replace(longShow()); Timeline timeline(c); timeline.resize(900, 300); timeline.show(); QVERIFY(QTest::qWaitForWindowExposed(&timeline));
