@@ -33,6 +33,9 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Alt+Shift+Left / Right** | Nudge selected clip or cue by 1 second. |
 | **Up / Down** *(timeline focused)* | Select previous / next track. |
 | **Left / Right** *(timeline focused)* | Select previous / next clip on the current track. |
+| **Shift-drag a clip’s right edge** | [Ripple trim](editing-a-show.md#ripple-editing-across-all-tracks) and shift later clips and cues across all tracks. |
+| **Shift-drag the ruler** | Move everything from that point onward. Drag left to take up space or right to add time. |
+| **Right-click the ruler** | Insert time, remove time or close a gap. The **Edit** menu uses the playhead. |
 | **Ctrl+mouse wheel** | Zoom timeline around the cursor. |
 
 ### Files & windows
@@ -56,7 +59,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Project width × height** | `320–7680` × `240–4320` pixels. |
 | **Project frame rate** | `1–120` fps (default `24`). |
 | **Project duration** | Positive seconds in Project settings (no fixed 24-hour cap; extends automatically to contain all clips and cues). |
-| **Clip & cue time fields** | Display `HH:MM:SS:FF`; accept seconds (`12.5`), `MM:SS`, or `MM:SS:FF`. |
+| **Clip, cue and ripple time fields** | Display `HH:MM:SS:FF`; accept seconds (`12.5`), `MM:SS`, or `MM:SS:FF`. |
 | **Automation time** | Nonnegative seconds relative to clip **Start**; no duplicate times. |
 | **Automation shape & bend** | `Linear`, `Hold`, `Curve`, or `S-curve` per segment; bend `−1…+1` (`0` = straight). |
 | **Track & clip volume** | `0–4` linear gain (`1` = unity; same range for Volume automation). |
@@ -123,6 +126,7 @@ The bottom-right readout summarizes engine status and turns **orange** whenever 
 | **Copy / Paste / Duplicate won't place a clip** | Make sure a clip and a compatible destination track are selected, and picture layers have room without overlapping. *(Copies are always unlinked.)* |
 | **Split is rejected** | Put the playhead strictly *inside* the clip. Looping clips (and clips linked to a looping partner) cannot be split. |
 | **Can't overlap two picture clips** | Picture clips can't overlap on the same track. Add another picture layer and animate the upper layer's opacity to crossfade. |
+| **An insertion would run past the source** | Split the non-looping clip at the insertion point first, insert less time or enable **Loop source** if the material should repeat. |
 | **After hold does nothing** | The selected clip must contain a hold cue at or after the current playhead position. |
 | **Changing clip Gain or Opacity has no effect** | A non-empty automation curve overrides the clip's base value. Edit the curve, or remove all its points and click **Apply curve**. |
 

@@ -2595,6 +2595,7 @@ private slots:
     void rippleDragAndUndo() {
         auto p = newProject();
         Clip a; a.id = "a"; a.text = "A"; a.duration = frames(4); a.link = "pair";
+        a.alpha.points = {{0, 1}, {frames(4), 0}};
         Clip b = a; b.id = "b"; b.track = 1;
         Clip next = a; next.id = "next"; next.start = frames(4); next.link.clear();
         p.show.clips = {a, b, next}; p.show.markers = {{"m", "Go", frames(4)}};
@@ -2614,16 +2615,29 @@ private slots:
         QCOMPARE(c.project.show.clips[0].end(), frames(6)); QCOMPARE(c.project.show.clips[1].end(), frames(6));
         QCOMPARE(c.project.show.clips[2].start, frames(6)); QCOMPARE(c.project.show.markers[0].time, frames(6));
         QCOMPARE(c.project.show.duration, frames(62)); QCOMPARE(c.undoCount(), std::size_t{1});
+        QCOMPARE(c.project.show.clips[0].alpha.at(frames(3), 0), .5);
         c.undo(); QCOMPARE(c.project.show.clips[2].start, frames(4)); c.redo();
         drag({488, 72}, {338, 72}, Qt::ShiftModifier);
         QCOMPARE(c.project.show.clips[0].end(), frames(3)); QCOMPARE(c.project.show.clips[1].end(), frames(3));
         QCOMPARE(c.project.show.markers[0].time, frames(3)); QCOMPARE(c.project.show.duration, frames(59));
+        QCOMPARE(c.project.show.clips[1].alpha.at(frames(1.5), 0), .5);
         drag({338, 72}, {288, 72}, Qt::NoModifier);
         QCOMPARE(c.project.show.clips[0].end(), frames(2)); QCOMPARE(c.project.show.clips[2].start, frames(3));
         drag({340, 12}, {440, 12}, Qt::ShiftModifier);
         QCOMPARE(c.project.show.clips[2].start, frames(5)); QCOMPARE(c.project.show.markers[0].time, frames(5));
         drag({440, 12}, {200, 12}, Qt::ShiftModifier);
         QCOMPARE(c.project.show.clips[2].start, frames(2)); QCOMPARE(c.project.show.markers[0].time, frames(2));
+        QVERIFY(c.edit([](Project& next) { next.show.markers.push_back({"keep", "Keep cue", frames(1.5)}); }));
+        bool warned = false;
+        QTimer::singleShot(0, &timeline, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            warned = box->text().contains("1 cue");
+            box->reject();
+        });
+        drag({288, 72}, {238, 72}, Qt::ShiftModifier);
+        QVERIFY(warned); QCOMPARE(c.project.show.clips[0].end(), frames(2));
+        QCOMPARE(c.project.show.markers.size(), std::size_t{2});
         c.dirty = false;
     }
     void rippleDialogsAndCancellation() {
