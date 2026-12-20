@@ -342,6 +342,18 @@ private slots:
         auto* menu = window.findChild<QMenu*>("recentMenu"); QVERIFY(menu);
         QVERIFY(std::any_of(menu->actions().cbegin(), menu->actions().cend(), [](QAction* a) { return a->text().contains("recent.savshow"); }));
     }
+    void closingAppliesPendingTextBeforeAskingToSave() {
+        MainWindow window; window.show(); auto& c = window.controller();
+        QVERIFY(c.edit([](Project& p) { Clip clip; clip.id = "t"; clip.text = "Hello"; clip.track = 0; clip.duration = frames(5); p.show.clips.push_back(clip); }));
+        c.dirty = false; window.findChild<Timeline*>()->selectClip("t");
+        auto* text = window.findChild<QTextEdit*>("clipText"); QVERIFY(text); text->setPlainText("Changed");
+        // The typed text makes the show unsaved, so closing asks first instead of quietly losing it.
+        bool asked = false;
+        QTimer::singleShot(0, &window, [&] { if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) { asked = true; box->button(QMessageBox::Cancel)->click(); } });
+        QVERIFY(!window.close()); QVERIFY(asked);
+        QCOMPARE(c.project.show.clips.back().text, std::string("Changed"));
+        c.dirty = false;
+    }
     void inspectorAppliesTouchedFieldsAutomatically() {
         MainWindow window; window.show(); auto& c = window.controller();
         QVERIFY(c.edit([](Project& p) { Clip clip; clip.id = "t"; clip.text = "Hello"; clip.track = 0; clip.duration = frames(5); clip.opacity = 1. / 3; p.show.clips.push_back(clip); }));
