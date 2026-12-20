@@ -391,7 +391,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     showOutputMenuButton_->setIcon(theme::icon(theme::Icon::ChevronDown)); showOutputMenuButton_->setFixedWidth(24);
     showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 4px 0;");
     connect(showOutputMenuButton_, &QPushButton::clicked, this, &MainWindow::showOutputMenu); previewLayout->addLayout(previewTop);
-    preview_ = new ProgramView; previewLayout->addWidget(preview_, 1);
+    // Clicking the preview takes focus out of inspector fields, which applies what was typed there.
+    preview_ = new ProgramView; preview_->setFocusPolicy(Qt::ClickFocus); previewLayout->addWidget(preview_, 1);
     hint_ = new QLabel; hint_->setObjectName("programHint"); hint_->setWordWrap(true); previewLayout->addWidget(hint_);
     upper->addWidget(previewPane);
     buildInspector(); upper->addWidget(inspectorScroll_); upper->setSizes({250, 780, 330});
@@ -1125,6 +1126,7 @@ void MainWindow::deleteSelection() {
 
 void MainWindow::projectSettings() {
     if (!c_.canEdit()) return;
+    commitInspector(); // The dialog takes focus; commit typed text first so it does not count as a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     QDialog dialog(this); dialog.setWindowTitle("Project settings"); auto* layout = new QVBoxLayout(&dialog); auto* form = new QFormLayout;
     auto* title = new QLineEdit(c_.project.title); auto* width = intSpin(320, 7680); width->setValue(c_.project.width); auto* height = intSpin(240, 4320); height->setValue(c_.project.height);
@@ -1458,6 +1460,7 @@ void MainWindow::screensChanged() {
     }
 }
 void MainWindow::requestShowMode(bool enabled) {
+    if (enabled) commitInspector(); // Preflight and its revision check must see what is typed in the inspector.
     const State state = c_.transport.state();
     if (enabled) {
         if (c_.busy) {
@@ -1753,6 +1756,7 @@ void MainWindow::offerUntitledRecovery() {
     else QFile::remove(sidecar.filePath());
 }
 bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bool* shouldDiscardAutosave) {
+    commitInspector(); // Typed text counts as an unsaved change before deciding whether to ask.
     if (shouldDiscardAutosave) *shouldDiscardAutosave = false;
     if (!c_.dirty) {
         if (confirmedRev) *confirmedRev = c_.projectRevision();
@@ -1782,6 +1786,7 @@ bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bo
 }
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (c_.busy) { c_.report("Wait for media preparation to finish before closing"); event->ignore(); return; }
+    commitInspector(); // Closing must not decide about unsaved changes before typed text is applied.
     auto isLive = [this] {
         const State state = c_.effectiveState();
         return c_.showMode || c_.playInFlight() || state == State::Playing || state == State::Held || c_.transport.asyncVoices() > 0;
