@@ -106,7 +106,7 @@ The bottom-right readout summarizes engine status and turns **orange** whenever 
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| **Play does nothing or shows a warning** | Check the banner under **PROGRAM** and the status bar: wait for media preparation, relink missing timeline media, select a MIDI destination if cues need one, or check audio device/routing. |
+| **Play does nothing or shows a warning** | Check the banner under **Program** and the status bar: wait for media preparation, relink missing timeline media, select a MIDI destination if cues need one, or check audio device/routing. |
 | **Remembered audio device is missing** | SimpleAVShow won't silently fall back to built-in speakers. Reconnect your interface, click **Refresh devices**, and retry **Play**—or **Stop All**, leave Show mode, and explicitly choose another device in **Outputs**. |
 | **"A track needs more output channels"** | Open enough channels in **Outputs**, reroute the track to an open channel, or mute the unused track. |
 | **No sound from Guide or Click** | Both tracks start with outputs **Off**. Route them to physical outputs, open enough channels in Outputs, check mute/gain/clip timing, and verify your cabling. |
