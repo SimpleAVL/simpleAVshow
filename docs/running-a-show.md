@@ -115,5 +115,5 @@ At the end of the project duration, all internal voices stop automatically.
 
 1. Confirm external lighting and MIDI gear are in their post-show state.
 2. Leave **Show mode** if you want to save tweaks or inspect settings.
-3. Close the audience display from **Outputs** (or focus it and press **Ctrl+W** / **Command+W**).
+3. Click **Close show output** above the preview (or focus the output window and press **Ctrl+W** / **Command+W**).
 4. Save any final changes and quit. If prompted while active, **Stop and quit** shuts down audio, cues, and program output cleanly; **Cancel** keeps your session open.

@@ -775,7 +775,7 @@ QJsonObject McpServer::preflightReport() const {
     const bool hasPicture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(),
         [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
     if (hasPicture && host_.displayStatus && !host_.displayStatus()["output_open"].toBool(false))
-        problems << "The program output is not open. Open it from Audience display.";
+        problems << "The program output is not open. Click Open show output above PROGRAM.";
     const auto missing = c_.missingMedia(safeToProbe);
     QJsonArray problemList, missingList, disconnectedTracks, unusedAssets;
     for (const auto& item : problems) problemList.append(item);
@@ -1606,7 +1606,7 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
             }
             if (matchCount == 0) fail("Display not found: " + d.screenName);
             if (matchCount > 1)
-                fail(QString("Multiple displays share the name “%1”; choose the display manually in Audience display").arg(d.screenName));
+                fail(QString("Multiple displays share the name “%1”; choose the display from the arrow beside Open show output").arg(d.screenName));
             if (matchedScreen["is_editor"].toBool(false) && !d.allowCover)
                 fail("That screen currently shows the editor. Choose another display or pass allow_cover_editor: true.");
         }
