@@ -121,7 +121,7 @@ The bottom-right readout summarizes engine status and turns **orange** whenever 
 | Symptom | Likely cause & fix |
 | --- | --- |
 | **Can't edit, save, or test MIDI** | Click **Stop All**, leave **Show mode**, and wait for media preparation. Even a paused show with active async voices locks editing. |
-| **Outputs / Audience display button is greyed out** | Leave **Show mode** or wait for preparation. During edit-mode playback, Outputs opens read-only with a **Stop All to change connections** button inside. |
+| **Outputs button or Output settings… is greyed out** | Leave **Show mode** or wait for preparation. During edit-mode playback, Outputs opens read-only with a **Stop All to change connections** button inside. |
 | **Space types a space or triggers a control** | Focus is inside a text box, number field, dropdown, or table cell. Click the timeline, preview, or a transport button first. |
 | **Escape didn't stop playback in Show mode** | Show mode requires **Escape twice within 600 ms** (or one click on **Stop All**). |
 | **Copy / Paste / Duplicate won't place a clip** | Make sure a clip and a compatible destination track are selected, and picture layers have room without overlapping. *(Copies are always unlinked.)* |

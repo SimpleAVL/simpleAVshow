@@ -29,6 +29,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -142,7 +143,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
             return false;
         }
         if (matchCount > 1) {
-            error = QString("Multiple displays share the name “%1”; choose the display manually in Audience display").arg(screenName);
+            error = QString("Multiple displays share the name “%1”; choose the display from the arrow beside Open show output").arg(screenName);
             return false;
         }
         if (list[matchedIndex] == screen() && !allowCoverEditor) {
@@ -152,7 +153,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
         openOutput(matchedIndex, false);
         return bool(outputWindow_ && outputWindow_->isVisible());
     };
-    host.closeDisplay = [this] { outputLost_ = false; outputTargetScreen_.clear(); outputTwinScreens_.clear(); if (outputWindow_) outputWindow_->hide(); };
+    host.closeDisplay = [this] { closeOutput(); };
     host.remoteStatus = [this] {
         return QJsonObject{{"available", true}, {"running", remote_.running()},
             {"port", remote_.running() ? static_cast<int>(remote_.port()) : QSettings().value("remote/port", 48124).toInt()},
@@ -396,8 +397,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     libraryPane->setMinimumWidth(210); upper->addWidget(libraryPane);
     auto* previewPane = new QWidget; auto* previewLayout = new QVBoxLayout(previewPane); previewLayout->setContentsMargins(18, 8, 18, 14);
     auto* previewTop = new QHBoxLayout; previewTop->addWidget(section("PROGRAM")); previewTop->addStretch();
-    openOutputButton_ = button("Audience display…", previewTop); openOutputButton_->setObjectName("openOutputSettingsButton");
-    connect(openOutputButton_, &QPushButton::clicked, this, &MainWindow::outputSettings); previewLayout->addLayout(previewTop);
+    // One click puts the program on the audience display; the arrow picks another display or opens Outputs.
+    showOutputButton_ = button("Open show output", previewTop); showOutputButton_->setObjectName("showOutputButton");
+    connect(showOutputButton_, &QPushButton::clicked, this, &MainWindow::toggleOutput);
+    showOutputMenuButton_ = button("▾", previewTop); showOutputMenuButton_->setObjectName("showOutputMenuButton");
+    showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 7px 8px;");
+    connect(showOutputMenuButton_, &QPushButton::clicked, this, &MainWindow::showOutputMenu); previewLayout->addLayout(previewTop);
     preview_ = new ProgramView; previewLayout->addWidget(preview_, 1);
     hint_ = new QLabel("Build a show or open the demonstration from File"); hint_->setWordWrap(true); hint_->setStyleSheet("color: #8fa8c9;"); previewLayout->addWidget(hint_);
     upper->addWidget(previewPane);
@@ -615,7 +620,14 @@ void MainWindow::updatePlayback() {
     const QString outputsTip = c_.showMode ? "Leave show mode to open Outputs" : c_.busy ? "Wait for media preparation to finish" :
         "Inspect outputs or choose the program display; stop all playback before changing audio or MIDI connections";
     outputsButton_->setEnabled(outputsAvailable); outputsButton_->setToolTip(outputsTip);
-    openOutputButton_->setEnabled(outputsAvailable); openOutputButton_->setToolTip(outputsTip);
+    const bool outputOpen = outputWindow_ && outputWindow_->isVisible();
+    showOutputButton_->setText(outputOpen ? "Close show output" : "Open show output");
+    if (outputOpen) showOutputButton_->setToolTip("Close the fullscreen show output on “" + outputScreen_ + "”");
+    else if (const auto screens = QGuiApplication::screens(); !screens.isEmpty()) {
+        QScreen* target = screens.value(defaultOutputScreen());
+        showOutputButton_->setToolTip(target == screen() ? "Open the fullscreen show output over the editor; connect a second display to keep the editor visible"
+            : "Open the fullscreen show output on “" + target->name() + "”");
+    }
     outputsAction_->setEnabled(outputsAvailable); outputsAction_->setToolTip(outputsTip);
     const State state = c_.transport.state(); const bool playing = state == State::Playing;
     clock_->setText(timecode(c_.position(), c_.project.fps));
@@ -1194,7 +1206,7 @@ void MainWindow::outputSettings() {
     displayForm->addRow("Show picture on", displays); auto* displayOpen = button("Open fullscreen program output"); displayOpen->setObjectName("openProgramDisplay"); displayForm->addRow(displayOpen);
     if (const int remembered = displays->findText(QSettings().value("display/screen").toString(), Qt::MatchStartsWith); remembered >= 0) displays->setCurrentIndex(remembered);
     connect(displayOpen, &QPushButton::clicked, &dialog, [&] { openOutput(displays->currentData().toInt()); });
-    auto* displayClose = button("Close program output"); displayForm->addRow(displayClose); connect(displayClose, &QPushButton::clicked, &dialog, [this] { outputLost_ = false; outputTargetScreen_.clear(); if (outputWindow_) outputWindow_->hide(); });
+    auto* displayClose = button("Close program output"); displayForm->addRow(displayClose); connect(displayClose, &QPushButton::clicked, this, &MainWindow::closeOutput);
     auto* feedback = new QLabel; feedback->setWordWrap(true); feedback->setStyleSheet("color: #e5c47d;"); outer->addWidget(feedback);
     connect(&c_, &Controller::message, &dialog, [feedback](const QString& text) { feedback->setText(text); });
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close); outer->addWidget(close); connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -1235,7 +1247,7 @@ void MainWindow::openOutput(int index, bool confirmEditorCover) {
         outputWindow_ = new QWidget(this, Qt::Window | Qt::FramelessWindowHint); outputWindow_->setWindowTitle("SimpleAVShow — Program"); outputWindow_->setStyleSheet("background: black;");
         auto* layout = new QVBoxLayout(outputWindow_); layout->setContentsMargins(0, 0, 0, 0); output_ = new ProgramView; layout->addWidget(output_);
         outputWindow_->setCursor(Qt::BlankCursor);
-        auto* close = new QShortcut(QKeySequence::Close, outputWindow_); connect(close, &QShortcut::activated, this, [this] { outputLost_ = false; outputTargetScreen_.clear(); outputTwinScreens_.clear(); if (outputWindow_) outputWindow_->hide(); });
+        auto* close = new QShortcut(QKeySequence::Close, outputWindow_); connect(close, &QShortcut::activated, this, &MainWindow::closeOutput);
     }
     if (confirmEditorCover && target == screen() && QMessageBox::question(this, "Cover the editor?",
             "This display shows the editor. The program output will cover it until you press " + QKeySequence(QKeySequence::Close).toString(QKeySequence::NativeText) + " on the output.",
@@ -1280,7 +1292,58 @@ void MainWindow::openOutput(int index, bool confirmEditorCover) {
     }
 #endif
     openingOutput_ = false;
-    activateWindow();
+    activateWindow(); updatePlayback();
+}
+int MainWindow::defaultOutputScreen() const {
+    // Prefer the remembered display, then the first display that is not showing the editor.
+    const auto screens = QGuiApplication::screens(); if (screens.isEmpty()) return -1;
+    int match = -1, matches = 0; // outputScreen_ starts as the remembered display/screen setting.
+    for (int i = 0; i < screens.size(); ++i) if (!outputScreen_.isEmpty() && screens[i]->name() == outputScreen_) { match = i; ++matches; }
+    if (matches == 1) return match;
+    for (int i = 0; i < screens.size(); ++i) if (screens[i] != screen()) return i;
+    return std::max(0, int(screens.indexOf(screen())));
+}
+void MainWindow::closeOutput() {
+    outputLost_ = false; outputTargetScreen_.clear(); outputTwinScreens_.clear();
+    if (outputWindow_) outputWindow_->hide();
+    updatePlayback();
+}
+void MainWindow::confirmCloseOutput() {
+    if (!outputWindow_ || !outputWindow_->isVisible()) return;
+    if (c_.showMode && QMessageBox::question(this, "Close show output?", "The audience will no longer see the program picture.",
+            QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Close) return;
+    closeOutput();
+}
+void MainWindow::toggleOutput() {
+    if (outputWindow_ && outputWindow_->isVisible()) confirmCloseOutput();
+    else openOutput(defaultOutputScreen());
+}
+void MainWindow::showOutputMenu() {
+    QMenu menu(this); menu.setObjectName("showOutputMenu");
+    const auto screens = QGuiApplication::screens();
+    const bool outputOpen = outputWindow_ && outputWindow_->isVisible();
+    menu.addSection("Show output on");
+    for (int i = 0; i < screens.size(); ++i) {
+        auto* action = menu.addAction(QString("%1 · %2 × %3%4").arg(screens[i]->name()).arg(screens[i]->size().width()).arg(screens[i]->size().height())
+            .arg(screens[i] == screen() ? " (editor)" : ""));
+        action->setCheckable(true); action->setChecked(outputOpen && outputWindow_->screen() == screens[i]);
+        // Resolve the screen on click: displays can come and go while the menu is open.
+        connect(action, &QAction::triggered, this, [this, target = QPointer<QScreen>(screens[i])] {
+            const int index = target ? int(QGuiApplication::screens().indexOf(target.data())) : -1;
+            if (index < 0) { c_.report("That display is no longer connected."); return; }
+            // Re-selecting the display already showing the program must not interrupt the live picture.
+            if (outputWindow_ && outputWindow_->isVisible() && outputWindow_->screen() == target.data()) return;
+            openOutput(index);
+        });
+    }
+    if (outputOpen) {
+        menu.addSeparator();
+        connect(menu.addAction("Close show output"), &QAction::triggered, this, &MainWindow::confirmCloseOutput);
+    }
+    menu.addSeparator();
+    auto* settings = menu.addAction("Output settings…", this, &MainWindow::outputSettings);
+    settings->setEnabled(outputsAction_->isEnabled()); settings->setToolTip(outputsAction_->toolTip()); menu.setToolTipsVisible(true);
+    menu.exec(showOutputMenuButton_->mapToGlobal(QPoint(0, showOutputMenuButton_->height())));
 }
 void MainWindow::onOutputWindowScreenChanged(QScreen*) {
     if (!openingOutput_) screensChanged();
@@ -1343,7 +1406,7 @@ void MainWindow::requestShowMode(bool enabled) {
         const bool initialOutputOpen = bool(outputWindow_ && outputWindow_->isVisible());
         auto problems = c_.preflight();
         const bool picture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(), [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
-        if (picture && !initialOutputOpen) problems << "The program output is not open. Open it from Audience display.";
+        if (picture && !initialOutputOpen) problems << "The program output is not open. Click Open show output above PROGRAM.";
         bool confirmed = true;
         if (!problems.isEmpty()) {
             QMessageBox box(QMessageBox::Warning, "Check before the show", "Show mode can start, but these need attention:", QMessageBox::Cancel, this);
