@@ -1,4 +1,4 @@
-SimpleAVShow 0.8.0 — development prerelease
+SimpleAVShow 1.0.0 — release candidate 1 (prerelease)
 
 Windows: extract the entire ZIP, then run bin/simpleavshow.exe.
 macOS 15 or newer, Apple Silicon: extract the ZIP, then drag simpleavshow.app
