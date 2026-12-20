@@ -44,7 +44,7 @@ private:
     QWidget* outputWindow_ = nullptr;
     QListWidget *library_ = nullptr, *cues_ = nullptr;
     QLabel *clock_ = nullptr, *state_ = nullptr, *next_ = nullptr, *health_ = nullptr, *hint_ = nullptr, *projectLabel_ = nullptr;
-    QPushButton *play_ = nullptr, *showButton_ = nullptr, *outputsButton_ = nullptr, *openOutputButton_ = nullptr, *agentButton_ = nullptr, *agentChatButton_ = nullptr, *remoteButton_ = nullptr;
+    QPushButton *play_ = nullptr, *showButton_ = nullptr, *outputsButton_ = nullptr, *showOutputButton_ = nullptr, *showOutputMenuButton_ = nullptr, *agentButton_ = nullptr, *agentChatButton_ = nullptr, *remoteButton_ = nullptr;
     QAction* outputsAction_ = nullptr;
     QAction* exportPackageAction_ = nullptr;
     QMenu* recentMenu_ = nullptr;
@@ -117,6 +117,11 @@ private:
     void remoteSettings();
     void outputSettings();
     void openOutput(int screen, bool confirmEditorCover = true);
+    void closeOutput();
+    void confirmCloseOutput();
+    void toggleOutput();
+    void showOutputMenu();
+    int defaultOutputScreen() const;
     void onOutputWindowScreenChanged(QScreen* screen);
     void screensChanged();
     void requestShowMode(bool enabled);
