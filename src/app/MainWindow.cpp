@@ -16,6 +16,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QFocusEvent>
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QGroupBox>
@@ -481,6 +482,8 @@ void MainWindow::buildInspector() {
     auto* wrapper = new QWidget; wrapper->setObjectName("inspectorContent"); auto* layout = new QVBoxLayout(wrapper); layout->setContentsMargins(16, 10, 16, 16); layout->setSpacing(10);
     // The header names what is selected, colored like its track, instead of a generic "Inspector" title.
     inspectorTitle_ = new QLabel; inspectorTitle_->setObjectName("inspectorTitle"); inspectorTitle_->setTextFormat(Qt::RichText);
+    // Long clip names wrap instead of widening the whole inspector.
+    inspectorTitle_->setWordWrap(true); inspectorTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     inspectorTitle_->setTextInteractionFlags(Qt::NoTextInteraction); layout->addWidget(inspectorTitle_);
     inspector_ = new QStackedWidget; layout->addWidget(inspector_, 1);
     // Track panel.
@@ -1819,7 +1822,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 }
 bool MainWindow::eventFilter(QObject* object, QEvent* event) {
     // Multiline text has no editingFinished; like the other inspector fields it applies when left.
-    if (object == clipText_ && event->type() == QEvent::FocusOut) commitInspector();
+    // A context menu takes focus only briefly; committing then would reset the text and lose the selection it acts on.
+    if (object == clipText_ && event->type() == QEvent::FocusOut && static_cast<QFocusEvent*>(event)->reason() != Qt::PopupFocusReason) commitInspector();
     if (event->type() != QEvent::KeyPress || !isVisible()) return QMainWindow::eventFilter(object, event);
     auto* key = static_cast<QKeyEvent*>(event); auto* widget = qobject_cast<QWidget*>(object);
     if (!widget || (widget->window() != this && widget->window() != outputWindow_)) return QMainWindow::eventFilter(object, event);
