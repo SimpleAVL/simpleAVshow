@@ -1,4 +1,5 @@
 #include "app/Timeline.h"
+#include "app/Theme.h"
 #include <QPainter>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -27,9 +28,9 @@ int clipDragMode(const QRectF& rect, double x) {
     return x < rect.left() + 7 ? 1 : x > rect.right() - 7 ? 2 : 0;
 }
 QColor trackColor(const Track& track) {
-    if (track.visual) return QColor("#648fef");
-    if (track.async) return QColor("#45bfa6");
-    return QColor("#ad8cde");
+    if (track.visual) return theme::picture;
+    if (track.async) return theme::asyncAudio;
+    return theme::audio;
 }
 }
 Timeline::Timeline(Controller& c, QWidget* parent) : QAbstractScrollArea(parent), c_(c) {
@@ -393,7 +394,7 @@ void Timeline::selectTrack(int index) {
 }
 void Timeline::paintEvent(QPaintEvent* event) {
     QPainter p(viewport()); p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(viewport()->rect(), QColor("#111720"));
+    p.fillRect(viewport()->rect(), theme::background);
     const auto& show = ripplePreview_ ? *ripplePreview_ : c_.project.show; const QRect area = event->rect();
     // 1-2-5 seconds/minutes spacing keeps ruler labels at least 70 px apart.
     double interval = 1;
@@ -403,16 +404,16 @@ void Timeline::paintEvent(QPaintEvent* event) {
     p.setClipRect(QRect(header, ruler, viewport()->width() - header, viewport()->height() - ruler));
     for (std::size_t i = 0; i < show.tracks.size(); ++i) {
         const int y = ruler + static_cast<int>(i) * row - verticalScrollBar()->value();
-        p.fillRect(header, y, viewport()->width() - header, row, QColor(i % 2 ? "#131a24" : "#151d28"));
-        p.setPen(QColor("#263140")); p.drawLine(header, y + row - 1, viewport()->width(), y + row - 1);
+        if (static_cast<int>(i) == selectedTrack) p.fillRect(header, y, viewport()->width() - header, row, QColor(255, 255, 255, 6));
+        p.setPen(theme::hairline); p.drawLine(header, y + row - 1, viewport()->width(), y + row - 1);
     }
     // Past the end of the show: still editable, shaded so the operator sees where playback stops.
     if (const double end = xAt(show.duration); end < viewport()->width()) {
         p.fillRect(QRectF(end, ruler, viewport()->width() - end, viewport()->height() - ruler), QColor(0, 0, 0, 70));
-        p.setPen(QColor("#4a5668")); p.drawLine(QPointF(end, ruler), QPointF(end, viewport()->height()));
+        p.setPen(QColor("#3a3c40")); p.drawLine(QPointF(end, ruler), QPointF(end, viewport()->height()));
     }
     for (double t = first; xAt(frames(t)) < viewport()->width(); t += interval) {
-        p.setPen(QColor("#212a37")); p.drawLine(QPointF(xAt(frames(t)), ruler), QPointF(xAt(frames(t)), viewport()->height()));
+        p.setPen(QColor("#1b1d20")); p.drawLine(QPointF(xAt(frames(t)), ruler), QPointF(xAt(frames(t)), viewport()->height()));
     }
     for (const auto& marker : show.markers) {
         p.setPen(QPen(QColor(223, 182, 91, 80), 1, Qt::DashLine));
@@ -430,12 +431,14 @@ void Timeline::paintEvent(QPaintEvent* event) {
         if (!rect.intersects(QRectF(header, ruler, viewport()->width() - header, viewport()->height() - ruler) & QRectF(area))) continue;
         const auto& track = show.tracks[clip.track]; const QColor color = trackColor(track);
         const bool selected = clip.id == selectedClip.toStdString();
-        p.setPen(QPen(selected ? QColor("#dce8ff") : color.darker(140), selected ? 2 : 1));
-        p.setBrush(track.muted ? QColor("#29313c") : color.darker(240)); p.drawRoundedRect(rect, 5, 5);
+        p.setPen(selected ? QPen(theme::text, 1.5) : Qt::NoPen);
+        p.setBrush(track.muted ? QColor("#222428") : color.darker(260)); p.drawRoundedRect(rect.adjusted(.5, .5, -.5, -.5), 4, 4);
+        // A thin top edge in the track color reads as the clip's kind without a heavy outline.
+        if (!track.muted) { p.save(); p.setClipRect(rect.adjusted(0, 0, 0, -rect.height() + 3)); p.setPen(Qt::NoPen); p.setBrush(color); p.drawRoundedRect(rect.adjusted(.5, .5, -.5, -.5), 4, 4); p.restore(); }
         p.save(); p.setClipRect(rect.adjusted(2, 2, -2, -2));
         QString name = clip.text.empty() ? c_.project.assets.value(QString::fromStdString(clip.assetId)).name : QString::fromStdString(clip.text).section('\n', 0, 0);
-        p.setPen(QColor("#e3eaf5")); QFont font = p.font(); font.setPointSize(10); font.setBold(true); p.setFont(font);
-        p.drawText(rect.adjusted(10, 3, -10, -3), Qt::AlignTop | Qt::AlignLeft, (clip.loop ? "↻  " : "") + name + (clip.link.empty() ? "" : "  · linked"));
+        p.setPen(track.muted ? theme::muted : theme::text); QFont font = p.font(); font.setPixelSize(12); font.setWeight(QFont::DemiBold); p.setFont(font);
+        p.drawText(rect.adjusted(9, 5, -10, -3), Qt::AlignTop | Qt::AlignLeft, (clip.loop ? "↻  " : "") + name + (clip.link.empty() ? "" : "  · linked"));
         if (clip.audio) {
             p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 150), 1));
             const int base = static_cast<int>(std::max(static_cast<double>(header), rect.left() + 6));
@@ -494,36 +497,37 @@ void Timeline::paintEvent(QPaintEvent* event) {
     }
     p.setClipping(false);
     // Fixed headers, independent of horizontal scrolling.
-    p.fillRect(0, 0, header, viewport()->height(), QColor("#19222f"));
-    p.fillRect(0, 0, viewport()->width(), ruler, QColor("#1c2634"));
-    p.setPen(QColor("#93a4ba")); p.drawText(QRect(15, 0, header - 20, ruler), Qt::AlignVCenter, "TRACKS / OUTPUTS");
+    p.fillRect(0, 0, header, viewport()->height(), theme::surface);
+    p.fillRect(0, 0, viewport()->width(), ruler, theme::background);
+    p.setPen(theme::hairline); p.drawLine(0, ruler - 1, viewport()->width(), ruler - 1); p.drawLine(header - 1, 0, header - 1, viewport()->height());
     p.save(); p.setClipRect(QRect(0, ruler, header, viewport()->height() - ruler));
     for (std::size_t i = 0; i < show.tracks.size(); ++i) {
         const auto& track = show.tracks[i]; const int y = ruler + static_cast<int>(i) * row - verticalScrollBar()->value();
-        if (static_cast<int>(i) == selectedTrack) p.fillRect(0, y, header, row, QColor("#26364b"));
-        p.fillRect(0, y + 8, 3, row - 16, trackColor(track));
-        p.setPen(track.muted ? QColor("#6e7c8d") : QColor("#e1e8f2"));
-        QFont font = p.font(); font.setBold(true); font.setPointSize(11); p.setFont(font);
-        p.drawText(QRect(15, y + 7, header - 24, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(track.name));
-        font.setBold(false); font.setPointSize(9); p.setFont(font); p.setPen(QColor("#8fa3bc"));
-        const QString route = track.visual ? "PICTURE" : track.left < 0 && track.right < 0 ? "OUTPUT OFF" :
-            QString("OUT %1 / %2").arg(track.left < 0 ? "—" : QString::number(track.left + 1)).arg(track.right < 0 ? "—" : QString::number(track.right + 1));
-        p.drawText(QRect(15, y + 29, header - 24, 18), Qt::AlignLeft | Qt::AlignVCenter, (track.async ? "ASYNC  ·  " : "") + route + (track.muted ? "  ·  M" : ""));
-        p.setPen(QColor("#2b3747")); p.drawLine(0, y + row - 1, header, y + row - 1);
+        const bool current = static_cast<int>(i) == selectedTrack;
+        if (current) { p.fillRect(0, y, header - 1, row, theme::selection); p.fillRect(0, y, 2, row, theme::accent); }
+        p.setPen(Qt::NoPen); p.setBrush(track.muted ? theme::muted : trackColor(track)); p.drawEllipse(QPointF(18, y + 19), 3.5, 3.5);
+        p.setPen(track.muted ? theme::muted : theme::text);
+        QFont font = p.font(); font.setWeight(QFont::DemiBold); font.setPixelSize(13); p.setFont(font);
+        p.drawText(QRect(30, y + 8, header - 40, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(track.name));
+        font.setWeight(QFont::Normal); font.setPixelSize(11); p.setFont(font); p.setPen(theme::muted);
+        const QString route = track.visual ? "Picture" : track.left < 0 && track.right < 0 ? "Output off" :
+            QString("Out %1 / %2").arg(track.left < 0 ? "—" : QString::number(track.left + 1)).arg(track.right < 0 ? "—" : QString::number(track.right + 1));
+        p.drawText(QRect(30, y + 28, header - 40, 18), Qt::AlignLeft | Qt::AlignVCenter, (track.async ? "Async  ·  " : "") + route + (track.muted ? "  ·  Muted" : ""));
+        p.setPen(theme::hairline); p.drawLine(0, y + row - 1, header, y + row - 1);
     }
     p.restore(); p.save(); p.setClipRect(QRect(header, 0, viewport()->width() - header, ruler));
-    QFont font = p.font(); font.setPointSize(9); p.setFont(font);
+    QFont font = p.font(); font.setPixelSize(11); font.setWeight(QFont::Normal); p.setFont(font);
     for (double t = first; xAt(frames(t)) < viewport()->width(); t += interval) {
-        const double x = xAt(frames(t)); p.setPen(QColor("#8395ad"));
+        const double x = xAt(frames(t)); p.setPen(theme::muted);
         p.drawText(QRectF(x + 5, 2, 80, 22), Qt::AlignLeft | Qt::AlignVCenter, QString("%1:%2").arg(static_cast<qint64>(t) / 60, 2, 10, QChar('0')).arg(static_cast<qint64>(t) % 60, 2, 10, QChar('0')));
-        p.setPen(QColor("#40516b")); p.drawLine(QPointF(x, 22), QPointF(x, 29));
+        p.setPen(QColor("#3a3c40")); p.drawLine(QPointF(x, 22), QPointF(x, 29));
     }
     for (std::size_t i = 0; i < show.markers.size(); ++i) {
         const auto& marker = show.markers[i];
         const double x = xAt(dragging_ && dragMarker_ == static_cast<int>(i) ? dragStart_ : marker.time); const bool selected = marker.id == selectedMarker.toStdString();
-        p.setPen(Qt::NoPen); p.setBrush(selected ? QColor("#ffe3a4") : QColor("#d8b668"));
+        p.setPen(Qt::NoPen); p.setBrush(selected ? theme::cue.lighter(125) : theme::cue);
         QPolygonF flag{QPointF(x, 32), QPointF(x + 10, 32), QPointF(x + 10, 42), QPointF(x, 50)}; p.drawPolygon(flag);
-        p.setPen(QColor("#e4c785")); p.drawText(QRectF(x + 15, 30, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name));
+        p.setPen(selected ? theme::cue.lighter(125) : theme::cue); p.drawText(QRectF(x + 15, 30, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name));
     }
     p.restore();
     const double playhead = xAt(playhead_);
@@ -546,13 +550,13 @@ void Timeline::paintEvent(QPaintEvent* event) {
         const auto text = p.fontMetrics().elidedText(label, Qt::ElideRight, std::max(0, space - 16));
         const int w = std::min(space, p.fontMetrics().horizontalAdvance(text) + 16);
         const QRectF box(std::clamp(x, header + 4., header + 4. + space - w), 3, w, 24);
-        p.fillRect(box, QColor("#101722"));
+        p.fillRect(box, theme::background);
         p.setPen(color);
         p.drawText(box, Qt::AlignCenter, text);
         p.restore();
     }
     // Keyboard focus is visible, so arrow-key navigation has an obvious target.
-    if (hasFocus()) { p.setPen(QPen(QColor("#7ea6eb"), 2)); p.setBrush(Qt::NoBrush); p.drawRect(QRectF(viewport()->rect()).adjusted(1, 1, -1, -1)); }
+    if (hasFocus()) { p.setPen(QPen(theme::accent, 1.5)); p.setBrush(Qt::NoBrush); p.drawRect(QRectF(viewport()->rect()).adjusted(1, 1, -1, -1)); }
 }
 void Timeline::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) return;

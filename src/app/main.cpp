@@ -1,13 +1,12 @@
 #include "app/MainWindow.h"
 #include "app/McpProxy.h"
+#include "app/Theme.h"
 #include "media/AudioSources.h"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QTimer>
 #include <QFileInfo>
 #include <QDir>
-#include <QPalette>
-#include <QFont>
 #include <QIcon>
 #include <QThreadPool>
 #ifdef Q_OS_WIN
@@ -31,14 +30,7 @@ int main(int argc, char** argv) {
     SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
 #endif
     QApplication app(argc, argv);
-    app.setStyle("Fusion"); app.setFont(QFont("Arial", 10));
-    QPalette palette;
-    palette.setColor(QPalette::Window, QColor("#192331")); palette.setColor(QPalette::WindowText, QColor("#dee7f3"));
-    palette.setColor(QPalette::Base, QColor("#141d28")); palette.setColor(QPalette::AlternateBase, QColor("#202d3d"));
-    palette.setColor(QPalette::Text, QColor("#dee7f3")); palette.setColor(QPalette::Button, QColor("#263448"));
-    palette.setColor(QPalette::ButtonText, QColor("#dee7f3")); palette.setColor(QPalette::Highlight, QColor("#486ca5"));
-    palette.setColor(QPalette::HighlightedText, Qt::white); palette.setColor(QPalette::Disabled, QPalette::Text, QColor("#607188"));
-    app.setPalette(palette);
+    sav::theme::apply(app);
     app.setOrganizationName("SimpleAVShow"); app.setApplicationName("SimpleAVShow"); app.setApplicationVersion(SAV_VERSION);
     app.setWindowIcon(QIcon(":/app/icon.png"));
     QCommandLineParser parser; parser.addHelpOption(); parser.addVersionOption();

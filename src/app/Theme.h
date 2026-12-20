@@ -1,0 +1,56 @@
+#pragma once
+#include <QColor>
+#include <QIcon>
+#include <QString>
+
+class QApplication;
+class QLabel;
+class QListWidget;
+class QPushButton;
+class QWidget;
+
+// Flat, compact look shared by every editor surface: one dark canvas, structure from
+// hairlines instead of nested boxes, quiet section titles, and controls that show state
+// (colored dots, accent when active) rather than describing it in text.
+namespace sav::theme {
+inline const QColor background{"#131417"};   // Base canvas.
+inline const QColor surface{"#17181b"};      // Side panes (library, inspector, chat).
+inline const QColor field{"#1e2023"};        // Inputs and resting buttons.
+inline const QColor hover{"#26282c"};
+inline const QColor pressed{"#2e3035"};
+inline const QColor hairline{"#25272b"};
+inline const QColor selection{"#1f2a35"};    // Accent-tinted row selection.
+inline const QColor accent{"#7db3e6"};
+inline const QColor accentDim{"#22303d"};
+inline const QColor success{"#5ccc85"};
+inline const QColor warning{"#fca81f"};
+inline const QColor danger{"#f56154"};
+inline const QColor dangerDim{"#3a1f1e"};
+inline const QColor text{"#ebebec"};
+inline const QColor secondary{"#a2a3a5"};
+inline const QColor muted{"#737476"};
+
+// Track-kind colors used by the timeline and the inspector header.
+inline const QColor picture{"#6f93e8"};
+inline const QColor asyncAudio{"#4cbfa6"};
+inline const QColor audio{"#ab8ddb"};
+inline const QColor cue{"#e3b85c"};
+
+enum class Icon { Play, Pause, Stop, Plus, Minus, Display, Lock, Chat, Close, Folder, Fit, ChevronDown };
+
+// Fusion with flat chevrons and checkboxes, the dark palette, and the system UI font.
+void apply(QApplication& app);
+QString styleSheet();
+QIcon icon(Icon kind, const QColor& color = secondary, int size = 16);
+// A small filled circle for state indicators on buttons.
+QIcon dot(const QColor& color);
+// Quiet uppercase-free section title.
+QLabel* sectionTitle(const QString& text, QWidget* parent = nullptr);
+QWidget* hairlineWidget(bool vertical = false);
+// Button roles map to stylesheet variants: "primary", "danger", "ghost", or empty for secondary.
+void setRole(QPushButton* button, const char* role);
+// Title on the first line, remaining lines rendered smaller and muted.
+void useTwoLineRows(QListWidget* list);
+// Color as "#rrggbb" for inline style sheets and rich text.
+inline QString css(const QColor& color) { return color.name(QColor::HexRgb); }
+}

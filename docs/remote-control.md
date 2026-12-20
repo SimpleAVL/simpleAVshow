@@ -8,13 +8,13 @@ The phone remote lets you run playback from any phone or tablet browser on the s
 
 ## Connect a phone or tablet
 
-1. Open **Project → Phone remote…**, or click **Remote · off** in the top bar.
+1. Open **Project → Phone remote…**, or click **Remote** in the top bar.
 2. Check **Enable phone remote**.
    - The first time you turn it on, Windows or macOS may ask whether SimpleAVShow can accept incoming network connections—allow it for your show network.
 3. Under **Open on the phone**, open one of the listed links in your phone's browser (for example, `http://192.168.1.20:48124/k7m2-x9pq-4hnt/`).
    - Click **Copy link** to copy the first link and send it to your device.
    - If your computer has multiple network interfaces (such as Wi-Fi and Ethernet), SimpleAVShow lists one link per address—use the one on the same network as the phone.
-4. Bookmark the page or add it to your phone's home screen. While the page is open, the editor's top bar updates to **Remote · 1 connected**.
+4. Bookmark the page or add it to your phone's home screen. While the page is open, the editor's **Remote** button shows a green dot and reads **Remote · 1** (one phone connected).
 
 > **Good to know:** Your link and port stay the same across restarts so your phone bookmark keeps working. For safety, the remote always starts **off** when you launch SimpleAVShow until you turn it back on. If port `48124` is already taken by another program, pick a different port before enabling.
 
