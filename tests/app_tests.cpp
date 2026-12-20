@@ -1377,7 +1377,7 @@ private slots:
         QTest::addColumn<int>("entry");
         QTest::addColumn<bool>("async");
         QTest::newRow("Outputs button with async") << 0 << true;
-        QTest::newRow("Open output button with async") << 1 << true;
+        QTest::newRow("Show output menu with async") << 1 << true;
         QTest::newRow("Project menu with async") << 2 << true;
         QTest::newRow("Outputs button without async") << 0 << false;
     }
@@ -1413,8 +1413,17 @@ private slots:
         });
         if (entry == 2) {
             auto* action = window.findChild<QAction*>("outputSettingsAction"); QVERIFY(action); QVERIFY(action->isEnabled()); action->trigger();
+        } else if (entry == 1) {
+            auto* arrow = window.findChild<QPushButton*>("showOutputMenuButton"); QVERIFY(arrow); QVERIFY(arrow->isEnabled());
+            bool settingsEnabled = false;
+            QTimer::singleShot(50, &window, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!menu) return;
+                QAction* settings = nullptr; for (auto* action : menu->actions()) if (action->text() == "Output settings…") settings = action;
+                menu->close(); if (settings && settings->isEnabled()) { settingsEnabled = true; settings->trigger(); }
+            });
+            QTest::mouseClick(arrow, Qt::LeftButton); QVERIFY(settingsEnabled);
         } else {
-            auto* button = window.findChild<QPushButton*>(entry == 0 ? "outputSettingsButton" : "openOutputSettingsButton");
+            auto* button = window.findChild<QPushButton*>("outputSettingsButton");
             QVERIFY(button); QVERIFY(button->isEnabled()); QTest::mouseClick(button, Qt::LeftButton);
         }
         QVERIFY(opened); QVERIFY(locked); QVERIFY(playbackPreserved); QVERIFY(unlockedAfterStop);
@@ -1454,19 +1463,60 @@ private slots:
     void outputEntryPointsShowWhenUnavailable() {
         MainWindow window; window.show();
         auto* outputs = window.findChild<QPushButton*>("outputSettingsButton");
-        auto* openOutput = window.findChild<QPushButton*>("openOutputSettingsButton");
+        auto* showOutput = window.findChild<QPushButton*>("showOutputButton");
+        auto* arrow = window.findChild<QPushButton*>("showOutputMenuButton");
         auto* action = window.findChild<QAction*>("outputSettingsAction");
-        QVERIFY(outputs); QVERIFY(openOutput); QVERIFY(action);
+        QVERIFY(outputs); QVERIFY(showOutput); QVERIFY(arrow); QVERIFY(action);
         window.controller().setShowMode(true);
-        QVERIFY(!outputs->isEnabled()); QVERIFY(!openOutput->isEnabled()); QVERIFY(!action->isEnabled());
-        QVERIFY(outputs->toolTip().contains("show mode")); QVERIFY(openOutput->toolTip().contains("show mode"));
+        QVERIFY(!outputs->isEnabled()); QVERIFY(!action->isEnabled());
+        QVERIFY(outputs->toolTip().contains("show mode"));
+        // Opening the audience picture stays one click away during a show.
+        QVERIFY(showOutput->isEnabled()); QVERIFY(arrow->isEnabled());
         window.controller().setShowMode(false);
-        QVERIFY(outputs->isEnabled()); QVERIFY(openOutput->isEnabled()); QVERIFY(action->isEnabled());
+        QVERIFY(outputs->isEnabled()); QVERIFY(action->isEnabled());
         window.controller().busy = true;
-        QTRY_VERIFY(!outputs->isEnabled() && !openOutput->isEnabled() && !action->isEnabled());
-        QVERIFY(outputs->toolTip().contains("media preparation"));
+        QTRY_VERIFY(!outputs->isEnabled() && !action->isEnabled());
+        QVERIFY(outputs->toolTip().contains("media preparation")); QVERIFY(showOutput->isEnabled());
         window.controller().busy = false;
-        QTRY_VERIFY(outputs->isEnabled() && openOutput->isEnabled() && action->isEnabled());
+        QTRY_VERIFY(outputs->isEnabled() && action->isEnabled());
+    }
+    void showOutputButtonTogglesProgramOutput() {
+        MainWindow window; window.show(); QTest::qWait(20);
+        auto* showOutput = window.findChild<QPushButton*>("showOutputButton"); QVERIFY(showOutput);
+        QCOMPARE(showOutput->text(), QString("Open show output"));
+        auto program = [&]() -> QWidget* { for (auto* w : window.findChildren<QWidget*>()) if (w->windowTitle() == "SimpleAVShow — Program") return w; return nullptr; };
+        // Answers the next confirmation box (cover the editor / close during a show) with the given button.
+        auto answer = [&](QMessageBox::StandardButton choice, QString* title = nullptr) {
+            auto* timer = new QTimer(&window); auto started = std::make_shared<QElapsedTimer>(); started->start();
+            QObject::connect(timer, &QTimer::timeout, &window, [timer, started, choice, title] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box && !started->hasExpired(3000)) return;
+                timer->stop(); timer->deleteLater(); if (!box) return;
+                if (title) *title = box->text();
+                box->button(choice)->click();
+            });
+            timer->start(5);
+        };
+        const bool editorOnly = QGuiApplication::screens().size() == 1;
+        QString asked;
+        if (editorOnly) answer(QMessageBox::Ok, &asked);
+        QTest::mouseClick(showOutput, Qt::LeftButton);
+        if (editorOnly) QVERIFY(asked.contains("cover it"));
+        QVERIFY(program()); QTRY_VERIFY(program()->isVisible());
+        QCOMPARE(showOutput->text(), QString("Close show output"));
+        QTest::mouseClick(showOutput, Qt::LeftButton);
+        QVERIFY(!program()->isVisible()); QCOMPARE(showOutput->text(), QString("Open show output"));
+        // The remembered display opens again; in Show mode closing asks first.
+        if (editorOnly) answer(QMessageBox::Ok);
+        QTest::mouseClick(showOutput, Qt::LeftButton); QTRY_VERIFY(program()->isVisible());
+        window.controller().setShowMode(true); QVERIFY(showOutput->isEnabled());
+        asked.clear(); answer(QMessageBox::Cancel, &asked);
+        QTest::mouseClick(showOutput, Qt::LeftButton);
+        QVERIFY(asked.contains("no longer see")); QVERIFY(program()->isVisible());
+        answer(QMessageBox::Close);
+        QTest::mouseClick(showOutput, Qt::LeftButton);
+        QVERIFY(!program()->isVisible()); QCOMPARE(showOutput->text(), QString("Open show output"));
+        window.controller().setShowMode(false);
     }
     void videoDecodeSeekAndAudioResample() {
         const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg"); if (ffmpeg.isEmpty()) QSKIP("ffmpeg CLI is unavailable for fixture generation");

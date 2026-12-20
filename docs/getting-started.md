@@ -31,7 +31,7 @@ When SimpleAVShow opens, it starts with a fresh, empty project. If an untitled a
 | **Top bar** | Shows the project title, resolution, and frame rate, plus buttons for **Outputs**, **Show mode**, **Remote**, and **Agent**. A dot beside the title (and an `*` in the window title) means you have unsaved changes. |
 | **Media tab** *(upper left)* | Lists every media file imported into the project. Importing a file adds it here without placing it on the timeline yet. |
 | **Cues tab** *(upper left)* | Lists all holds and MIDI cues in show-time order. Click a cue to select it; double-click to jump the playhead there (in edit mode). |
-| **PROGRAM** *(center)* | Live preview of the composed audience picture. Click **Audience display…** to open fullscreen output settings. |
+| **PROGRAM** *(center)* | Live preview of the composed audience picture. Click **Open show output** to put it fullscreen on the audience display; **▾** picks another display. |
 | **INSPECTOR** *(right)* | Settings for whatever you have selected—a track, a clip, or a cue. Scroll down to reach automation and lower controls. |
 | **Timeline toolbar** | Quick buttons for **+ Hold / MIDI cue**, **+ Text**, **Snap**, **Zoom**, **Fit**, and **Follow**. |
 | **Timeline** *(lower pane)* | Track headers on the left, clips and cue flags in the middle, time ruler across the top, and the playhead line. Scroll horizontally for time and vertically for tracks. |

@@ -8,7 +8,7 @@ This chapter explains how to connect your audio interface, configure playback re
 
 ## Connect an audio output
 
-Open the Outputs dialog from the **Outputs** button in the top bar, **Audience display…** above the preview, or **Project → Outputs…**.
+Open the Outputs dialog from the **Outputs** button in the top bar, **Project → Outputs…**, or **Output settings…** in the **▾** menu above the preview.
 
 > **Important:** Click **Stop All** and leave **Show mode** before changing audio or MIDI connections. In edit mode you can open Outputs during playback to inspect settings (with a **Stop All to change connections** shortcut inside), but in Show mode or during media preparation the dialog is completely locked.
 
@@ -117,15 +117,16 @@ Async picture layers follow the exact same rules for video clips (still images a
 SimpleAVShow composes all picture layers into one program image, shared by the editor's **PROGRAM** preview and the fullscreen audience window.
 
 1. Connect your projector or external monitor and arrange displays in your operating system settings (extended desktop, not mirrored).
-2. Open **Outputs** and scroll to **Picture · audience display**.
-3. Pick the target screen under **Show picture on**. Whichever screen currently holds the editor is marked **(editor)**.
-4. Click **Open fullscreen program output**. A frameless, black-backed fullscreen window opens with the mouse cursor hidden.
-5. Glance at the actual physical screen to verify framing, then close **Outputs** before entering **Show mode**.
+2. Click **Open show output** above the **PROGRAM** preview. A frameless, black-backed fullscreen window opens with the mouse cursor hidden, on the display you used last or else on the first display that isn't showing the editor. Hover the button to see which display it will use.
+3. To use a different display, click the **▾** beside the button and pick the screen. Whichever screen currently holds the editor is marked **(editor)**. The same choice is in **Outputs** under **Picture · audience display**.
+4. Glance at the actual physical screen to verify framing.
+
+The button works in **Show mode** too, so you can bring the picture back mid-show without leaving it.
 
 ### Managing the output window
 
-- **Closing it:** Click **Close program output** in Outputs, or focus the output window and press your platform's Close shortcut (**Ctrl+W** on Windows/Linux, **Command+W** on macOS).
-- **Covering the editor by mistake:** If you pick the screen marked **(editor)**, SimpleAVShow warns you before opening and reminds you of the Close shortcut. Use a dedicated second display for shows.
+- **Closing it:** Click **Close show output** above the preview (in Show mode it asks first), use **Close program output** in Outputs, or focus the output window and press your platform's Close shortcut (**Ctrl+W** on Windows/Linux, **Command+W** on macOS).
+- **Covering the editor by mistake:** If you pick the screen marked **(editor)**, or only one display is connected, SimpleAVShow warns you before opening and reminds you of the Close shortcut. Use a dedicated second display for shows.
 - **Remembered, not auto-opened:** SimpleAVShow remembers which display you picked on this computer, but opening the fullscreen window is always an intentional click each session.
 - **If the display cable disconnects:** SimpleAVShow hides the output window and displays a warning. If the same screen reconnects (and isn't the editor's display), it attempts to reopen automatically. Test how your projector and HDMI chain behave beforehand—auto-reopen is a safety net, not a replacement for locking cables.
 
