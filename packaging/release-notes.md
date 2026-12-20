@@ -9,7 +9,7 @@ SimpleAVShow 1.0.0-rc1 is the first release candidate for 1.0.0. It brings a red
 ## Fewer buttons to remember
 
 - **Open show output** above the preview puts the program fullscreen on the audience display in one click; the **▾** beside it picks another display or opens the output settings.
-- Track, clip and cue settings save as you edit them; **Apply track**, **Apply clip** and **Apply cue** are gone. Multiline text applies when you click outside the text box, and Play, Save, Export, Show mode and closing the window store anything still being typed. **Apply curve** stays for the automation table.
+- Track, clip and cue settings save as you edit them; **Apply track**, **Apply clip** and **Apply cue** are gone. Multiline text applies when you click the timeline or the program preview, and Play, Save, Export, Show mode and closing the window store anything still being typed. **Apply curve** stays for the automation table.
 
 See [Getting started](https://github.com/SimpleAVL/simpleAVshow/blob/v1.0.0-rc1/docs/getting-started.md) for the updated tour of the editor.
 
