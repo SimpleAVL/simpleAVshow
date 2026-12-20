@@ -143,7 +143,6 @@ QString styleSheet() {
       QComboBox::down-arrow { image: url(:/ui/chevron-down.png); width: 10px; height: 10px; }
       QComboBox::down-arrow:disabled { image: url(:/ui/chevron-down-disabled.png); }
       QComboBox QAbstractItemView { background: @field; border: 1px solid @hairline; selection-background-color: @selectionStrong; outline: none; }
-      QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { border: none; width: 16px; background: transparent; }
 
       QListWidget, QTableWidget, QTreeView, QListView { background: transparent; border: none; outline: none; }
       QListWidget::item { padding: 6px 10px; border-bottom: 1px solid @hairline; }
