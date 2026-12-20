@@ -134,7 +134,7 @@ Keep in mind that the last number in a three- or four-part entry is a **frame co
 - **Single-line numbers and names** apply as soon as you press **Enter** or leave the field.
 - **Checkboxes and routing presets** apply immediately.
 - **Multiline text** requires clicking **Apply clip**.
-- **MIDI message edits** require clicking **Apply cue**.
+- **Cue edits** save on their own: choices such as **Hold** or the MIDI **Action** as soon as you pick them, and typed values (**Name**, **Time**, MIDI numbers, raw bytes) when you press **Enter** or leave the field. Play, Save, and Export also store anything still being typed.
 - **Inspector automation table edits** require clicking **Apply curve** *(whereas dragging keyframes directly on the timeline applies as soon as you release the mouse)*.
 
 Moving a clip carries its automation along with it. Left-trimming shifts clip-relative automation with the source content so the curve value and segment shape at the new start stay seamless. Note that edits and device changes rebuild playback state, so async source positions reset afterward.

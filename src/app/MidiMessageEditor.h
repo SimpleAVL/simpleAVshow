@@ -14,6 +14,11 @@ public:
     explicit MidiMessageEditor(QWidget* parent = nullptr);
     void setMessage(const std::vector<unsigned char>& bytes);
     bool message(std::vector<unsigned char>& bytes, QString& error) const;
+signals:
+    // edited: the user changed a field (the message may still be pending, e.g. while typing).
+    // editingFinished: the user completed a change that should be saved now.
+    void edited();
+    void editingFinished();
 private:
     QFormLayout* form_;
     QComboBox *type_, *note_, *control_;
