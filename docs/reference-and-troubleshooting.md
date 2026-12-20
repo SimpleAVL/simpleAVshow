@@ -135,7 +135,7 @@ The bottom-right readout summarizes engine status and turns **orange** whenever 
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| **Send test works, but the cue doesn't fire in the show** | Click **Apply cue** to save your MIDI settings into the cue, check **Send** timing (arrival vs. after hold), verify the port/channel, and play *across* the cue (seeking never sends MIDI). |
+| **Send test works, but the cue doesn't fire in the show** | Make sure the summary line shows no warning (an incomplete raw message is not saved into the cue), check **Send** timing (arrival vs. after hold), verify the port/channel, and play *across* the cue (seeking never sends MIDI). |
 | **Program number is off by one** | SimpleAVShow displays programs as **1–128** and transmits **0–127** on the wire. Check whether your synth or console numbers from 0 or 1. |
 | **External synth note or light stays on after Stop All** | **Stop All** never sends external MIDI stop/panic commands. Send a matching Note Off / cleanup cue, or use your receiver's own panic button. |
 

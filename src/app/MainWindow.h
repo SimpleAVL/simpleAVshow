@@ -91,7 +91,7 @@ private:
     void addCurveRow(const Keyframe& point);
     void applyTrack();
     void applyClip();
-    void applyMarker(bool requireMidi = true);
+    void applyMarker();
     void commitInspector();
     void autoApply(QWidget* field);
     void applyCurve();

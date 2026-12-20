@@ -70,6 +70,19 @@ MidiMessageEditor::MidiMessageEditor(QWidget* parent) : QWidget(parent) {
     for (auto* box : {channel_, value_, amount_}) connect(box, &QSpinBox::valueChanged, this, [this] { if (!loading_) updatePreview(); });
     for (auto* box : {note_, control_}) connect(box, &QComboBox::currentIndexChanged, this, [this] { if (!loading_) updatePreview(); });
     connect(raw_, &QLineEdit::textChanged, this, [this] { if (!loading_) updatePreview(); });
+    // Report user edits so the cue saves without a separate apply step.
+    const auto edited = [this] { if (!loading_) emit this->edited(); };
+    const auto finished = [this] { if (!loading_) emit editingFinished(); };
+    for (auto* box : {type_, note_, control_}) connect(box, &QComboBox::currentIndexChanged, this, edited);
+    // Number fields save on every change; typed digits count once, on Enter or leaving the field (no keyboard tracking).
+    for (auto* box : {channel_, value_, amount_}) { connect(box, &QSpinBox::valueChanged, this, edited); connect(box, &QSpinBox::valueChanged, this, finished); }
+    connect(raw_, &QLineEdit::textEdited, this, edited); connect(raw_, &QLineEdit::editingFinished, this, finished);
+    for (auto* box : {note_, control_}) connect(box, &QComboBox::activated, this, finished);
+    // Switching to raw bytes leaves an empty field to fill in; save once it holds a complete message.
+    connect(type_, &QComboBox::activated, this, [this] {
+        std::vector<unsigned char> bytes; QString error;
+        if (!loading_ && message(bytes, error)) emit editingFinished();
+    });
     updateFields(true);
 }
 void MidiMessageEditor::updateFields(bool defaults) {
