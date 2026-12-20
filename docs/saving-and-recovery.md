@@ -16,7 +16,7 @@ Understanding the difference between a **working project** and a **portable pack
 
 Before saving or exporting:
 - Click **Stop All**, leave **Show mode**, and wait for any media preparation to finish.
-- Commit any pending changes in the inspector with **Apply clip** (for multiline text), **Apply cue** (for MIDI), or **Apply curve** (for automation table edits).
+- Commit any pending changes in the inspector with **Apply clip** (for multiline text) or **Apply curve** (for automation table edits). Cue and MIDI edits save on their own.
 
 ---
 

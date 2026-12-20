@@ -115,6 +115,8 @@ public:
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), remote_(c_, this) {
     connect(&mcp_, &McpServer::aboutToEdit, this, &MainWindow::commitInspector);
+    // Play never takes focus from the inspector, so commit what is typed there before playback locks editing.
+    connect(&c_, &Controller::aboutToPlay, this, &MainWindow::commitInspector);
     McpHost host;
     host.displayStatus = [this] {
         QJsonArray screens;
@@ -571,7 +573,9 @@ void MainWindow::buildInspector() {
     });
     auto* midiSetup = button("Device…", midiButtons); connect(midiSetup, &QPushButton::clicked, this, &MainWindow::outputSettings);
     midiLayout->addLayout(midiButtons);
-    cueLayout->addWidget(midiBox); auto* applyCueButton = button("Apply cue", cueLayout); connect(applyCueButton, &QPushButton::clicked, this, [this] { applyMarker(true); });
+    cueLayout->addWidget(midiBox);
+    connect(midiEditor_, &MidiMessageEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(midiEditor_); } });
+    connect(midiEditor_, &MidiMessageEditor::editingFinished, this, &MainWindow::commitInspector);
     connect(markerHold_, &QCheckBox::toggled, this, [this](bool hold) {
         if (!hold) midiTiming_->setCurrentIndex(0);
         midiTiming_->setEnabled(hold); midiTiming_->setToolTip(hold ? "" : "Without a hold, the message is sent when the playhead reaches this cue.");
@@ -766,21 +770,19 @@ void MainWindow::applyClip() {
         retimeLinked(p, edited.id, start, duration, offset);
     });
 }
-void MainWindow::applyMarker(bool requireMidi) {
+void MainWindow::applyMarker() {
     inspectorDirty_ = false;
     const Marker* marker = nullptr; for (const auto& m : c_.project.show.markers) if (m.id == inspectedMarker_) marker = &m;
     if (!marker) return; Marker edited = *marker;
     if (use(markerName_)) edited.name = markerName_->text().toStdString();
     if (use(markerTime_)) edited.time = kept(markerTime_, marker->time);
     if (use(markerHold_) || use(midiTiming_)) { edited.hold = markerHold_->isChecked(); edited.timing = midiTiming_->currentIndex() == 0 ? MidiTiming::Arrival : MidiTiming::Resume; }
+    // An incomplete MIDI message keeps the stored one while the other fields still save.
     QString error;
-    // The MIDI message applies with Apply cue; automatic commits keep the stored one.
-    if (requireMidi) {
-        if (std::vector<unsigned char> bytes; midiEditor_->message(bytes, error)) edited.message = bytes;
-        else { c_.report(error); return; }
-    }
-    if (edited.name == marker->name && edited.time == marker->time && edited.hold == marker->hold && edited.timing == marker->timing && edited.message == marker->message) return;
-    c_.edit([=](Project& p) { for (auto& m : p.show.markers) if (m.id == edited.id) m = edited; });
+    if (use(midiEditor_)) if (std::vector<unsigned char> bytes; midiEditor_->message(bytes, error)) edited.message = bytes;
+    if (edited.name != marker->name || edited.time != marker->time || edited.hold != marker->hold || edited.timing != marker->timing || edited.message != marker->message)
+        c_.edit([=](Project& p) { for (auto& m : p.show.markers) if (m.id == edited.id) m = edited; });
+    if (!error.isEmpty()) c_.report(error);
 }
 void MainWindow::commitInspector() {
     if (refreshing_) return;
@@ -799,7 +801,7 @@ void MainWindow::commitInspector() {
     }
     if (!inspectorDirty_) return;
     automatic_ = true;
-    if (!inspectedClip_.empty()) applyClip(); else if (!inspectedMarker_.empty()) applyMarker(false); else applyTrack();
+    if (!inspectedClip_.empty()) applyClip(); else if (!inspectedMarker_.empty()) applyMarker(); else applyTrack();
     automatic_ = false; touched_.clear();
 }
 void MainWindow::autoApply(QWidget* field) {
@@ -1544,6 +1546,7 @@ void MainWindow::rebuildRecentMenu() {
 }
 void MainWindow::save(bool as) {
     if (!c_.canEdit()) return;
+    commitInspector(); // A shortcut keeps focus in the field, so save what is typed there first.
     const quint64 initialRev = c_.projectRevision();
     QString target = c_.path;
     if (as || target.isEmpty()) target = QFileDialog::getSaveFileName(this, "Save show", target, "SimpleAVShow (*.savshow)");
@@ -1619,6 +1622,7 @@ void MainWindow::save(bool as) {
 }
 void MainWindow::exportPackage() {
     if (!c_.canEdit()) return;
+    commitInspector(); // As in save(): include what is typed in the inspector before the dialog takes focus.
     const quint64 initialRev = c_.projectRevision();
     const QString suggested = c_.path.isEmpty() ? "show.savpack" : QFileInfo(c_.path).absoluteDir().filePath(QFileInfo(c_.path).completeBaseName() + ".savpack");
     QFileDialog dialog(this, "Export show package", suggested, "SimpleAVShow package (*.savpack)");

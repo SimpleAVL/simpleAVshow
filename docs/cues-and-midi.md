@@ -15,7 +15,7 @@ Make sure playback is stopped (**Stop All**) and **Show mode** is off. Position 
 - **Hold · Space to continue:** Checked by default, making playback pause at this cue until the operator presses **Space** or clicks **Continue**. Uncheck it to create a **timed cue** that fires on the fly without stopping playback.
 - **Action → No message:** Keeps the cue purely as a hold or bookmark, with no MIDI device required.
 
-**Name** and **Time** apply when you press Enter or leave the field, and the **Hold** checkbox applies immediately. Any changes to the MIDI message itself require clicking **Apply cue**.
+Cue edits save without an apply step. **Name** and **Time** save when you press Enter or leave the field. The **Hold** checkbox, **Send** timing, and all MIDI fields such as **Action**, **Channel**, **Note**, or **Velocity** save as soon as you change them; a typed number or raw bytes save when you press Enter or leave the field. Each change is one undo step.
 
 ### Navigating and managing cues
 
@@ -59,7 +59,7 @@ Three timing rules keep rehearsal predictable:
 
 ![Cue inspector configured to send Program 5 on Channel 1 after continuing a hold](screenshots/06-midi-cue.png)
 
-Choose an **Action**, fill in the fields that appear, review the plain-English summary line, and click **Apply cue**. Hover over the summary line to inspect the exact outgoing hexadecimal bytes.
+Choose an **Action**, fill in the fields that appear, and review the plain-English summary line; the cue saves as you go. Hover over the summary line to inspect the exact outgoing hexadecimal bytes.
 
 | Action | Fields & notes |
 | --- | --- |
@@ -80,7 +80,7 @@ Choose an **Action**, fill in the fields that appear, review the plain-English s
 1. Add a hold cue and name it *"Performer ready"*.
 2. Set **Send** to **After continuing the hold**.
 3. Set **Action** to **Select a program**, **Channel** `1`, **Program** `5`.
-4. Click **Apply cue**. Hover the summary to verify the outgoing bytes are `C0 04` (remembering programs are displayed 1–128 and sent 0–127).
+4. Hover the summary to verify the outgoing bytes are `C0 04` (remembering programs are displayed 1–128 and sent 0–127).
 5. Play from a few seconds before the cue: arrival holds silently without changing the patch, and pressing **Continue** sends `C0 04` as show time resumes.
 
 ### Raw MIDI and SysEx
@@ -92,7 +92,7 @@ If your lighting console or hardware expects custom bytes, pick **Raw MIDI / Sys
 - `B0 07 64` — CC 7 (Volume), channel 1, value 100
 - `F0 ... F7` — SysEx (must start with `F0`, end with `F7`, and follow your device's protocol)
 
-Enter one message per cue rather than chaining multiple commands. Invalid hex, missing bytes, or incomplete SysEx show an inline warning and cannot be applied or test-sent. Any previously saved Note On message with velocity `0` opens in Raw mode to preserve its exact bytes.
+Enter one message per cue rather than chaining multiple commands. The bytes save when you press Enter or leave the field. Invalid hex, missing bytes, or incomplete SysEx show an inline warning, cannot be test-sent, and are not saved: the cue keeps its previous message until the bytes form one complete message. Any previously saved Note On message with velocity `0` opens in Raw mode to preserve its exact bytes.
 
 ---
 
@@ -101,7 +101,7 @@ Enter one message per cue rather than chaining multiple commands. Invalid hex, m
 With playback stopped and Show mode off, click **Send test** to transmit whatever message is currently shown in the cue editor (reconnecting to the remembered MIDI port if needed).
 
 Keep three safety habits in mind:
-1. **Send test does not save.** A successful test only transmits the bytes—it does **not** store your changes in the cue. Always click **Apply cue** before saving the show.
+1. **Send test only transmits.** It sends whatever the editor shows and does not change the cue. Your edits save to the cue as you make them; typed numbers and raw bytes save when you press Enter or leave the field (Play and Save also store them). An incomplete raw message is never saved, so check the summary line before saving the show.
 2. **Stop notes you start.** Sending a test Note On won't automatically send a Note Off. Follow up with **Stop a note** on the same channel and note, or hit panic on the receiver.
 3. **Stop All does not silence external MIDI gear.** **Stop All** only stops SimpleAVShow's internal audio and future cue scheduling. If your external synths or lighting rig need a blackout or all-notes-off message on abort or at the end of a show, build explicit cleanup cues or keep your receiver's panic button within reach.
 
