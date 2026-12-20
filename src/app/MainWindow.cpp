@@ -372,7 +372,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     tabs->setStyleSheet("QTabBar::tab:first { margin-left: 12px; }");
     auto* import = button(QString()); import->setObjectName("importMediaButton"); theme::setRole(import, "ghost");
     import->setIcon(theme::icon(theme::Icon::Plus)); import->setToolTip("Import media… (Ctrl+I). You can also drop files on the window.");
-    import->setFixedSize(26, 24); tabs->setCornerWidget(import, Qt::TopRightCorner);
+    import->setFixedSize(26, 24); import->setAccessibleName("Import media"); tabs->setCornerWidget(import, Qt::TopRightCorner);
     connect(import, &QPushButton::clicked, this, &MainWindow::importMedia);
     connect(library_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (item->data(Qt::UserRole).isValid()) placeAsset(item->data(Qt::UserRole).toString(), timeline_->selectedTrack, c_.position());
@@ -388,7 +388,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     showOutputButton_ = button(" Open show output", previewTop); showOutputButton_->setObjectName("showOutputButton"); theme::setRole(showOutputButton_, "ghost");
     connect(showOutputButton_, &QPushButton::clicked, this, &MainWindow::toggleOutput);
     showOutputMenuButton_ = button(QString(), previewTop); showOutputMenuButton_->setObjectName("showOutputMenuButton"); theme::setRole(showOutputMenuButton_, "ghost");
-    showOutputMenuButton_->setIcon(theme::icon(theme::Icon::ChevronDown)); showOutputMenuButton_->setFixedWidth(24);
+    showOutputMenuButton_->setIcon(theme::icon(theme::Icon::ChevronDown)); showOutputMenuButton_->setFixedWidth(24); showOutputMenuButton_->setAccessibleName("Choose the audience display");
     showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 4px 0;");
     connect(showOutputMenuButton_, &QPushButton::clicked, this, &MainWindow::showOutputMenu); previewLayout->addLayout(previewTop);
     // Clicking the preview takes focus out of inspector fields, which applies what was typed there.
@@ -413,7 +413,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     auto* zoom = new QSlider(Qt::Horizontal); zoom->setRange(4, 160); zoom->setValue(22); zoom->setFixedWidth(120); toolLayout->addWidget(zoom);
     zoom->setToolTip("Zoom (Ctrl+wheel zooms at the cursor)");
     auto* fit = button(QString(), toolLayout); fit->setObjectName("zoomToFitButton"); theme::setRole(fit, "ghost"); fit->setIcon(theme::icon(theme::Icon::Fit));
-    fit->setFixedSize(28, 24); fit->setToolTip("Fit the whole show into the timeline");
+    fit->setFixedSize(28, 24); fit->setAccessibleName("Zoom to fit"); fit->setToolTip("Fit the whole show into the timeline");
     lowerLayout->addWidget(theme::hairlineWidget()); lowerLayout->addWidget(tools); lowerLayout->addWidget(theme::hairlineWidget());
     timeline_ = new Timeline(c_); lowerLayout->addWidget(timeline_, 1); split->addWidget(lower); split->setSizes({430, 420});
     agentChat_ = new AgentChatPanel(c_, mcp_, this);
@@ -524,9 +524,9 @@ void MainWindow::buildInspector() {
     auto* curveTop = new QHBoxLayout; curveTop->setSpacing(2);
     curveProperty_ = new QComboBox; curveProperty_->addItems({"Volume", "Pan", "Position X", "Position Y", "Scale", "Opacity"}); curveTop->addWidget(curveProperty_, 1);
     auto* addPoint = button(QString(), curveTop); addPoint->setObjectName("addCurvePoint"); theme::setRole(addPoint, "ghost"); addPoint->setIcon(theme::icon(theme::Icon::Plus));
-    addPoint->setFixedSize(26, 26); addPoint->setToolTip("Add a point at the playhead");
+    addPoint->setFixedSize(26, 26); addPoint->setAccessibleName("Add automation point"); addPoint->setToolTip("Add a point at the playhead");
     auto* removePoint = button(QString(), curveTop); removePoint->setObjectName("removeCurvePoint"); theme::setRole(removePoint, "ghost"); removePoint->setIcon(theme::icon(theme::Icon::Minus));
-    removePoint->setFixedSize(26, 26); removePoint->setToolTip("Remove the selected point");
+    removePoint->setFixedSize(26, 26); removePoint->setAccessibleName("Remove automation point"); removePoint->setToolTip("Remove the selected point");
     automationLayout->addLayout(curveTop);
     curveTable_ = new QTableWidget(0, 4); curveTable_->setHorizontalHeaderLabels({"Time (s)", "Value", "Shape", "Bend"}); curveTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     curveTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents); curveTable_->setShowGrid(false);
@@ -905,6 +905,7 @@ void MainWindow::applyCurve() {
 
 void MainWindow::importMedia() {
     if (!c_.canEdit()) return;
+    commitInspector(); // The file dialog takes focus; typed text must not count as a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     const auto paths = QFileDialog::getOpenFileNames(this, "Import media", {}, "Media (*.wav *.aiff *.aif *.flac *.mp3 *.ogg *.m4a *.mp4 *.mov *.mkv *.webm *.avi *.png *.jpg *.jpeg *.bmp *.webp);;All files (*)");
     if (paths.isEmpty()) return;
@@ -984,6 +985,7 @@ void MainWindow::relinkMedia(bool afterOpening) {
     for (const auto& a : c_.project.assets) if (Controller::needsRelink(a)) missing << a.name + "  —  " + (a.offline ? a.problem : "The file is no longer at " + a.path);
     if (missing.isEmpty()) { if (!afterOpening) c_.report("All media is online."); return; }
     if (!c_.canEdit()) return;
+    commitInspector(); // As in importMedia(): the folder dialog must not turn typed text into a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     if (afterOpening) {
         QMessageBox box(QMessageBox::Warning, "Media is missing", QString("%1 media file%2 could not be loaded. Their clips stay on the timeline but are silent or blank until relinked.")

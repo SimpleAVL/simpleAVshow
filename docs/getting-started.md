@@ -87,7 +87,7 @@ Every new show starts with six tracks ready to use: **Overlay** and **Background
 2. Drag the image from the **Media** tab onto the **Background** track at the start of the show.
 3. Drag the audio file onto **Main audio** where you want it to begin.
 4. Click the **Overlay** track header, click the timeline ruler where a title should appear, and click **+ Text**.
-5. Select the new text clip, replace **Your text** in the inspector, then click outside the text box to apply it. Adjust its **Start** and **Length** if needed.
+5. Select the new text clip, replace **Your text** in the inspector, then click the timeline or the **Program** preview to apply it. Adjust its **Start** and **Length** if needed.
 6. Click the ruler where you want the show to wait for a performer, then click **+ Cue**. Name it something unmistakable—like *"Wait for performer ready"*—and leave **Hold until Space** checked.
 7. Save your work with **File → Save** to create a `.savshow` file.
 8. Click the start of the ruler, press **Space**, and practice releasing the hold with **Continue**.

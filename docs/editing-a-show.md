@@ -133,7 +133,7 @@ Keep in mind that the last number in a three- or four-part entry is a **frame co
 
 - **Single-line numbers and names** apply as soon as you press **Enter** or leave the field.
 - **Checkboxes and routing presets** apply immediately.
-- **Multiline text** applies when you click outside the text box.
+- **Multiline text** applies when the text box loses focus: click the timeline or the **Program** preview (buttons do not take focus).
 - **Cue edits** save on their own: choices such as **Hold** or the MIDI **Action** as soon as you pick them, and typed values (**Name**, **Time**, MIDI numbers, raw bytes) when you press **Enter** or leave the field. Play, Save, and Export also store anything still being typed.
 - **Inspector automation table edits** require clicking **Apply curve** *(whereas dragging keyframes directly on the timeline applies as soon as you release the mouse)*.
 
