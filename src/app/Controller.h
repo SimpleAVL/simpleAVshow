@@ -116,6 +116,9 @@ public:
     bool armFailed() const { return armFailed_; }
     unsigned lateFrames = 0;
 signals:
+    // Emitted when Play or Continue is requested from any source, before anything starts, so pending
+    // inspector input (typed without Enter or leaving the field) is saved while editing is still allowed.
+    void aboutToPlay();
     void changed();
     void tick();
     void message(QString message);

@@ -641,7 +641,7 @@ private slots:
         QVERIFY(!c.testMidi({0x90, 60, 100})); QVERIFY(c.status.contains("Stop All"));
         c.stopAll(); QVERIFY(!c.testMidi({0x90, 60, 100})); QVERIFY(c.status.contains("Choose a MIDI destination"));
     }
-    void cueEditorAppliesProgramAndRejectsIncompleteSysex() {
+    void cueEditorSavesMidiImmediatelyAndRejectsIncompleteSysex() {
         MainWindow window; auto project = newProject();
         project.show.markers = {{"cue", "Select scene", frames(1), false, MidiTiming::Arrival, {0xc0, 0}}};
         window.controller().replace(project); window.show();
@@ -649,16 +649,63 @@ private slots:
         auto* type = window.findChild<QComboBox*>("midiMessageType");
         auto* value = window.findChild<QSpinBox*>("midiValue");
         auto* timing = window.findChild<QComboBox*>("midiCueTiming"); QVERIFY(type && value && timing); QVERIFY(!timing->isEnabled());
-        QPushButton* apply = nullptr;
-        for (auto* b : window.findChildren<QPushButton*>()) if (b->text() == "Apply cue") apply = b;
-        QVERIFY(apply); value->setValue(128); QTest::mouseClick(apply, Qt::LeftButton);
+        for (auto* b : window.findChildren<QPushButton*>()) QVERIFY(b->text() != "Apply cue");
+        // Number fields save on change, without Enter or leaving the field.
+        value->setValue(128);
         QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 127}));
-        type->setCurrentIndex(8); window.findChild<QLineEdit*>("midiRawBytes")->setText("F0 7D 01");
-        QTest::mouseClick(apply, Qt::LeftButton);
+        // Switching to raw bytes waits for a complete message; an incomplete one keeps the stored message.
+        type->setCurrentIndex(8); QVERIFY(QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 8)));
+        QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 127}));
+        auto* raw = window.findChild<QLineEdit*>("midiRawBytes"); QVERIFY(raw);
+        raw->setFocus(); raw->selectAll(); QTest::keyClicks(raw, "F0 7D 01"); QVERIFY(QMetaObject::invokeMethod(raw, "editingFinished"));
         QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 127}));
         QVERIFY(window.controller().status.contains("F7"));
+        QTest::keyClicks(raw, " F7"); QVERIFY(QMetaObject::invokeMethod(raw, "editingFinished"));
+        QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xf0, 0x7d, 0x01, 0xf7}));
+        // Choosing a musical action saves its defaults right away.
+        type->setCurrentIndex(1); QVERIFY(QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 1)));
+        QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0x90, 60, 100}));
+        window.controller().undo(); QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xf0, 0x7d, 0x01, 0xf7}));
+        window.controller().undo(); QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 127}));
         window.controller().undo(); QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 0}));
         window.controller().dirty = false;
+    }
+    void playAndSaveKeepInspectorInputTypedWithoutEnter() {
+        MainWindow window; auto project = newProject();
+        project.show.markers = {{"cue", "Select scene", frames(1), false, MidiTiming::Arrival, {0xc0, 0}}};
+        window.controller().replace(project); window.show(); window.activateWindow();
+        window.findChild<Timeline*>()->selectMarker("cue");
+        auto* value = window.findChild<QSpinBox*>("midiValue"); QVERIFY(value);
+        // Typed digits without Enter: the spin box has not reported a value yet.
+        value->setFocus(); value->selectAll(); QTest::keyClicks(value, "42");
+        QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 0}));
+        // Play from the button, which never takes focus from the field.
+        QPushButton* play = nullptr;
+        for (auto* b : window.findChildren<QPushButton*>()) if (b->text().contains("Play")) { play = b; break; }
+        QVERIFY(play); QTest::mouseClick(play, Qt::LeftButton);
+        QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xc0, 41}));
+        window.controller().stopAll();
+        // The same holds for a text field and for Play requested through the controller (remote, agent).
+        window.findChild<Timeline*>()->selectMarker("cue");
+        auto* name = window.findChildren<QLineEdit*>().first();
+        for (auto* edit : window.findChildren<QLineEdit*>()) if (edit->text() == "Select scene") name = edit;
+        QCOMPARE(name->text(), QString("Select scene"));
+        name->setFocus(); name->selectAll(); QTest::keyClicks(name, "Blackout");
+        QCOMPARE(window.controller().project.show.markers[0].name, std::string("Select scene"));
+        window.controller().play();
+        QCOMPARE(window.controller().project.show.markers[0].name, std::string("Blackout"));
+        window.controller().stopAll();
+        // Save from the shortcut, which also leaves focus in the field.
+        QTemporaryDir dir; window.controller().path = dir.filePath("show.savshow");
+        window.findChild<Timeline*>()->selectMarker("cue");
+        auto* raw = window.findChild<QLineEdit*>("midiRawBytes"); auto* type = window.findChild<QComboBox*>("midiMessageType");
+        type->setCurrentIndex(8); QVERIFY(QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 8)));
+        raw->setFocus(); raw->selectAll(); QTest::keyClicks(raw, "F0 7D 01 F7");
+        QAction* save = nullptr; for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Save") save = a;
+        QVERIFY(save); save->trigger();
+        QVERIFY(window.controller().project.show.markers[0].message == std::vector<unsigned char>({0xf0, 0x7d, 0x01, 0xf7}));
+        QVERIFY(!window.controller().dirty);
+        QVERIFY(readProject(window.controller().path).show.markers[0].message == std::vector<unsigned char>({0xf0, 0x7d, 0x01, 0xf7}));
     }
     void routingPresetsApplyMonoAtFullLevelAndUndo() {
         MainWindow window; window.show();

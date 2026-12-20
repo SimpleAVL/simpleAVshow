@@ -391,6 +391,7 @@ bool Controller::routesValid() const {
 }
 bool Controller::play(CommandSource source) {
     if (busy) return false;
+    emit aboutToPlay();
     // Hold agent Play/Continue until the audio thread acknowledges any pending Operator Stop All
     // so an agent cannot restart playback in the same callback as an Operator Stop All.
     if (source != CommandSource::Operator &&
