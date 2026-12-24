@@ -24,6 +24,8 @@ Bring files into the **Media** library in any of three ways: **File → Import m
 
 The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, M4A, MP4, MOV, MKV, WEBM, AVI, PNG, JPG/JPEG, BMP, and WebP** (actual decoding depends on the bundled libraries and the file's codec). While files prepare, a progress dialog appears. Hover over any imported item to see its source path; missing files show **OFFLINE · relink from File**.
 
+To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter to **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Your chosen sort order is remembered across sessions.
+
 To put an item on the timeline, **drag it from Media onto a compatible track**, or select a track header, place the playhead, and **double-click** the item.
 
 | Media type | Where it goes |

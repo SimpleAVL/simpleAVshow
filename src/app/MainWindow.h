@@ -10,7 +10,7 @@
 #include <optional>
 #include <set>
 
-class QListWidget; class QLabel; class QPushButton; class QComboBox; class QDoubleSpinBox;
+class QListWidget; class QLabel; class QPushButton; class QToolButton; class QComboBox; class QDoubleSpinBox;
 class QSpinBox; class QLineEdit; class QCheckBox; class QTextEdit; class QTableWidget;
 class QStackedWidget; class QGroupBox; class QScrollArea; class QAction; class QSplitter; class QScreen;
 
@@ -43,6 +43,11 @@ private:
     ProgramView* output_ = nullptr;
     QWidget* outputWindow_ = nullptr;
     QListWidget *library_ = nullptr, *cues_ = nullptr;
+    QLineEdit* mediaSearch_ = nullptr;
+    QComboBox *mediaSort_ = nullptr, *mediaFilter_ = nullptr;
+    QToolButton* mediaSortDir_ = nullptr;
+    QLabel* mediaEmpty_ = nullptr;
+    bool mediaSortDescending_ = false;
     QLabel *clock_ = nullptr, *state_ = nullptr, *next_ = nullptr, *health_ = nullptr, *hint_ = nullptr, *projectLabel_ = nullptr;
     QPushButton *play_ = nullptr, *showButton_ = nullptr, *outputsButton_ = nullptr, *showOutputButton_ = nullptr, *showOutputMenuButton_ = nullptr, *agentButton_ = nullptr, *agentChatButton_ = nullptr, *remoteButton_ = nullptr;
     QAction* outputsAction_ = nullptr;
@@ -84,6 +89,7 @@ private:
     QString outputScreen_, outputScreenManufacturer_, outputScreenModel_, outputScreenSerial_;
     void buildInspector();
     void refresh();
+    void refreshLibrary(bool revealSelection = false);
     void updatePlayback();
     void updateRoutingPresets();
     void updateInspector();
