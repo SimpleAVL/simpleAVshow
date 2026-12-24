@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SimpleAVShow VERSION 0.8.0 LANGUAGES CXX)
+project(SimpleAVShow VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(SAV_BUILD_APP "Build the native desktop editor" ON)
@@ -81,13 +81,15 @@ if(SAV_BUILD_APP)
   add_library(sav_desktop
     src/app/Project.cpp src/app/ProjectPackage.cpp src/app/Controller.cpp
     src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
-    src/app/MidiMessageEditor.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
+    src/app/MidiMessageEditor.cpp src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
     src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp
     src/media/Media.cpp src/media/AudioSources.cpp src/media/AudioDevice.cpp src/media/MidiOutput.cpp
   )
   target_include_directories(sav_desktop PUBLIC src ${RTMIDI_HEADER_DIR} PRIVATE ${FFMPEG_INCLUDE_DIR})
   qt_add_resources(sav_desktop remote PREFIX "/remote" BASE src/app FILES src/app/remote.html)
   qt_add_resources(sav_desktop app_icon PREFIX "/app" BASE assets FILES assets/icon.png)
+  qt_add_resources(sav_desktop ui_images PREFIX "/ui" BASE assets/ui FILES
+    assets/ui/chevron-down.png assets/ui/chevron-down@2x.png assets/ui/chevron-down-disabled.png assets/ui/chevron-down-disabled@2x.png)
   qt_add_resources(sav_desktop docs PREFIX "/docs" BASE docs FILES
     docs/README.md docs/getting-started.md docs/editing-a-show.md
     docs/audio-and-outputs.md docs/cues-and-midi.md docs/running-a-show.md

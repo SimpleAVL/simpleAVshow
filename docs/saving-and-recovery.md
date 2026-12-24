@@ -16,7 +16,7 @@ Understanding the difference between a **working project** and a **portable pack
 
 Before saving or exporting:
 - Click **Stop All**, leave **Show mode**, and wait for any media preparation to finish.
-- Commit any pending changes in the inspector with **Apply clip** (for multiline text) or **Apply curve** (for automation table edits). Cue and MIDI edits save on their own.
+- Commit any pending changes in the inspector by clicking outside the field you were editing; use **Apply curve** for automation table edits. Cue and MIDI edits save on their own.
 
 ---
 
@@ -43,7 +43,7 @@ Always keep that `.media` folder right beside its `.savshow` file (along with an
 
 Whenever you move a show to a show PC or make an archive backup, export a `.savpack`:
 
-1. Click **Stop All**, leave **Show mode**, and resolve any **OFFLINE** items in your Media library.
+1. Click **Stop All**, leave **Show mode**, and resolve any **Offline** items in your Media library.
 2. Choose **File → Export package…**.
 3. Pick a destination and `.savpack` filename.
 4. Wait for the progress dialog to finish and confirm **Exported …** in the status bar.
@@ -53,7 +53,7 @@ Whenever you move a show to a show PC or make an archive backup, export a `.savp
 
 - Your **current in-memory edits** (even if you haven't clicked Save on your `.savshow` yet). Exporting does not overwrite, rename, or clear the unsaved state of your open `.savshow` project.
 - **Every item in the Media library** (including unused assets), stored as original uncompressed bytes inside a ZIP/Zip64 archive (`project.savshow` + `media/`). Duplicate references to the same file are stored once, and local audio caches are excluded—so file size is roughly the sum of your source media.
-- Because *every* library item is packed, even an unused **OFFLINE** asset will block export until you restore or remove it.
+- Because *every* library item is packed, even an unused **Offline** asset will block export until you restore or remove it.
 
 ---
 
@@ -65,7 +65,7 @@ Open a `.savpack` via **File → Open…** or by dragging it onto the editor win
 
 After opening on a new computer:
 - **Re-select hardware in Outputs:** Track routing travels inside the package, but audio driver/interface, MIDI destination, and audience display are per-computer settings. Reconfigure and physically verify all three.
-- **Check titles:** Text renders with the new computer's system Arial font, so review framing and line wraps in **PROGRAM**.
+- **Check titles:** Text renders with the new computer's system Arial font, so review framing and line wraps in **Program**.
 - **Keep packages untouched:** While a standard ZIP tool can peek inside a `.savpack`, SimpleAVShow validates its own package structure and may reject manually edited or re-zipped archives.
 
 ---
@@ -90,7 +90,7 @@ Remember that autosaves only protect your project edits—they cannot bring back
 
 ## Relink missing media
 
-If media files were moved or renamed outside SimpleAVShow, the project still opens: missing items appear as **OFFLINE** in the **Media** tab, and their timeline clips stay in place (playing silent/blank until restored). An opening warning lists what's missing and offers a **Locate folder…** button.
+If media files were moved or renamed outside SimpleAVShow, the project still opens: missing items appear as **Offline** in the **Media** tab, and their timeline clips stay in place (playing silent/blank until restored). An opening warning lists what's missing and offers a **Locate folder…** button.
 
 To relink manually at any time:
 

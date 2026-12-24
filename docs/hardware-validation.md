@@ -24,7 +24,7 @@ Automated tests confirm software logic, not how your specific audio interface, A
 
 - [ ] **Real MIDI delivery:** Select your real MIDI port/bridge and verify every message type your show uses (Note On/Off, CC, Program Change—checking `1–128` vs. `0–127` numbering—Pitch Bend, and SysEx). Confirm automatic reconnection on **Play**, and confirm unplugging the port raises an error without falling back to another port.
 - [ ] **Cue timing rules:** Confirm arrival and hold-resume messages each fire exactly once, seeking sends nothing, backward seeks rearm cues cleanly, and same-time or `00:00:00:00` holds behave as expected.
-- [ ] **Audience display:** Open fullscreen program output on the real projector/monitor. Compare framing against **PROGRAM**, confirm the picture freezes cleanly at holds, and verify resuming playback.
+- [ ] **Audience display:** Open fullscreen program output on the real projector/monitor. Compare framing against **Program**, confirm the picture freezes cleanly at holds, and verify resuming playback.
 - [ ] **Physical sync offset:** Measure actual A/V and MIDI timing offset with a camera or capture setup, since driver, projector, and MIDI bridge latency are not automatically compensated.
 - [ ] **Real-media stress test:** Rehearse your heaviest layered video section (for example, four simultaneous 1080p24 layers in your final codecs) for a full run while watching CPU, memory, **video waits**, and **underruns**.
 

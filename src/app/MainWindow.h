@@ -71,6 +71,7 @@ private:
     MidiMessageEditor* midiEditor_ = nullptr;
     QPushButton* midiTest_ = nullptr;
     QLabel* midiDestination_ = nullptr;
+    QLabel* inspectorTitle_ = nullptr;
     QTextEdit* clipText_ = nullptr;
     QTableWidget* curveTable_ = nullptr;
     QGroupBox *audioTransform_ = nullptr, *videoTransform_ = nullptr, *trackAudio_ = nullptr;

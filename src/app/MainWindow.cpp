@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 #include "app/AgentChatPanel.h"
 #include "app/MidiMessageEditor.h"
+#include "app/Theme.h"
 #include "media/AudioSources.h"
 #include <limits>
 #include <QApplication>
@@ -16,6 +17,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QFocusEvent>
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QGroupBox>
@@ -104,7 +106,13 @@ QPushButton* button(QString text, QLayout* layout = nullptr) {
     auto* b = new QPushButton(text); b->setCursor(Qt::PointingHandCursor); b->setFocusPolicy(Qt::TabFocus); // Reachable by Tab; clicks never steal focus from Space handling.
     if (layout) layout->addWidget(b); return b;
 }
-QLabel* section(QString text) { auto* l = new QLabel(text); l->setObjectName("section"); return l; }
+QFormLayout* formLayout() {
+    auto* form = new QFormLayout; form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); form->setHorizontalSpacing(10); form->setVerticalSpacing(6);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow); form->setContentsMargins(0, 0, 0, 0); return form;
+}
+void addFormRow(QFormLayout* form, const QString& label, QWidget* field) {
+    auto* text = new QLabel(label); text->setProperty("tone", "secondary"); text->setMinimumWidth(64); text->setAlignment(Qt::AlignRight | Qt::AlignVCenter); form->addRow(text, field);
+}
 struct ProjectResult { Project project; QString error; };
 struct MediaResult { std::vector<MediaAsset> assets; QStringList errors; };
 class PackageProgress : public QProgressDialog {
@@ -186,41 +194,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     };
     mcp_.setHost(std::move(host));
     setWindowTitle("SimpleAVShow"); resize(1440, 960); setMinimumSize(1100, 720);
-    setStyleSheet(R"(
-      QMainWindow, QDialog { background: #111720; color: #dee7f3; }
-      QWidget { color: #dee7f3; font-family: 'Segoe UI', 'Helvetica Neue', 'Arial'; font-size: 12px; }
-      QLabel#section { color: #8499b5; font-size: 11px; font-weight: 600; letter-spacing: 1px; margin: 7px 0; }
-      QPushButton, QToolButton { background: #263448; border: 1px solid #34455d; border-radius: 5px; padding: 7px 12px; }
-      QPushButton:hover, QToolButton:hover { background: #354963; }
-      QPushButton:checked { background: #8a6131; border-color: #e0b864; }
-      QPushButton:disabled { color: #607188; background: #1a2432; }
-      QPushButton#primary { background: #5d84cf; border-color: #739aee; color: #fff; font-weight: 600; }
-      QPushButton#danger, QPushButton#stopForOutputSettings { background: #3b2630; border-color: #67414e; color: #e3adb3; }
-      QLineEdit, QSpinBox, QDoubleSpinBox, QTextEdit, QComboBox { background: #16202c; border: 1px solid #35445b; border-radius: 4px; padding: 5px; selection-background-color: #486ca5; }
-      QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: #607188; background: #1a2432; border-color: #2d3d51; }
-      QComboBox::drop-down { border: none; width: 22px; }
-      QListWidget, QTableWidget { background: #141d28; border: none; outline: none; }
-      QListWidget::item { padding: 9px 10px; border-bottom: 1px solid #233043; }
-      QListWidget::item:selected { background: #2a4263; }
-      QHeaderView::section { background: #202d3d; color: #b0c1d6; border: none; padding: 6px; }
-      QGroupBox { border: 1px solid #2d3d51; border-radius: 5px; margin-top: 14px; padding-top: 9px; }
-      QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #94aaca; }
-      QScrollArea { border: none; background: #192331; }
-      QWidget#inspectorContent, QWidget#outputSettingsContent { background: #192331; }
-      QTabWidget::pane { border: none; }
-      QTabBar::tab { background: #182332; padding: 10px 14px; color: #91a5bf; }
-      QTabBar::tab:selected { color: #e2ecfa; background: #24344b; border-bottom: 2px solid #729aec; }
-      QSplitter::handle { background: #2a3647; }
-      QMenuBar { background: #17212e; padding: 3px; }
-      QMenuBar::item:selected, QMenu::item:selected { background: #334d70; }
-      QMenu { background: #1c293a; border: 1px solid #3d506b; }
-      QStatusBar { background: #192432; color: #96abc5; }
-      QScrollBar:horizontal { height: 10px; background: #151e2b; }
-      QScrollBar:vertical { width: 10px; background: #151e2b; }
-      QScrollBar::handle { background: #3b506c; border-radius: 4px; min-width: 20px; min-height: 20px; }
-      QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
-      QCheckBox { spacing: 7px; }
-    )");
+    setStyleSheet(theme::styleSheet());
     auto* file = menuBar()->addMenu("File");
     file->setToolTipsVisible(true);
     file->addAction("New show", QKeySequence::New, this, [this] {
@@ -360,44 +334,51 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
             "Import media, then drag it from Media onto a compatible track.\nDrag a clip to move; drag its edges to trim. Click the ruler to seek.\nUse the inspector to edit routing, cues, transformations, and automation.\n\n"
             "Holds and manual pauses leave running async audio and video playing.\nA seek inside an active async clip preserves its source position.\nA seek outside that clip stops it. Seeking never sends MIDI.\n\n"
             "Guide and Click outputs start disconnected. Route them in the track inspector.\nShow mode locks editing and timeline seeks. Use Stop All before editing.\n"
-            "At the end of the project, playback and async media stop.\n\nThis is a development build. Validate it on the Windows show machine before a performance.");
+            "At the end of the project, playback and async media stop.\n\nRehearse the full show on the show machine before a performance.");
     });
     auto* root = new QWidget; auto* vertical = new QVBoxLayout(root); vertical->setContentsMargins(0, 0, 0, 0); vertical->setSpacing(0);
-    auto* top = new QWidget; top->setStyleSheet("background: #1b2737;"); auto* bar = new QHBoxLayout(top); bar->setContentsMargins(18, 11, 18, 11);
-    auto* brand = new QLabel("SIMPLE<span style='color:#7ea6eb'>AV</span>SHOW"); brand->setStyleSheet("font-size: 17px; font-weight: 600;"); bar->addWidget(brand);
-    projectLabel_ = new QLabel; projectLabel_->setStyleSheet("color: #9fb1ca; margin-left: 18px;"); bar->addWidget(projectLabel_); bar->addStretch();
-    outputsButton_ = button("Outputs", bar); outputsButton_->setObjectName("outputSettingsButton");
+    // Top bar: the show on the left, global connections and Show mode on the right. Each button shows its
+    // state with a colored dot; the tooltip carries the detail.
+    auto* top = new QWidget; auto* bar = new QHBoxLayout(top); bar->setContentsMargins(16, 7, 12, 7); bar->setSpacing(4);
+    projectLabel_ = new QLabel; projectLabel_->setObjectName("projectTitle"); projectLabel_->setTextFormat(Qt::RichText);
+    projectLabel_->setToolTip("Project settings: title, picture size, frame rate and duration");
+    connect(projectLabel_, &QLabel::linkActivated, this, &MainWindow::projectSettings);
+    bar->addWidget(projectLabel_); bar->addStretch();
+    outputsButton_ = button("Outputs", bar); outputsButton_->setObjectName("outputSettingsButton"); theme::setRole(outputsButton_, "ghost");
     connect(outputsButton_, &QPushButton::clicked, this, &MainWindow::outputSettings);
-    showButton_ = button("Show mode", bar); showButton_->setCheckable(true);
-    connect(showButton_, &QPushButton::clicked, this, &MainWindow::requestShowMode);
-    remoteButton_ = button("Remote · off", bar);
-    remoteButton_->setObjectName("remoteControlButton");
-    remoteButton_->setToolTip("Run playback from a phone or tablet on this network");
+    remoteButton_ = button("Remote", bar);
+    remoteButton_->setObjectName("remoteControlButton"); theme::setRole(remoteButton_, "ghost");
     connect(remoteButton_, &QPushButton::clicked, this, &MainWindow::remoteSettings);
-    agentButton_ = button("Agent · off", bar);
-    agentButton_->setObjectName("agentCollaborationButton");
+    agentButton_ = button("Agent", bar);
+    agentButton_->setObjectName("agentCollaborationButton"); theme::setRole(agentButton_, "ghost");
     connect(agentButton_, &QPushButton::clicked, this, &MainWindow::agentSettings);
-    agentChatButton_ = button("Agent chat", bar);
-    agentChatButton_->setObjectName("agentChatButton");
-    agentChatButton_->setCheckable(true);
+    agentChatButton_ = button(" Agent chat", bar);
+    agentChatButton_->setObjectName("agentChatButton"); agentChatButton_->setAccessibleName("Agent chat"); theme::setRole(agentChatButton_, "ghost");
+    agentChatButton_->setCheckable(true); agentChatButton_->setIcon(theme::icon(theme::Icon::Chat));
     agentChatButton_->setToolTip("Open the built-in ACP agent chat panel (Ctrl+Shift+A)");
     connect(agentChatButton_, &QPushButton::clicked, this, &MainWindow::setAgentChatVisible);
-    vertical->addWidget(top);
-    workspaceSplit_ = new QSplitter(Qt::Horizontal); vertical->addWidget(workspaceSplit_, 1);
-    auto* split = new QSplitter(Qt::Vertical); workspaceSplit_->addWidget(split);
-    auto* upper = new QSplitter(Qt::Horizontal); split->addWidget(upper);
-    auto* libraryPane = new QWidget; auto* libraryLayout = new QVBoxLayout(libraryPane); libraryLayout->setContentsMargins(12, 8, 12, 8);
-    auto* tabs = new QTabWidget; libraryLayout->addWidget(tabs, 1);
+    bar->addSpacing(8);
+    showButton_ = button(" Show mode", bar); showButton_->setObjectName("showModeButton"); showButton_->setAccessibleName("Show mode"); showButton_->setCheckable(true);
+    showButton_->setIcon(theme::icon(theme::Icon::Lock)); theme::setRole(showButton_, "ghost");
+    connect(showButton_, &QPushButton::clicked, this, &MainWindow::requestShowMode);
+    vertical->addWidget(top); vertical->addWidget(theme::hairlineWidget());
+    workspaceSplit_ = new QSplitter(Qt::Horizontal); workspaceSplit_->setHandleWidth(1); vertical->addWidget(workspaceSplit_, 1);
+    auto* split = new QSplitter(Qt::Vertical); split->setHandleWidth(1); workspaceSplit_->addWidget(split);
+    auto* upper = new QSplitter(Qt::Horizontal); upper->setHandleWidth(1); split->addWidget(upper);
+    auto* libraryPane = new QWidget; libraryPane->setObjectName("pane"); libraryPane->setAttribute(Qt::WA_StyledBackground);
+    auto* libraryLayout = new QVBoxLayout(libraryPane); libraryLayout->setContentsMargins(0, 4, 0, 0);
+    auto* tabs = new QTabWidget; tabs->tabBar()->setExpanding(false); libraryLayout->addWidget(tabs, 1);
     auto* mediaTab = new QWidget; auto* mediaLayout = new QVBoxLayout(mediaTab);
-    mediaLayout->setContentsMargins(0, 6, 0, 0); mediaLayout->setSpacing(6);
+    mediaLayout->setContentsMargins(0, 8, 0, 0); mediaLayout->setSpacing(6);
     mediaSearch_ = new QLineEdit; mediaSearch_->setObjectName("mediaSearch");
-    mediaSearch_->setPlaceholderText("Filter media…"); mediaSearch_->setClearButtonEnabled(true);
-    mediaLayout->addWidget(mediaSearch_);
+    mediaSearch_->setPlaceholderText("Filter media…"); mediaSearch_->setClearButtonEnabled(true); mediaSearch_->setAccessibleName("Filter media");
+    auto* mediaTools = new QVBoxLayout; mediaTools->setContentsMargins(12, 0, 12, 0); mediaTools->setSpacing(6); mediaLayout->addLayout(mediaTools);
+    mediaTools->addWidget(mediaSearch_);
     auto* mediaControls = new QHBoxLayout; mediaControls->setContentsMargins(0, 0, 0, 0); mediaControls->setSpacing(4);
     mediaSort_ = new QComboBox; mediaSort_->setObjectName("mediaSort");
     mediaSort_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     mediaSort_->setMinimumContentsLength(6);
-    mediaSort_->setToolTip("Sort media library");
+    mediaSort_->setToolTip("Sort media library"); mediaSort_->setAccessibleName("Sort media library");
     mediaSort_->addItem("Name", "name");
     mediaSort_->addItem("Type", "type");
     mediaSort_->addItem("Duration", "duration");
@@ -405,11 +386,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     mediaSort_->addItem("Usage", "usage");
     mediaSortDir_ = new QToolButton; mediaSortDir_->setObjectName("mediaSortDir");
     mediaSortDir_->setCursor(Qt::PointingHandCursor); mediaSortDir_->setFocusPolicy(Qt::TabFocus);
-    mediaSortDir_->setFixedWidth(28);
+    mediaSortDir_->setFixedWidth(26); mediaSortDir_->setProperty("role", "ghost");
+    mediaSortDir_->setStyleSheet("padding: 4px 0;");
     mediaFilter_ = new QComboBox; mediaFilter_->setObjectName("mediaFilter");
     mediaFilter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     mediaFilter_->setMinimumContentsLength(5);
-    mediaFilter_->setToolTip("Filter media by type or status");
+    mediaFilter_->setToolTip("Filter media by type or status"); mediaFilter_->setAccessibleName("Filter media by type or status");
     mediaFilter_->addItem("All", "all");
     mediaFilter_->addItem("Audio", "audio");
     mediaFilter_->addItem("Video", "video");
@@ -420,22 +402,31 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     mediaControls->addWidget(mediaSort_, 1);
     mediaControls->addWidget(mediaSortDir_);
     mediaControls->addWidget(mediaFilter_, 1);
-    mediaLayout->addLayout(mediaControls);
+    mediaTools->addLayout(mediaControls);
     library_ = new LibraryList; library_->setObjectName("mediaLibrary"); library_->setDragEnabled(true);
     mediaLayout->addWidget(library_, 1);
     mediaEmpty_ = new QLabel("No matching media"); mediaEmpty_->setObjectName("mediaEmpty");
     mediaEmpty_->setAlignment(Qt::AlignCenter);
-    mediaEmpty_->setStyleSheet("background: #141d28; color: #7890b0; padding: 14px 8px;");
+    mediaEmpty_->setProperty("tone", "muted");
     mediaEmpty_->setVisible(false);
     mediaLayout->addWidget(mediaEmpty_, 1);
     tabs->addTab(mediaTab, "Media");
+    library_->setToolTip("Drag media onto a track, or double-click to place it at the playhead on the selected track.");
     cues_ = new QListWidget; tabs->addTab(cues_, "Cues");
+    cues_->setToolTip("Click to select a cue; double-click to jump to it.");
+    theme::useTwoLineRows(library_); theme::useTwoLineRows(cues_);
+    tabs->setStyleSheet("QTabBar::tab:first { margin-left: 12px; }");
+    auto* import = button(QString()); import->setObjectName("importMediaButton"); theme::setRole(import, "ghost");
+    import->setIcon(theme::icon(theme::Icon::Plus)); import->setToolTip("Import media… (Ctrl+I). You can also drop files on the window.");
+    import->setFixedSize(26, 24); import->setAccessibleName("Import media"); tabs->setCornerWidget(import, Qt::TopRightCorner);
+    connect(import, &QPushButton::clicked, this, &MainWindow::importMedia);
     const QString savedSort = QSettings().value("media/sort", "name").toString();
     if (const int idx = mediaSort_->findData(savedSort); idx >= 0) mediaSort_->setCurrentIndex(idx);
     mediaSortDescending_ = QSettings().value("media/sortDescending", false).toBool();
     auto updateSortDirButton = [this] {
         mediaSortDir_->setText(mediaSortDescending_ ? "↓" : "↑");
         mediaSortDir_->setToolTip(mediaSortDescending_ ? "Descending order — click for ascending" : "Ascending order — click for descending");
+        mediaSortDir_->setAccessibleName(mediaSortDescending_ ? "Descending order" : "Ascending order");
     };
     updateSortDirButton();
     connect(mediaSearch_, &QLineEdit::textChanged, this, [this] { refreshLibrary(); });
@@ -455,36 +446,44 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
         const QString id = item->data(Qt::UserRole).toString();
         if (!id.isEmpty()) placeAsset(id, timeline_->selectedTrack, c_.position());
     });
-    connect(cues_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { timeline_->selectMarker(item->data(Qt::UserRole).toString()); });
+    connect(cues_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { if (item->data(Qt::UserRole).isValid()) timeline_->selectMarker(item->data(Qt::UserRole).toString()); });
     connect(cues_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         for (const auto& m : c_.project.show.markers) if (m.id == item->data(Qt::UserRole).toString().toStdString()) c_.seek(m.time);
     });
-    auto* import = button("+ Import media", libraryLayout); connect(import, &QPushButton::clicked, this, &MainWindow::importMedia);
-    auto* libraryHint = new QLabel("Drag media onto a track.\nDouble-click to place at the playhead."); libraryHint->setStyleSheet("color: #7890b0; font-size: 11px;"); libraryLayout->addWidget(libraryHint);
     libraryPane->setMinimumWidth(210); upper->addWidget(libraryPane);
-    auto* previewPane = new QWidget; auto* previewLayout = new QVBoxLayout(previewPane); previewLayout->setContentsMargins(18, 8, 18, 14);
-    auto* previewTop = new QHBoxLayout; previewTop->addWidget(section("PROGRAM")); previewTop->addStretch();
+    auto* previewPane = new QWidget; auto* previewLayout = new QVBoxLayout(previewPane); previewLayout->setContentsMargins(16, 8, 16, 12); previewLayout->setSpacing(8);
+    auto* previewTop = new QHBoxLayout; previewTop->setSpacing(0); previewTop->addWidget(theme::sectionTitle("Program")); previewTop->addStretch();
     // One click puts the program on the audience display; the arrow picks another display or opens Outputs.
-    showOutputButton_ = button("Open show output", previewTop); showOutputButton_->setObjectName("showOutputButton");
+    showOutputButton_ = button(" Open show output", previewTop); showOutputButton_->setObjectName("showOutputButton"); theme::setRole(showOutputButton_, "ghost");
     connect(showOutputButton_, &QPushButton::clicked, this, &MainWindow::toggleOutput);
-    showOutputMenuButton_ = button("▾", previewTop); showOutputMenuButton_->setObjectName("showOutputMenuButton");
-    showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 7px 8px;");
+    showOutputMenuButton_ = button(QString(), previewTop); showOutputMenuButton_->setObjectName("showOutputMenuButton"); theme::setRole(showOutputMenuButton_, "ghost");
+    showOutputMenuButton_->setIcon(theme::icon(theme::Icon::ChevronDown)); showOutputMenuButton_->setFixedWidth(24); showOutputMenuButton_->setAccessibleName("Choose the audience display");
+    showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 4px 0;");
     connect(showOutputMenuButton_, &QPushButton::clicked, this, &MainWindow::showOutputMenu); previewLayout->addLayout(previewTop);
-    preview_ = new ProgramView; previewLayout->addWidget(preview_, 1);
-    hint_ = new QLabel("Build a show or open the demonstration from File"); hint_->setWordWrap(true); hint_->setStyleSheet("color: #8fa8c9;"); previewLayout->addWidget(hint_);
+    // Clicking the preview takes focus out of inspector fields, which applies what was typed there.
+    preview_ = new ProgramView; preview_->setFocusPolicy(Qt::ClickFocus); previewLayout->addWidget(preview_, 1);
+    hint_ = new QLabel; hint_->setObjectName("programHint"); hint_->setWordWrap(true); previewLayout->addWidget(hint_);
     upper->addWidget(previewPane);
-    buildInspector(); upper->addWidget(inspectorScroll_); upper->setSizes({250, 780, 320});
+    buildInspector(); upper->addWidget(inspectorScroll_); upper->setSizes({250, 780, 330});
     auto* lower = new QWidget; auto* lowerLayout = new QVBoxLayout(lower); lowerLayout->setContentsMargins(0, 0, 0, 0); lowerLayout->setSpacing(0);
-    auto* tools = new QWidget; tools->setStyleSheet("background: #202d3e;"); auto* toolLayout = new QHBoxLayout(tools); toolLayout->setContentsMargins(14, 8, 14, 8);
-    toolLayout->addWidget(section("TIMELINE"));
-    auto* hold = button("+ Hold / MIDI cue", toolLayout); connect(hold, &QPushButton::clicked, this, &MainWindow::addMarker);
-    auto* text = button("+ Text", toolLayout); connect(text, &QPushButton::clicked, this, &MainWindow::addText);
-    auto* snap = button("Snap", toolLayout); snap->setCheckable(true); snap->setChecked(true);
-    toolLayout->addStretch(); toolLayout->addWidget(new QLabel("Zoom"));
-    auto* zoom = new QSlider(Qt::Horizontal); zoom->setRange(4, 160); zoom->setValue(22); zoom->setFixedWidth(130); toolLayout->addWidget(zoom);
-    auto* fit = button("Fit", toolLayout); fit->setToolTip("Fit the whole show into the timeline (Ctrl+wheel zooms at the cursor)");
-    auto* follow = button("Follow", toolLayout); follow->setCheckable(true); follow->setChecked(true); follow->setToolTip("Keep the playhead in view while playing");
-    lowerLayout->addWidget(tools);
+    auto* tools = new QWidget; auto* toolLayout = new QHBoxLayout(tools); toolLayout->setContentsMargins(10, 5, 10, 5); toolLayout->setSpacing(4);
+    auto* hold = button(" Cue", toolLayout); hold->setObjectName("addCueButton"); theme::setRole(hold, "ghost");
+    hold->setIcon(theme::icon(theme::Icon::Plus)); hold->setToolTip("Add a hold / MIDI cue at the playhead");
+    connect(hold, &QPushButton::clicked, this, &MainWindow::addMarker);
+    auto* text = button(" Text", toolLayout); text->setObjectName("addTextButton"); theme::setRole(text, "ghost");
+    text->setIcon(theme::icon(theme::Icon::Plus)); text->setToolTip("Add a text clip at the playhead on a picture track");
+    connect(text, &QPushButton::clicked, this, &MainWindow::addText);
+    toolLayout->addSpacing(6); toolLayout->addWidget(theme::hairlineWidget(true)); toolLayout->addSpacing(6);
+    auto* snap = button("Snap", toolLayout); snap->setObjectName("snapButton"); theme::setRole(snap, "ghost"); snap->setCheckable(true); snap->setChecked(true);
+    snap->setToolTip("Snap clips and cues to edges, cues and the playhead");
+    auto* follow = button("Follow", toolLayout); follow->setObjectName("followButton"); theme::setRole(follow, "ghost"); follow->setCheckable(true); follow->setChecked(true);
+    follow->setToolTip("Keep the playhead in view while playing");
+    toolLayout->addStretch();
+    auto* zoom = new QSlider(Qt::Horizontal); zoom->setRange(4, 160); zoom->setValue(22); zoom->setFixedWidth(120); toolLayout->addWidget(zoom);
+    zoom->setToolTip("Zoom (Ctrl+wheel zooms at the cursor)");
+    auto* fit = button(QString(), toolLayout); fit->setObjectName("zoomToFitButton"); theme::setRole(fit, "ghost"); fit->setIcon(theme::icon(theme::Icon::Fit));
+    fit->setFixedSize(28, 24); fit->setAccessibleName("Zoom to fit"); fit->setToolTip("Fit the whole show into the timeline");
+    lowerLayout->addWidget(theme::hairlineWidget()); lowerLayout->addWidget(tools); lowerLayout->addWidget(theme::hairlineWidget());
     timeline_ = new Timeline(c_); lowerLayout->addWidget(timeline_, 1); split->addWidget(lower); split->setSizes({430, 420});
     agentChat_ = new AgentChatPanel(c_, mcp_, this);
     agentChat_->hide();
@@ -503,15 +502,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     connect(timeline_, &Timeline::selectionChanged, this, &MainWindow::updateInspector);
     connect(timeline_, &Timeline::assetDropped, this, &MainWindow::placeAsset);
     connect(timeline_, &Timeline::curvePropertyRequested, this, [this](int property) { curveProperty_->setCurrentIndex(property); });
-    auto* transportBar = new QWidget; transportBar->setStyleSheet("background: #1b2737;"); auto* controls = new QHBoxLayout(transportBar); controls->setContentsMargins(18, 12, 18, 12);
-    play_ = button("▶  Play", controls); play_->setObjectName("primary"); play_->setMinimumWidth(145); connect(play_, &QPushButton::clicked, &c_, &Controller::toggle);
-    // Keep Stop All away from Play/Continue so a hurried press cannot hit it.
-    controls->addSpacing(28);
-    auto* stop = button("■  Stop All", controls); stop->setObjectName("danger"); connect(stop, &QPushButton::clicked, &c_, [this] { c_.stopAll(); });
-    clock_ = new QLabel; clock_->setStyleSheet("font-family: 'Menlo', 'Consolas'; font-size: 23px; letter-spacing: 2px; padding: 0 15px;"); controls->addWidget(clock_);
-    state_ = new QLabel; state_->setMinimumWidth(85); controls->addWidget(state_);
-    next_ = new QLabel; next_->setObjectName("nextCue"); next_->setStyleSheet("color: #c9d6e8; font-size: 13px; padding-left: 12px;"); controls->addWidget(next_); controls->addStretch();
-    health_ = new QLabel; health_->setStyleSheet("color: #92a8c6;"); controls->addWidget(health_); vertical->addWidget(transportBar);
+    // Transport: Play is the one primary action; Stop All sits apart so a hurried press cannot hit it.
+    auto* transportBar = new QWidget; auto* controls = new QHBoxLayout(transportBar); controls->setContentsMargins(16, 9, 16, 9); controls->setSpacing(0);
+    play_ = button(" Play", controls); play_->setObjectName("playButton"); theme::setRole(play_, "primary"); play_->setMinimumSize(132, 32);
+    play_->setToolTip("Play / Pause / Continue (Space)");
+    connect(play_, &QPushButton::clicked, &c_, &Controller::toggle);
+    controls->addSpacing(24);
+    auto* stop = button(" Stop All", controls); stop->setObjectName("stopAllButton"); theme::setRole(stop, "danger"); stop->setMinimumHeight(32);
+    stop->setIcon(theme::icon(theme::Icon::Stop, theme::danger)); stop->setToolTip("Stop all audio and video, including async tracks (Escape; twice in Show mode)");
+    connect(stop, &QPushButton::clicked, &c_, [this] { c_.stopAll(); });
+    controls->addSpacing(20);
+    clock_ = new QLabel; clock_->setObjectName("clock");
+    clock_->setStyleSheet("font-family: 'Menlo', 'Consolas', monospace; font-size: 22px; letter-spacing: 1px;"); controls->addWidget(clock_);
+    controls->addSpacing(14);
+    state_ = new QLabel; state_->setMinimumWidth(92); state_->setTextFormat(Qt::RichText); controls->addWidget(state_);
+    controls->addSpacing(14); controls->addWidget(theme::hairlineWidget(true)); controls->addSpacing(14);
+    next_ = new QLabel; next_->setObjectName("nextCue"); next_->setStyleSheet("font-size: 13px;"); controls->addWidget(next_); controls->addStretch();
+    health_ = new QLabel; health_->setObjectName("health"); controls->addWidget(health_);
+    vertical->addWidget(theme::hairlineWidget()); vertical->addWidget(transportBar);
     setCentralWidget(root); statusBar()->setSizeGripEnabled(false);
     connect(&c_, &Controller::changed, this, &MainWindow::refresh);
     connect(&c_, &Controller::tick, this, &MainWindow::updatePlayback);
@@ -539,21 +547,27 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::buildInspector() {
-    auto* wrapper = new QWidget; wrapper->setObjectName("inspectorContent"); auto* layout = new QVBoxLayout(wrapper); layout->setContentsMargins(14, 10, 14, 12); layout->addWidget(section("INSPECTOR"));
+    auto* wrapper = new QWidget; wrapper->setObjectName("inspectorContent"); auto* layout = new QVBoxLayout(wrapper); layout->setContentsMargins(16, 10, 16, 16); layout->setSpacing(10);
+    // The header names what is selected, colored like its track, instead of a generic "Inspector" title.
+    inspectorTitle_ = new QLabel; inspectorTitle_->setObjectName("inspectorTitle"); inspectorTitle_->setTextFormat(Qt::RichText);
+    // Long clip names wrap instead of widening the whole inspector.
+    inspectorTitle_->setWordWrap(true); inspectorTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    inspectorTitle_->setTextInteractionFlags(Qt::NoTextInteraction); layout->addWidget(inspectorTitle_);
     inspector_ = new QStackedWidget; layout->addWidget(inspector_, 1);
     // Track panel.
     auto* trackPage = new QWidget; auto* trackLayout = new QVBoxLayout(trackPage); trackLayout->setContentsMargins(0, 0, 0, 0);
-    auto* trackForm = new QFormLayout; trackName_ = new QLineEdit; trackMute_ = new QCheckBox("Mute / hide track");
+    auto* trackForm = formLayout(); trackName_ = new QLineEdit; trackMute_ = new QCheckBox("Mute / hide track");
     trackAsync_ = new QCheckBox("Keep playing through pauses / holds");
-    trackForm->addRow("Name", trackName_); trackForm->addRow(trackMute_); trackForm->addRow(trackAsync_); trackLayout->addLayout(trackForm);
-    trackAudio_ = new QGroupBox("Audio and routing"); auto* audio = new QFormLayout(trackAudio_);
+    addFormRow(trackForm, "Name", trackName_); trackForm->addRow(trackMute_); trackForm->addRow(trackAsync_); trackLayout->addLayout(trackForm);
+    trackAudio_ = new QGroupBox("Routing"); auto* audio = formLayout(); trackAudio_->setLayout(audio);
     trackGain_ = realSpin(0, 4, .05); trackPan_ = realSpin(-1, 1, .05); trackLeft_ = intSpin(0, std::numeric_limits<int>::max()); trackRight_ = intSpin(0, std::numeric_limits<int>::max());
     trackLeft_->setObjectName("trackLeftOutput"); trackRight_->setObjectName("trackRightOutput");
     trackLeft_->setSpecialValueText("Off"); trackRight_->setSpecialValueText("Off");
     auto* route = trackRouting_ = new QComboBox; route->setObjectName("trackRoutingPreset");
     route->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); route->setMinimumContentsLength(10);
+    route->setToolTip("Presets and fields apply immediately. Guide and Click start silent so they do not reach the audience; use separate interface outputs for them.");
     updateRoutingPresets();
-    audio->addRow("Quick routing", route);
+    addFormRow(audio, "Preset", route);
     connect(route, &QComboBox::activated, this, [this, route] {
         const int output = route->currentData().toInt();
         if (output == -1) { trackLeft_->setValue(1); trackRight_->setValue(2); trackPan_->setValue(0); }
@@ -561,32 +575,41 @@ void MainWindow::buildInspector() {
         else if (output > 0) { trackLeft_->setValue(output); trackRight_->setValue(0); trackPan_->setValue(0); }
         route->setCurrentIndex(0); if (output != -2) { inspectorDirty_ = true; touched_.insert({trackLeft_, trackRight_, trackPan_}); commitInspector(); }
     });
+    trackGain_->setToolTip("1 = full level");
     trackPan_->setToolTip("−1 = left, 0 = center, +1 = right. With one connected output, stereo sources are summed to mono at full level and pan has no effect.");
-    audio->addRow("Volume (1 = full)", trackGain_); audio->addRow("Pan", trackPan_); audio->addRow("Left → output", trackLeft_); audio->addRow("Right → output", trackRight_);
-    auto* routeHint = new QLabel("Presets and fields apply immediately. Guide and Click start silent so they do not reach the audience. Use separate interface outputs for them."); routeHint->setWordWrap(true); routeHint->setStyleSheet("color: #88a0be; font-size: 11px;"); audio->addRow(routeHint);
-    trackLayout->addWidget(trackAudio_); auto* applyTrackButton = button("Apply track", trackLayout); connect(applyTrackButton, &QPushButton::clicked, this, &MainWindow::applyTrack); trackLayout->addStretch(); inspector_->addWidget(trackPage);
+    addFormRow(audio, "Volume", trackGain_); addFormRow(audio, "Pan", trackPan_); addFormRow(audio, "Left → out", trackLeft_); addFormRow(audio, "Right → out", trackRight_);
+    trackLayout->addWidget(trackAudio_); trackLayout->addStretch(); inspector_->addWidget(trackPage);
     // Clip panel.
     auto* clipPage = new QWidget; auto* clipLayout = new QVBoxLayout(clipPage); clipLayout->setContentsMargins(0, 0, 0, 0);
-    auto* clipForm = new QFormLayout; clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart");
-    clipLoop_ = new QCheckBox("Loop source"); clipForm->addRow("Start", clipStart_); clipForm->addRow("Length", clipDuration_); clipForm->addRow("Source in", clipOffset_); clipForm->addRow(clipLoop_); clipLayout->addLayout(clipForm);
-    clipText_ = new QTextEdit; clipText_->setMaximumHeight(100); clipText_->setPlaceholderText("Text on the program output"); clipLayout->addWidget(clipText_);
-    audioTransform_ = new QGroupBox("Audio"); auto* audioForm = new QFormLayout(audioTransform_); clipGain_ = realSpin(0, 4, .05); clipPan_ = realSpin(-1, 1, .05);
-    audioForm->addRow("Gain", clipGain_); audioForm->addRow("Pan", clipPan_); clipLayout->addWidget(audioTransform_);
-    videoTransform_ = new QGroupBox("Picture"); auto* videoForm = new QFormLayout(videoTransform_);
+    auto* clipForm = formLayout(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart");
+    clipLoop_ = new QCheckBox("Loop source"); addFormRow(clipForm, "Start", clipStart_); addFormRow(clipForm, "Length", clipDuration_); addFormRow(clipForm, "Source in", clipOffset_); clipForm->addRow(clipLoop_); clipLayout->addLayout(clipForm);
+    clipText_ = new QTextEdit; clipText_->setObjectName("clipText"); clipText_->setMinimumHeight(64); clipText_->setMaximumHeight(90); clipText_->setPlaceholderText("Text on the program output"); clipLayout->addWidget(clipText_);
+    audioTransform_ = new QGroupBox("Audio"); auto* audioForm = formLayout(); audioTransform_->setLayout(audioForm); clipGain_ = realSpin(0, 4, .05); clipPan_ = realSpin(-1, 1, .05);
+    addFormRow(audioForm, "Gain", clipGain_); addFormRow(audioForm, "Pan", clipPan_); clipLayout->addWidget(audioTransform_);
+    videoTransform_ = new QGroupBox("Picture"); auto* videoForm = formLayout(); videoTransform_->setLayout(videoForm);
     clipX_ = realSpin(-2, 2, .05); clipY_ = realSpin(-2, 2, .05); clipScale_ = realSpin(.01, 8, .05); clipOpacity_ = realSpin(0, 1, .05); clipScale_->setObjectName("clipScale"); clipOpacity_->setObjectName("clipOpacity");
-    videoForm->addRow("X (frame widths)", clipX_); videoForm->addRow("Y (frame heights)", clipY_); videoForm->addRow("Scale", clipScale_); videoForm->addRow("Opacity", clipOpacity_); clipLayout->addWidget(videoTransform_);
-    auto* applyClipButton = button("Apply clip", clipLayout); connect(applyClipButton, &QPushButton::clicked, this, &MainWindow::applyClip);
-    auto* automation = new QGroupBox("Automation · follows show time"); auto* automationLayout = new QVBoxLayout(automation);
-    curveProperty_ = new QComboBox; curveProperty_->addItems({"Volume", "Pan", "Position X", "Position Y", "Scale", "Opacity"}); automationLayout->addWidget(curveProperty_);
+    clipX_->setToolTip("Horizontal position in frame widths"); clipY_->setToolTip("Vertical position in frame heights");
+    addFormRow(videoForm, "X", clipX_); addFormRow(videoForm, "Y", clipY_); addFormRow(videoForm, "Scale", clipScale_); addFormRow(videoForm, "Opacity", clipOpacity_); clipLayout->addWidget(videoTransform_);
+    auto* automation = new QGroupBox("Automation"); automation->setToolTip("Automation follows show time and holds while paused.");
+    auto* automationLayout = new QVBoxLayout(automation); automationLayout->setContentsMargins(0, 0, 0, 0); automationLayout->setSpacing(6);
+    auto* curveTop = new QHBoxLayout; curveTop->setSpacing(2);
+    curveProperty_ = new QComboBox; curveProperty_->addItems({"Volume", "Pan", "Position X", "Position Y", "Scale", "Opacity"}); curveTop->addWidget(curveProperty_, 1);
+    auto* addPoint = button(QString(), curveTop); addPoint->setObjectName("addCurvePoint"); theme::setRole(addPoint, "ghost"); addPoint->setIcon(theme::icon(theme::Icon::Plus));
+    addPoint->setFixedSize(26, 26); addPoint->setAccessibleName("Add automation point"); addPoint->setToolTip("Add a point at the playhead");
+    auto* removePoint = button(QString(), curveTop); removePoint->setObjectName("removeCurvePoint"); theme::setRole(removePoint, "ghost"); removePoint->setIcon(theme::icon(theme::Icon::Minus));
+    removePoint->setFixedSize(26, 26); removePoint->setAccessibleName("Remove automation point"); removePoint->setToolTip("Remove the selected point");
+    automationLayout->addLayout(curveTop);
     curveTable_ = new QTableWidget(0, 4); curveTable_->setHorizontalHeaderLabels({"Time (s)", "Value", "Shape", "Bend"}); curveTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    curveTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    curveTable_->verticalHeader()->hide(); curveTable_->setMinimumHeight(150); automationLayout->addWidget(curveTable_);
-    auto* pointButtons = new QHBoxLayout; auto* addPoint = button("+ At playhead", pointButtons); auto* removePoint = button("− Point", pointButtons); automationLayout->addLayout(pointButtons);
-    auto* fadeButtons = new QHBoxLayout; auto* fadeIn = button("Fade in", fadeButtons); auto* fadeOut = button("After hold", fadeButtons); automationLayout->addLayout(fadeButtons);
-    auto* applyCurveButton = button("Apply curve", automationLayout);
-    auto* curveHint = new QLabel("Times are relative to clip start. Shape and bend (−1…1) apply to the segment after each point; held while paused.\n"
-        "On the timeline: drag points, click the line to add one, double-click a point to delete it, Alt-drag a segment to bend it, right-click for shapes.\n"
-        "After hold: fade out over 4 seconds."); curveHint->setWordWrap(true); curveHint->setStyleSheet("color: #88a0be; font-size: 11px;"); automationLayout->addWidget(curveHint);
+    curveTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents); curveTable_->setShowGrid(false);
+    curveTable_->verticalHeader()->hide(); curveTable_->setMinimumHeight(140); automationLayout->addWidget(curveTable_);
+    curveTable_->setToolTip("Times are relative to clip start. Shape and bend (−1…1) apply to the segment after each point.\n"
+        "On the timeline: drag points, click the line to add one, double-click a point to delete it, Alt-drag a segment to bend it, right-click for shapes.");
+    auto* curveButtons = new QHBoxLayout; curveButtons->setSpacing(4);
+    auto* fadeIn = button("Fade in", curveButtons); fadeIn->setToolTip("Fade in over the first 2 seconds");
+    auto* fadeOut = button("After hold", curveButtons); fadeOut->setToolTip("Fade out over 4 seconds after the next hold inside this clip");
+    curveButtons->addStretch();
+    auto* applyCurveButton = button("Apply curve", curveButtons); theme::setRole(applyCurveButton, "primary");
+    automationLayout->addLayout(curveButtons);
     clipLayout->addWidget(automation); clipLayout->addStretch(); inspector_->addWidget(clipPage);
     connect(curveProperty_, &QComboBox::currentIndexChanged, this, [this] { if (!refreshing_) updateCurve(); });
     connect(addPoint, &QPushButton::clicked, this, [this] {
@@ -618,17 +641,18 @@ void MainWindow::buildInspector() {
     });
     // Cue panel.
     auto* cuePage = new QWidget; auto* cueLayout = new QVBoxLayout(cuePage); cueLayout->setContentsMargins(0, 0, 0, 0);
-    auto* cueForm = new QFormLayout; markerName_ = new QLineEdit; markerTime_ = new TimeSpin(c_.project.fps, 0); markerHold_ = new QCheckBox("Hold · Space to continue");
-    cueForm->addRow("Name", markerName_); cueForm->addRow("Time", markerTime_); cueForm->addRow(markerHold_); cueLayout->addLayout(cueForm);
-    auto* midiBox = new QGroupBox("Control another device with MIDI"); auto* midiLayout = new QVBoxLayout(midiBox);
-    midiDestination_ = new QLabel; midiDestination_->setWordWrap(true); midiDestination_->setStyleSheet("color: #88a0be; font-size: 11px;"); midiLayout->addWidget(midiDestination_);
+    auto* cueForm = formLayout(); markerName_ = new QLineEdit; markerTime_ = new TimeSpin(c_.project.fps, 0); markerHold_ = new QCheckBox("Hold until Space");
+    markerHold_->setToolTip("Playback stops at this cue; Space (or Continue) resumes it.");
+    addFormRow(cueForm, "Name", markerName_); addFormRow(cueForm, "Time", markerTime_); cueForm->addRow(markerHold_); cueLayout->addLayout(cueForm);
+    auto* midiBox = new QGroupBox("MIDI"); auto* midiLayout = new QVBoxLayout(midiBox); midiLayout->setContentsMargins(0, 0, 0, 0); midiLayout->setSpacing(6);
     midiTiming_ = new QComboBox; midiTiming_->addItems({"At this cue", "After continuing the hold"});
     midiTiming_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); midiTiming_->setMinimumContentsLength(10);
     midiTiming_->setObjectName("midiCueTiming");
-    auto* timingForm = new QFormLayout; timingForm->addRow("Send", midiTiming_); midiLayout->addLayout(timingForm);
+    auto* timingForm = formLayout(); addFormRow(timingForm, "Send", midiTiming_); midiLayout->addLayout(timingForm);
     midiEditor_ = new MidiMessageEditor; midiLayout->addWidget(midiEditor_);
-    auto* midiButtons = new QHBoxLayout;
-    midiTest_ = button("Send test", midiButtons); midiTest_->setObjectName("testMidiMessage");
+    auto* midiButtons = new QHBoxLayout; midiButtons->setSpacing(4);
+    midiDestination_ = new QLabel; midiDestination_->setWordWrap(true); midiDestination_->setProperty("tone", "muted"); midiButtons->addWidget(midiDestination_, 1);
+    midiTest_ = button("Send test", midiButtons); midiTest_->setObjectName("testMidiMessage"); theme::setRole(midiTest_, "ghost");
     midiTest_->setToolTip("Sends the message shown above immediately, without saving the cue or moving the playhead. It can trigger the connected device.");
     connect(midiTest_, &QPushButton::clicked, this, [this] {
         std::vector<unsigned char> bytes; QString error;
@@ -636,7 +660,8 @@ void MainWindow::buildInspector() {
         if (bytes.empty()) { c_.report("Choose a MIDI action before sending a test message."); return; }
         c_.testMidi(bytes);
     });
-    auto* midiSetup = button("Device…", midiButtons); connect(midiSetup, &QPushButton::clicked, this, &MainWindow::outputSettings);
+    auto* midiSetup = button("Device…", midiButtons); theme::setRole(midiSetup, "ghost"); midiSetup->setToolTip("Choose the MIDI destination in Outputs");
+    connect(midiSetup, &QPushButton::clicked, this, &MainWindow::outputSettings);
     midiLayout->addLayout(midiButtons);
     cueLayout->addWidget(midiBox);
     connect(midiEditor_, &MidiMessageEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(midiEditor_); } });
@@ -646,7 +671,10 @@ void MainWindow::buildInspector() {
         midiTiming_->setEnabled(hold); midiTiming_->setToolTip(hold ? "" : "Without a hold, the message is sent when the playhead reaches this cue.");
     });
     cueLayout->addStretch(); inspector_->addWidget(cuePage);
-    inspectorScroll_ = new QScrollArea; inspectorScroll_->setWidgetResizable(true); inspectorScroll_->setWidget(wrapper); inspectorScroll_->setMinimumWidth(280);
+    auto* pane = new QWidget; pane->setObjectName("pane"); pane->setAttribute(Qt::WA_StyledBackground); auto* paneLayout = new QVBoxLayout(pane);
+    paneLayout->setContentsMargins(0, 0, 0, 0); paneLayout->addWidget(wrapper);
+    inspectorScroll_ = new QScrollArea; inspectorScroll_->setWidgetResizable(true); inspectorScroll_->setWidget(pane); inspectorScroll_->setMinimumWidth(290);
+    inspectorScroll_->setFrameShape(QFrame::NoFrame);
     // Fields apply when left (Enter or focus change) and toggles at once; each change is one undo step.
     for (QWidget* field : std::initializer_list<QWidget*>{trackName_, trackMute_, trackAsync_, trackGain_, trackPan_, trackLeft_, trackRight_,
             clipStart_, clipDuration_, clipOffset_, clipLoop_, clipText_, clipGain_, clipPan_, clipX_, clipY_, clipScale_, clipOpacity_,
@@ -655,6 +683,12 @@ void MainWindow::buildInspector() {
 
 Clip* MainWindow::selectedClip() { for (auto& clip : c_.project.show.clips) if (clip.id == timeline_->selectedClip.toStdString()) return &clip; return nullptr; }
 Marker* MainWindow::selectedMarker() { for (auto& marker : c_.project.show.markers) if (marker.id == timeline_->selectedMarker.toStdString()) return &marker; return nullptr; }
+namespace {
+// A quiet, unselectable row for an empty list.
+void placeholder(QListWidget* list, const QString& text) {
+    auto* item = new QListWidgetItem(text, list); item->setFlags(Qt::NoItemFlags); item->setForeground(theme::muted);
+}
+}
 void MainWindow::refreshLibrary(bool revealSelection) {
     const int libraryScroll = library_->verticalScrollBar()->value();
     const QString selectedId = library_->currentItem() ? library_->currentItem()->data(Qt::UserRole).toString() : QString();
@@ -684,12 +718,12 @@ void MainWindow::refreshLibrary(bool revealSelection) {
     };
     auto typeLabel = [&](const MediaAsset& a) -> QString {
         switch (mediaKind(a)) {
-        case MediaKind::Image: return QStringLiteral("IMAGE");
-        case MediaKind::Video: return QStringLiteral("VIDEO");
-        case MediaKind::Audio: return QStringLiteral("AUDIO");
-        case MediaKind::Unknown: return QStringLiteral("OFFLINE");
+        case MediaKind::Image: return QStringLiteral("Image");
+        case MediaKind::Video: return QStringLiteral("Video");
+        case MediaKind::Audio: return QStringLiteral("Audio");
+        case MediaKind::Unknown: return QStringLiteral("Offline");
         }
-        return QStringLiteral("AUDIO");
+        return QStringLiteral("Audio");
     };
     auto typeRank = [&](const MediaAsset& a) -> int { return static_cast<int>(mediaKind(a)); };
     std::vector<const MediaAsset*> items;
@@ -712,6 +746,8 @@ void MainWindow::refreshLibrary(bool revealSelection) {
         items.push_back(&a);
     }
     QCollator collator;
+    // Qt ignores numeric mode and case folding in the C locale, which minimal Linux setups use.
+    if (collator.locale().language() == QLocale::C) collator.setLocale(QLocale(QLocale::English));
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     auto compareName = [&](const MediaAsset* a, const MediaAsset* b) -> int {
@@ -751,17 +787,18 @@ void MainWindow::refreshLibrary(bool revealSelection) {
     QListWidgetItem* restored = nullptr;
     for (const auto* a : items) {
         const int uses = usageCount.value(a->id);
-        const QString usageSuffix = uses > 0 ? QString("  ·  %1 %2").arg(uses).arg(uses == 1 ? "clip" : "clips") : QString();
+        const QString usageSuffix = uses > 0 ? QString(" · %1 %2").arg(uses).arg(uses == 1 ? "clip" : "clips") : QString();
         const QString subtitle = a->offline
-            ? QString("OFFLINE  ·  relink from File")
-            : typeLabel(*a) + "  ·  " + QString::number(a->duration, 'f', 1) + " s" + usageSuffix;
+            ? QString("Offline · relink from File")
+            : typeLabel(*a) + " · " + QString::number(a->duration, 'f', 1) + " s" + usageSuffix;
         auto* item = new QListWidgetItem(a->name + "\n" + subtitle, library_);
         item->setData(Qt::UserRole, a->id);
         item->setToolTip(a->path.isEmpty() ? "Generated demonstration media" : a->offline ? a->path + "\n" + a->problem : a->path);
-        if (a->offline) item->setForeground(QColor("#f0a66e"));
+        if (a->offline) item->setForeground(theme::warning);
         if (!selectedId.isEmpty() && a->id == selectedId) restored = item;
     }
     if (restored) library_->setCurrentItem(restored);
+    if (c_.project.assets.isEmpty()) placeholder(library_, "No media yet\nClick + or drop files on the window");
     const bool filteredEmpty = items.empty() && !c_.project.assets.isEmpty();
     library_->setVisible(!filteredEmpty);
     if (mediaEmpty_) mediaEmpty_->setVisible(filteredEmpty);
@@ -776,29 +813,59 @@ void MainWindow::refresh() {
     for (const auto& marker : c_.project.show.markers) sorted.push_back(&marker);
     std::stable_sort(sorted.begin(), sorted.end(), [](const Marker* a, const Marker* b) { return a->time < b->time; });
     for (const auto* m : sorted) {
-        auto* item = new QListWidgetItem((m->hold ? "Ⅱ  " : "◆  ") + QString::fromStdString(m->name) + "\n" + timecode(m->time, c_.project.fps) + (m->message.empty() ? "" : "\n" + midiSummary(m->message)), cues_);
+        auto* item = new QListWidgetItem((m->hold ? "Ⅱ  " : "◆  ") + QString::fromStdString(m->name) + "\n" + timecode(m->time, c_.project.fps) + (m->message.empty() ? "" : "  ·  " + midiSummary(m->message)), cues_);
         item->setData(Qt::UserRole, QString::fromStdString(m->id));
     }
+    if (sorted.empty()) placeholder(cues_, "No cues yet\nAdd one with + Cue above the timeline");
     cues_->verticalScrollBar()->setValue(cueScroll);
-    projectLabel_->setText(c_.project.title + (c_.dirty ? "  •" : "") + QString("  ·  %1 × %2 / %3 fps").arg(c_.project.width).arg(c_.project.height).arg(c_.project.fps));
+    projectLabel_->setText(QString("<span style='font-weight:600; font-size:13px;'>%1</span>%2&nbsp;&nbsp;&nbsp;<a href='settings' style='color:%3; text-decoration:none;'>%4 × %5 · %6 fps</a>")
+        .arg(c_.project.title.toHtmlEscaped(), c_.dirty ? QString("&nbsp;<span style='color:%1;' title='Unsaved changes'>●</span>").arg(theme::css(theme::warning)) : QString(),
+             theme::css(theme::muted)).arg(c_.project.width).arg(c_.project.height).arg(c_.project.fps));
     setWindowTitle(c_.project.title + (c_.dirty ? " *" : "") + " — SimpleAVShow");
     if (c_.path != recentRecorded_) { recentRecorded_ = c_.path; if (!c_.path.isEmpty()) addRecentProject(c_.path); }
-    showButton_->setChecked(c_.showMode); showButton_->setText(c_.showMode ? "Show mode · locked" : "Show mode");
+    // A focused search field would swallow Space, which must stay play/pause during a performance.
+    mediaSearch_->setEnabled(!c_.showMode);
+    showButton_->setChecked(c_.showMode); theme::setRole(showButton_, c_.showMode ? "locked" : "ghost");
+    showButton_->setIcon(theme::icon(theme::Icon::Lock, c_.showMode ? theme::warning : theme::secondary));
+    showButton_->setToolTip(c_.showMode ? "Show mode is on: editing and timeline seeks are locked. Click to unlock." : "Lock editing for the performance");
     timeline_->refresh(); updateInspector(); updatePlayback(); statusBar()->showMessage(c_.status);
 }
+namespace {
+// The readouts refresh on every transport tick; restyling or re-iconing only on change keeps that cheap.
+void setSheet(QWidget* widget, const QString& sheet) { if (widget->styleSheet() != sheet) widget->setStyleSheet(sheet); }
+void setDot(QPushButton* button, const QColor& color) {
+    const QString key = color.isValid() ? color.name() : QString();
+    if (button->property("dotColor").toString() == key && !button->property("dotColor").isNull()) return;
+    button->setProperty("dotColor", key); button->setIcon(color.isValid() ? theme::dot(color) : QIcon());
+}
+void setState(QPushButton* button, const QString& state, const QString& tip) { button->setAccessibleName(state); button->setToolTip(state + "\n" + tip); }
+}
 void MainWindow::updatePlayback() {
-    agentButton_->setText(!mcp_.running() ? "Agent · off" : !mcp_.editingEnabled() ? "Agent · read only" : c_.canEdit(false) ? "Agent · editing" : "Agent · locked");
-    agentButton_->setToolTip("Connect an agent to help build this show through MCP");
+    const QString agentState = !mcp_.running() ? "Agent · off" : !mcp_.editingEnabled() ? "Agent · read only" : c_.canEdit(false) ? "Agent · editing" : "Agent · locked";
+    setDot(agentButton_, !mcp_.running() ? QColor() : !mcp_.editingEnabled() ? theme::accent : c_.canEdit(false) ? theme::success : theme::warning);
+    setState(agentButton_, agentState, "Connect an agent to help build this show through MCP");
     const int remotes = remote_.clients();
-    remoteButton_->setText(!remote_.running() ? "Remote · off" : remotes ? QString("Remote · %1 connected").arg(remotes) : "Remote · on");
+    remoteButton_->setText(remote_.running() && remotes ? QString("Remote · %1").arg(remotes) : "Remote");
+    setDot(remoteButton_, remote_.running() ? theme::success : QColor());
+    setState(remoteButton_, !remote_.running() ? "Remote · off" : remotes ? QString("Remote · %1 connected").arg(remotes) : "Remote · on",
+        "Run playback from a phone or tablet on this network");
     exportPackageAction_->setEnabled(c_.canEdit(false));
     updateRoutingPresets();
     const bool outputsAvailable = !c_.showMode && !c_.busy;
     const QString outputsTip = c_.showMode ? "Leave show mode to open Outputs" : c_.busy ? "Wait for media preparation to finish" :
         "Inspect outputs or choose the program display; stop all playback before changing audio or MIDI connections";
-    outputsButton_->setEnabled(outputsAvailable); outputsButton_->setToolTip(outputsTip);
+    const bool midiMissing = c_.needsMidi() && !c_.midi.connected() && c_.midiDestination().isEmpty();
+    outputsButton_->setEnabled(outputsAvailable);
+    setDot(outputsButton_, midiMissing ? theme::warning : c_.device.running() ? theme::success : QColor());
+    setState(outputsButton_, midiMissing ? "Outputs · MIDI needed" : c_.device.running() ? "Outputs · audio connected" : "Outputs", outputsTip);
     const bool outputOpen = outputWindow_ && outputWindow_->isVisible();
-    showOutputButton_->setText(outputOpen ? "Close show output" : "Open show output");
+    // The screen icon turns green while the audience sees the program.
+    if (showOutputButton_->property("open").toBool() != outputOpen || showOutputButton_->property("open").isNull()) {
+        showOutputButton_->setProperty("open", outputOpen);
+        showOutputButton_->setIcon(theme::icon(theme::Icon::Display, outputOpen ? theme::success : theme::secondary));
+    }
+    showOutputButton_->setText(outputOpen ? " Close show output" : " Open show output");
+    showOutputButton_->setAccessibleName(outputOpen ? "Close show output" : "Open show output");
     if (outputOpen) showOutputButton_->setToolTip("Close the fullscreen show output on “" + outputScreen_ + "”");
     else if (const auto screens = QGuiApplication::screens(); !screens.isEmpty()) {
         QScreen* target = screens.value(defaultOutputScreen());
@@ -809,13 +876,17 @@ void MainWindow::updatePlayback() {
     const State state = c_.transport.state(); const bool playing = state == State::Playing;
     clock_->setText(timecode(c_.position(), c_.project.fps));
     const QString label = state == State::Playing ? "PLAYING" : state == State::Held ? "HOLDING" : state == State::Paused ? "PAUSED" : state == State::Ended ? "ENDED" : "STOPPED";
-    state_->setText(label);
-    state_->setStyleSheet(QString("font-weight: 600; color: %1;").arg(state == State::Playing ? "#7fd19b" : state == State::Held ? "#e5c47d" : state == State::Paused ? "#8fb4f0" : "#7d8ea6"));
+    const QColor stateColor = state == State::Playing ? theme::success : state == State::Held ? theme::warning : state == State::Paused ? theme::accent : theme::muted;
+    state_->setText(QString("<span style='color:%1;'>●</span>&nbsp;<span style='color:%1; font-weight:600;'>%2</span>").arg(theme::css(stateColor), label));
+    state_->setAccessibleName(label);
     // Operator readout: the next cue and the time left in the show.
     const Frame now = c_.position(); const Marker* upcoming = c_.nextCue();
-    next_->setText((upcoming ? QString("NEXT  %1 %2 · in %3").arg(upcoming->hold ? "Ⅱ" : "◆", QString::fromStdString(upcoming->name), countdown(upcoming->time - now)) : QString("No further cues")) +
-        "   ·   " + countdown(c_.project.show.duration - now) + " left");
-    play_->setText(playing ? "Ⅱ  Pause" : state == State::Held ? "▶  Continue" : "▶  Play");
+    next_->setText(QString("<span style='color:%1;'>Next</span>&nbsp;&nbsp;").arg(theme::css(theme::muted)) +
+        (upcoming ? QString("%1 %2 · in %3").arg(upcoming->hold ? "Ⅱ" : "◆", QString::fromStdString(upcoming->name).toHtmlEscaped(), countdown(upcoming->time - now))
+                  : QString("<span style='color:%1;'>No further cues</span>").arg(theme::css(theme::muted))) +
+        QString("<span style='color:%1;'>&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;%2 left</span>").arg(theme::css(theme::muted), countdown(c_.project.show.duration - now)));
+    const QString playLabel = playing ? "Pause" : state == State::Held ? "Continue" : "Play";
+    if (play_->text() != " " + playLabel || play_->icon().isNull()) { play_->setText(" " + playLabel); play_->setAccessibleName(playLabel); play_->setIcon(theme::icon(playing ? theme::Icon::Pause : theme::Icon::Play, QColor("#0d1217"), 14)); }
     QString async = c_.transport.asyncVoices() ? QString(" · %1 async playing").arg(c_.transport.asyncVoices()) : "";
     health_->setText((c_.device.running() ? QString("%1 ch · 48 kHz").arg(c_.device.channels()) : "Audio · connects on Play") + async +
         (c_.needsMidi() ? (c_.midi.connected() ? " · MIDI connected" : c_.midiDestination().isEmpty() ? " · MIDI needs a device" : " · MIDI reconnects on Play") : "") +
@@ -824,22 +895,26 @@ void MainWindow::updatePlayback() {
         (c_.transport.audioGaps() ? QString(" · %1 audio gaps").arg(c_.transport.audioGaps()) : "") +
         (c_.transport.readRetries() ? QString(" · %1 disk retries").arg(c_.transport.readRetries()) : "") +
         (c_.lateFrames ? QString(" · %1 video waits").arg(c_.lateFrames) : ""));
-    midiDestination_->setText(c_.midi.connected() ? "Destination: " + c_.midi.name() : c_.midiDestination().isEmpty() ? "Choose a MIDI device once; Play reconnects it automatically." : "On Play: reconnect to " + c_.midiDestination());
+    midiDestination_->setText(c_.midi.connected() ? "→ " + c_.midi.name() : c_.midiDestination().isEmpty() ? "No MIDI device chosen" : "Reconnects to " + c_.midiDestination() + " on Play");
+    midiDestination_->setToolTip("Choose a MIDI device once in Outputs; Play reconnects it automatically.");
     health_->setToolTip(c_.device.running() ? "Audio: " + c_.audioName + "\nMIDI: " + (c_.midi.connected() ? c_.midi.name() : c_.needsMidi() ? "Choose a destination in Outputs" : "Not needed for this show") : "Play connects your remembered audio interface, or your default speakers on first use.");
-    outputsButton_->setText(c_.needsMidi() && !c_.midi.connected() && c_.midiDestination().isEmpty() ? "Outputs · MIDI needed" : "Outputs");
+    // The banner under the program only appears when there is something to act on.
+    const bool problem = state != State::Held && !c_.playbackProblem.isEmpty();
+    QString hint;
     if (state == State::Held) {
         const int index = c_.transport.heldMarker(); const QString media = c_.missingMediaWarning();
-        hint_->setText("HOLD — " + (index >= 0 && static_cast<std::size_t>(index) < c_.project.show.markers.size() ? QString::fromStdString(c_.project.show.markers[index].name) : "") + "  ·  Press Space to continue" + async +
+        hint = "Ⅱ  " + (index >= 0 && static_cast<std::size_t>(index) < c_.project.show.markers.size() ? QString::fromStdString(c_.project.show.markers[index].name) : "Hold") + "  ·  Space to continue" + async +
             // A hold must not hide a problem: missing media keeps its own line next to any other.
             (media.isEmpty() ? QString() : "  ·  ⚠  " + media) +
-            (c_.playbackProblem.isEmpty() || c_.playbackProblem == media ? QString() : "  ·  ⚠  " + c_.playbackProblem));
-    } else if (!c_.playbackProblem.isEmpty()) hint_->setText("⚠  " + c_.playbackProblem + (c_.showMode ? " Leave Show mode to change Outputs." : ""));
-    else if (c_.project.show.clips.empty() && c_.project.show.markers.empty()) hint_->setText("Start with + Import media or + Text. Press Play to use your speakers automatically.");
-    else hint_->setText(c_.showMode ? "SHOW MODE  ·  Space: play / pause  ·  Escape twice: Stop All" : "Space: play / pause  ·  Escape: Stop All  ·  Shift-drag the ruler or a clip’s right edge to ripple");
-    const bool problem = state != State::Held && !c_.playbackProblem.isEmpty();
-    hint_->setStyleSheet(state == State::Held ? "color: #e5c47d; font-weight: 600;" :
-        problem ? "color: #ffd7d2; background: #5a2523; border-radius: 4px; padding: 6px 8px;" : "color: #8fa8c9;");
-    health_->setStyleSheet(c_.transport.clipped() || c_.device.underruns() || c_.transport.bufferWaits() || c_.transport.audioGaps() || c_.transport.readRetries() || c_.lateFrames ? "color: #f0a66e;" : "color: #92a8c6;");
+            (c_.playbackProblem.isEmpty() || c_.playbackProblem == media ? QString() : "  ·  ⚠  " + c_.playbackProblem);
+    } else if (problem) hint = "⚠  " + c_.playbackProblem + (c_.showMode ? " Leave Show mode to change Outputs." : "");
+    else if (c_.project.show.clips.empty() && c_.project.show.markers.empty()) hint = "Import media with + in Media or drop files here, or add a Text clip. Play uses your speakers automatically.";
+    else if (c_.showMode) hint = "Space: play / pause  ·  Escape twice: Stop All";
+    hint_->setText(hint); hint_->setVisible(!hint.isEmpty());
+    setSheet(hint_, state == State::Held ? QString("color: %1; font-weight: 600;").arg(theme::css(theme::warning)) :
+        problem ? QString("color: #ffd7d2; background: %1; border-radius: 4px; padding: 6px 8px;").arg(theme::css(theme::dangerDim)) :
+        QString("color: %1;").arg(theme::css(theme::muted)));
+    setSheet(health_, QString("color: %1; font-size: 11px;").arg(theme::css(c_.transport.clipped() || c_.device.underruns() || c_.transport.bufferWaits() || c_.transport.audioGaps() || c_.transport.readRetries() || c_.lateFrames ? theme::warning : theme::muted)));
     inspector_->setEnabled(c_.canEdit(false));
     const auto picture = c_.compose(); preview_->setPicture(picture); if (output_) output_->setPicture(picture);
 }
@@ -861,13 +936,22 @@ void MainWindow::updateInspector() {
     refreshing_ = true; inspectorDirty_ = false; touched_.clear();
     inspectedClip_ = selectedClip() ? selectedClip()->id : std::string(); inspectedMarker_ = !selectedClip() && selectedMarker() ? selectedMarker()->id : std::string();
     inspectedTrack_ = timeline_->selectedTrack;
+    const auto heading = [this](const QColor& color, const QString& name, const QString& kind) {
+        inspectorTitle_->setText(QString("<span style='color:%1;'>●</span>&nbsp; <span style='font-weight:600; font-size:13px;'>%2</span>"
+            "&nbsp;&nbsp;<span style='color:%3;'>%4</span>").arg(theme::css(color), name.toHtmlEscaped(), theme::css(theme::muted), kind));
+    };
+    const auto kindColor = [](const Track& track) { return track.visual ? theme::picture : track.async ? theme::asyncAudio : theme::audio; };
     if (auto* clip = selectedClip()) {
+        const auto& track = c_.project.show.tracks[clip->track];
+        heading(kindColor(track), clip->text.empty() ? c_.project.assets.value(QString::fromStdString(clip->assetId)).name : QString::fromStdString(clip->text).section('\n', 0, 0),
+            clip->text.empty() ? "Clip on " + QString::fromStdString(track.name).toHtmlEscaped() : "Text on " + QString::fromStdString(track.name).toHtmlEscaped());
         inspector_->setCurrentIndex(1); clipStart_->setValue(seconds(clip->start)); clipDuration_->setValue(seconds(clip->duration)); clipOffset_->setValue(seconds(clip->offset)); clipLoop_->setChecked(clip->loop);
         const bool visual = c_.project.show.tracks[clip->track].visual; audioTransform_->setVisible(!visual); videoTransform_->setVisible(visual); clipText_->setVisible(!clip->text.empty());
         clipText_->setPlainText(QString::fromStdString(clip->text)); clipGain_->setValue(clip->gain); clipPan_->setValue(clip->pan); clipX_->setValue(clip->x); clipY_->setValue(clip->y); clipScale_->setValue(clip->scale); clipOpacity_->setValue(clip->opacity);
         const int property = curveProperty_->currentIndex(); if (visual && property < 2) curveProperty_->setCurrentIndex(5); if (!visual && property >= 2) curveProperty_->setCurrentIndex(0);
         updateCurve();
     } else if (auto* marker = selectedMarker()) {
+        heading(theme::cue, QString::fromStdString(marker->name), marker->hold ? "Hold cue" : "Cue");
         inspector_->setCurrentIndex(2); markerName_->setText(QString::fromStdString(marker->name)); markerTime_->setValue(seconds(marker->time)); markerHold_->setChecked(marker->hold);
         midiTiming_->setCurrentIndex(!marker->hold || marker->timing == MidiTiming::Arrival ? 0 : 1);
         midiTiming_->setEnabled(marker->hold);
@@ -875,6 +959,7 @@ void MainWindow::updateInspector() {
         midiEditor_->setMessage(marker->message);
     } else {
         inspector_->setCurrentIndex(0); const auto& track = c_.project.show.tracks[timeline_->selectedTrack];
+        heading(kindColor(track), QString::fromStdString(track.name), track.visual ? (track.async ? "Async picture track" : "Picture track") : track.async ? "Async audio track" : "Audio track");
         trackName_->setText(QString::fromStdString(track.name)); trackMute_->setChecked(track.muted); trackAudio_->setVisible(!track.visual);
         trackAsync_->setChecked(track.async); trackGain_->setValue(track.gain); trackPan_->setValue(track.pan); trackLeft_->setValue(track.left + 1); trackRight_->setValue(track.right + 1);
     }
@@ -1006,6 +1091,7 @@ void MainWindow::applyCurve() {
 
 void MainWindow::importMedia() {
     if (!c_.canEdit()) return;
+    commitInspector(); // The file dialog takes focus; typed text must not count as a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     const auto paths = QFileDialog::getOpenFileNames(this, "Import media", {}, "Media (*.wav *.aiff *.aif *.flac *.mp3 *.ogg *.m4a *.mp4 *.mov *.mkv *.webm *.avi *.png *.jpg *.jpeg *.bmp *.webp);;All files (*)");
     if (paths.isEmpty()) return;
@@ -1085,6 +1171,7 @@ void MainWindow::relinkMedia(bool afterOpening) {
     for (const auto& a : c_.project.assets) if (Controller::needsRelink(a)) missing << a.name + "  —  " + (a.offline ? a.problem : "The file is no longer at " + a.path);
     if (missing.isEmpty()) { if (!afterOpening) c_.report("All media is online."); return; }
     if (!c_.canEdit()) return;
+    commitInspector(); // As in importMedia(): the folder dialog must not turn typed text into a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     if (afterOpening) {
         QMessageBox box(QMessageBox::Warning, "Media is missing", QString("%1 media file%2 could not be loaded. Their clips stay on the timeline but are silent or blank until relinked.")
@@ -1227,6 +1314,7 @@ void MainWindow::deleteSelection() {
 
 void MainWindow::projectSettings() {
     if (!c_.canEdit()) return;
+    commitInspector(); // The dialog takes focus; commit typed text first so it does not count as a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     QDialog dialog(this); dialog.setWindowTitle("Project settings"); auto* layout = new QVBoxLayout(&dialog); auto* form = new QFormLayout;
     auto* title = new QLineEdit(c_.project.title); auto* width = intSpin(320, 7680); width->setValue(c_.project.width); auto* height = intSpin(240, 4320); height->setValue(c_.project.height);
@@ -1252,11 +1340,11 @@ void MainWindow::outputSettings() {
     dialog.resize(620, std::min(780, screen()->availableGeometry().height() - 60));
     auto* connectionStatus = new QLabel; connectionStatus->setObjectName("outputConnectionStatus"); connectionStatus->setWordWrap(true);
     layout->addWidget(connectionStatus);
-    auto* stopForSettings = button("Stop All to change connections", layout); stopForSettings->setObjectName("stopForOutputSettings");
+    auto* stopForSettings = button("Stop All to change connections", layout); stopForSettings->setObjectName("stopForOutputSettings"); theme::setRole(stopForSettings, "danger");
     QSettings preferences;
     auto* audioBox = new QGroupBox("Audio · speakers or show interface"); auto* audioLayout = new QVBoxLayout(audioBox);
     auto* audioHint = new QLabel("Play prepares audio automatically. Selecting a device below switches audio to it. Use audio settings to apply channel or latency changes.");
-    audioHint->setWordWrap(true); audioLayout->addWidget(audioHint);
+    audioHint->setWordWrap(true); audioHint->setProperty("tone", "muted"); audioLayout->addWidget(audioHint);
     auto* form = new QFormLayout; audioLayout->addLayout(form); layout->addWidget(audioBox);
     auto* api = new QComboBox; auto* devices = new QComboBox; auto* channels = intSpin(1, std::numeric_limits<int>::max()); channels->setValue(2);
     auto* buffer = new QComboBox; for (int n : {128, 256, 512, 1024, 2048}) buffer->addItem(QString::number(n) + " samples", n); buffer->setCurrentIndex(2);
@@ -1315,7 +1403,7 @@ void MainWindow::outputSettings() {
     };
     connect(audioApply, &QPushButton::clicked, &dialog, useAudio);
     connect(devices, &QComboBox::activated, &dialog, useAudio);
-    auto* routing = new QLabel("Track routing is edited in the track inspector.\nGuide and Click start disconnected. For one interface with four outputs,\nuse Main 1/2, Guide 3/Off, Click 4/Off. Windows: prefer the interface's ASIO driver."); routing->setWordWrap(true); form->addRow(routing);
+    auto* routing = new QLabel("Track routing is edited in the track inspector.\nGuide and Click start disconnected. For one interface with four outputs,\nuse Main 1/2, Guide 3/Off, Click 4/Off. Windows: prefer the interface's ASIO driver."); routing->setWordWrap(true); routing->setProperty("tone", "muted"); form->addRow(routing);
     auto* playbackBox = new QGroupBox("Playback · audio reliability"); auto* playbackForm = new QFormLayout(playbackBox); layout->addWidget(playbackBox);
     auto* sources = new QComboBox; sources->setObjectName("audioSourcePreparation");
     sources->addItem("Stream from media files · fast import", static_cast<int>(AudioPreparation::Stream));
@@ -1353,7 +1441,7 @@ void MainWindow::outputSettings() {
     });
     auto* midiBox = new QGroupBox("MIDI · control lights, instruments or other apps"); auto* midiForm = new QFormLayout(midiBox); layout->addWidget(midiBox);
     auto* midiHint = new QLabel("Only needed for cues that send MIDI. Choose a destination once; selecting it connects immediately and Play reconnects it next time.");
-    midiHint->setWordWrap(true); midiForm->addRow(midiHint);
+    midiHint->setWordWrap(true); midiHint->setProperty("tone", "muted"); midiForm->addRow(midiHint);
     auto* midiPort = new QComboBox; midiPort->setObjectName("midiOutputDevice");
     auto refreshMidi = [&] {
         midiPort->clear(); midiPort->addItem("No MIDI device", -1);
@@ -1382,7 +1470,7 @@ void MainWindow::outputSettings() {
     if (const int remembered = displays->findText(QSettings().value("display/screen").toString(), Qt::MatchStartsWith); remembered >= 0) displays->setCurrentIndex(remembered);
     connect(displayOpen, &QPushButton::clicked, &dialog, [&] { openOutput(displays->currentData().toInt()); });
     auto* displayClose = button("Close program output"); displayForm->addRow(displayClose); connect(displayClose, &QPushButton::clicked, this, &MainWindow::closeOutput);
-    auto* feedback = new QLabel; feedback->setWordWrap(true); feedback->setStyleSheet("color: #e5c47d;"); outer->addWidget(feedback);
+    auto* feedback = new QLabel; feedback->setWordWrap(true); feedback->setStyleSheet(QString("color: %1;").arg(theme::css(theme::warning))); outer->addWidget(feedback);
     connect(&c_, &Controller::message, &dialog, [feedback](const QString& text) { feedback->setText(text); });
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close); outer->addWidget(close); connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     bool wasEditable = c_.canEdit(false);
@@ -1560,6 +1648,7 @@ void MainWindow::screensChanged() {
     }
 }
 void MainWindow::requestShowMode(bool enabled) {
+    if (enabled) commitInspector(); // Preflight and its revision check must see what is typed in the inspector.
     const State state = c_.transport.state();
     if (enabled) {
         if (c_.busy) {
@@ -1581,7 +1670,7 @@ void MainWindow::requestShowMode(bool enabled) {
         const bool initialOutputOpen = bool(outputWindow_ && outputWindow_->isVisible());
         auto problems = c_.preflight();
         const bool picture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(), [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
-        if (picture && !initialOutputOpen) problems << "The program output is not open. Click Open show output above PROGRAM.";
+        if (picture && !initialOutputOpen) problems << "The program output is not open. Click Open show output above the program preview.";
         bool confirmed = true;
         if (!problems.isEmpty()) {
             QMessageBox box(QMessageBox::Warning, "Check before the show", "Show mode can start, but these need attention:", QMessageBox::Cancel, this);
@@ -1855,6 +1944,7 @@ void MainWindow::offerUntitledRecovery() {
     else QFile::remove(sidecar.filePath());
 }
 bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bool* shouldDiscardAutosave) {
+    commitInspector(); // Typed text counts as an unsaved change before deciding whether to ask.
     if (shouldDiscardAutosave) *shouldDiscardAutosave = false;
     if (!c_.dirty) {
         if (confirmedRev) *confirmedRev = c_.projectRevision();
@@ -1884,6 +1974,7 @@ bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bo
 }
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (c_.busy) { c_.report("Wait for media preparation to finish before closing"); event->ignore(); return; }
+    commitInspector(); // Closing must not decide about unsaved changes before typed text is applied.
     auto isLive = [this] {
         const State state = c_.effectiveState();
         return c_.showMode || c_.playInFlight() || state == State::Playing || state == State::Held || c_.transport.asyncVoices() > 0;
@@ -1913,6 +2004,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     c_.stopAll(); event->accept();
 }
 bool MainWindow::eventFilter(QObject* object, QEvent* event) {
+    // Multiline text has no editingFinished; like the other inspector fields it applies when left.
+    // A context menu takes focus only briefly; committing then would reset the text and lose the selection it acts on.
+    if (object == clipText_ && event->type() == QEvent::FocusOut && static_cast<QFocusEvent*>(event)->reason() != Qt::PopupFocusReason) commitInspector();
     if (event->type() != QEvent::KeyPress || !isVisible()) return QMainWindow::eventFilter(object, event);
     auto* key = static_cast<QKeyEvent*>(event); auto* widget = qobject_cast<QWidget*>(object);
     if (!widget || (widget->window() != this && widget->window() != outputWindow_)) return QMainWindow::eventFilter(object, event);
@@ -2057,7 +2151,7 @@ void MainWindow::remoteSettings() {
     auto* status = new QLabel; status->setObjectName("remoteStatus"); status->setWordWrap(true); layout->addWidget(status);
     auto* note = new QLabel("The link stays the same between sessions, so the page can be bookmarked or added to the home screen. "
         "Keep the phone awake and charged; the page shows when its connection drops. Stop All needs two taps on the phone.");
-    note->setWordWrap(true); note->setStyleSheet("color: #88a0be; font-size: 11px;"); layout->addWidget(note);
+    note->setWordWrap(true); note->setProperty("tone", "muted"); layout->addWidget(note);
     layout->addStretch();
     const auto updateStatus = [&] {
         const int devices = remote_.clients();

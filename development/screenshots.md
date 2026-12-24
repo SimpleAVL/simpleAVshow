@@ -2,7 +2,7 @@
 
 Developer notes for the [user manual](../docs/README.md) screenshots in `docs/screenshots/`.
 
-Most images were captured on 13 October 2026 from the native Qt widgets rebuilt at commit `460ef1d`. Automation images **05**, **11**, and **12** were captured on 14 October 2026 after rebuilding commit `cee280f` (SimpleAVShow 0.4.1), which includes timeline keyframe editing and shaped curves. These are actual application renders, not mockups. The capture used macOS, the application's Fusion style/palette, an isolated settings directory, and Qt's offscreen platform. The desktop editor images are 1600 × 1100; dialog/control and timeline images use their own dimensions. No physical audio output or MIDI messages were started for capture.
+All images were recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (branch `t3/minimalist-ui-overhaul`, SimpleAVShow 1.0.0). These are actual application renders, not mockups. The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100; dialog/control and timeline images use their own dimensions. No physical audio output or MIDI messages were started for capture.
 
 Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio list comes from the capture host. These images illustrate controls and state, not validation of physical routing or fullscreen display behavior. Menus, fonts, decimal separators, device names, and shortcut labels can differ on another platform.
 
@@ -15,6 +15,7 @@ Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio lis
 | [05-audio-automation.png](../docs/screenshots/05-audio-automation.png) | Unmodified demo at 6 s, ambience selected, Fit enabled, inspector scrolled to Volume with Time, Value, Shape, and Bend visible. |
 | [06-midi-cue.png](../docs/screenshots/06-midi-cue.png) | Example edit to the first demo hold: Program 5/channel 1 after Continue. No destination/test send. The stock demo has no MIDI messages. |
 | [07-outputs.png](../docs/screenshots/07-outputs.png) | Outputs with driver/latency controls expanded and audience-display controls visible. |
+| [08-agent-collaboration.png](../docs/screenshots/08-agent-collaboration.png) | Agent collaboration dialog with the local MCP server and agent edits enabled; the bearer token is masked. |
 | [08-show-preflight.png](../docs/screenshots/08-show-preflight.png) | Unsaved example show with MIDI unconfigured and program output closed. |
 | [09-hold-playback.png](../docs/screenshots/09-hold-playback.png) | Unmodified demo rendered to its 12 s hold through the transport without a physical device; one async voice remains active. |
 | [10-show-mode.png](../docs/screenshots/10-show-mode.png) | Same held transport with Show mode locked. |

@@ -20,11 +20,11 @@ When editing is locked, the inspector dims out so you can tell at a glance. Once
 
 ## Import and place media
 
-Bring files into the **Media** library in any of three ways: **File → Import media…**, the **+ Import media** button, or dragging files straight from Finder or File Explorer onto the window.
+Bring files into the **Media** library in any of three ways: **File → Import media…**, the **+** button above the **Media** list, or dragging files straight from Finder or File Explorer onto the window.
 
-The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, M4A, MP4, MOV, MKV, WEBM, AVI, PNG, JPG/JPEG, BMP, and WebP** (actual decoding depends on the bundled libraries and the file's codec). While files prepare, a progress dialog appears. Hover over any imported item to see its source path; missing files show **OFFLINE · relink from File**.
+The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, M4A, MP4, MOV, MKV, WEBM, AVI, PNG, JPG/JPEG, BMP, and WebP** (actual decoding depends on the bundled libraries and the file's codec). While files prepare, a progress dialog appears. Hover over any imported item to see its source path; missing files show **Offline · relink from File**.
 
-To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter to **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Your chosen sort order is remembered across sessions.
+To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter to **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Your chosen sort order is remembered across sessions. In Show mode the text filter is locked so **Space** always stays play/pause.
 
 To put an item on the timeline, **drag it from Media onto a compatible track**, or select a track header, place the playhead, and **double-click** the item.
 
@@ -73,7 +73,7 @@ To remove a track, select it (or any clip on it) and choose **Project → Delete
 
 Timeline navigation tools on the toolbar:
 - **Snap** *(on by default)* aligns drags to project frames, nearby clip edges, cue flags, the playhead, and `00:00:00:00`. Turn it off for freehand placement.
-- **Zoom** and **Ctrl+mouse wheel** (Command+wheel on macOS) magnify around the cursor; **Fit** frames the whole show.
+- The zoom slider and **Ctrl+mouse wheel** (Command+wheel on macOS) magnify around the cursor; the fit button next to it frames the whole show.
 - **Follow** *(on by default)* keeps the playhead in view during playback. Manually scrolling horizontally temporarily pauses Follow so it doesn't fight you.
 
 > **Note:** In edit mode, you can seek even while the show is playing—and seeking never fires MIDI cues. Switch to **Show mode** during a performance to prevent accidental timeline clicks.
@@ -135,7 +135,7 @@ Keep in mind that the last number in a three- or four-part entry is a **frame co
 
 - **Single-line numbers and names** apply as soon as you press **Enter** or leave the field.
 - **Checkboxes and routing presets** apply immediately.
-- **Multiline text** requires clicking **Apply clip**.
+- **Multiline text** applies when the text box loses focus: click the timeline or the **Program** preview (buttons do not take focus).
 - **Cue edits** save on their own: choices such as **Hold** or the MIDI **Action** as soon as you pick them, and typed values (**Name**, **Time**, MIDI numbers, raw bytes) when you press **Enter** or leave the field. Play, Save, and Export also store anything still being typed.
 - **Inspector automation table edits** require clicking **Apply curve** *(whereas dragging keyframes directly on the timeline applies as soon as you release the mouse)*.
 
@@ -195,7 +195,7 @@ Three important rules to understand before drawing curves:
 
 Any clip with automation draws its **Volume** curve (audio) or **Opacity** curve (picture) right on the clip. Whichever clip you select displays the property currently chosen in the inspector—drawn as a dashed line at its base value if it has no keyframes yet.
 
-1. Select a clip and pick a property under **Automation · follows show time** in the inspector (**Volume** or **Pan** for audio; **Position X**, **Position Y**, **Scale**, or **Opacity** for picture).
+1. Select a clip and pick a property under **Automation** in the inspector (**Volume** or **Pan** for audio; **Position X**, **Position Y**, **Scale**, or **Opacity** for picture).
 2. Click the gold curve (or dashed base line) to add a keyframe, and drag it into place. A live readout shows clip-relative seconds and value as you drag.
 3. Release the mouse to commit the change immediately as one undo step—no **Apply curve** button needed.
 
@@ -227,14 +227,14 @@ Every keyframe controls the shape of the segment running from itself to the **ne
 
 ### Precision editing in the inspector table
 
-For exact numbers, scroll to **Automation · follows show time** in the inspector:
+For exact numbers, scroll to **Automation** in the inspector:
 
 ![Complete inspector automation controls showing Time, Value, Shape, Bend, Apply curve, and fade helpers](screenshots/11-automation-controls.png)
 
 1. Choose the property you want to edit.
-2. Position the playhead where you want a keyframe and click **+ At playhead** to insert a row at the current interpolated value (clamped inside the clip).
+2. Position the playhead where you want a keyframe and click **+** next to the property menu to insert a row at the current interpolated value (clamped inside the clip).
 3. Edit **Time (s)**, **Value**, **Shape**, and **Bend**. Note that table times are **clip-relative seconds** (not timecode) and always use a period (`.`) for decimals.
-4. Select a row and click **− Point** to remove it.
+4. Select a row and click **−** to remove it.
 5. Click **Apply curve** to commit the whole table as a single undo step. *(Always click **Apply curve** before switching clips, changing properties, or dragging points on the timeline.)*
 
 ### One-click fade helpers
@@ -244,4 +244,4 @@ Both helpers apply immediately as undoable edits:
 - **Fade in:** Replaces the clip's **Volume** curve (audio) or **Opacity** curve (picture) with a 2-second linear fade from `0` up to the clip's base value (shortened automatically if the clip is under 2 seconds).
 - **After hold:** Finds the next hold cue inside the selected clip at or after the playhead, keeps any earlier keyframes intact, anchors the current value at the hold, and ramps smoothly to `0` over 4 seconds after the hold (shortened if the clip ends sooner). While the show waits at the hold, the level stays steady; as soon as the operator presses **Continue**, the fade begins.
 
-> **Tip for picture crossfades:** Place the outgoing image on **Background** and the incoming image overlapping it on **Overlay**, then fade **Overlay**'s opacity from `0` to `1`. Scrub the start and end of the crossfade to verify both layers look right in **PROGRAM**.
+> **Tip for picture crossfades:** Place the outgoing image on **Background** and the incoming image overlapping it on **Overlay**, then fade **Overlay**'s opacity from `0` to `1`. Scrub the start and end of the crossfade to verify both layers look right in **Program**.

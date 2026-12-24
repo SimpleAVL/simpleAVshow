@@ -97,13 +97,13 @@ private slots:
     void topBarButton() {
         MainWindow window; window.show();
         auto* button = window.findChild<QPushButton*>("remoteControlButton"); QVERIFY(button);
-        QCOMPARE(button->text(), "Remote · off");
+        QCOMPARE(button->accessibleName(), "Remote · off");
         QVERIFY(window.remoteServer().start(0));
-        QTRY_COMPARE(button->text(), "Remote · on");
+        QTRY_COMPARE(button->accessibleName(), "Remote · on");
         QCOMPARE(http(window.remoteServer(), "/" + window.remoteServer().key() + "/state").status, 200);
-        QTRY_COMPARE(button->text(), "Remote · 1 connected");
+        QTRY_COMPARE(button->accessibleName(), "Remote · 1 connected");
         window.remoteServer().stop();
-        QTRY_COMPARE(button->text(), "Remote · off");
+        QTRY_COMPARE(button->accessibleName(), "Remote · off");
     }
 };
 QTEST_MAIN(RemoteTests)
