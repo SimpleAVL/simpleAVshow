@@ -6,7 +6,7 @@ SimpleAVShow lets you build a stage show on a timeline—combining sound, video,
 
 ![SimpleAVShow editor with the demonstration show at six seconds](screenshots/01-editor-overview.png)
 
-> **Prerelease note:** SimpleAVShow is an active development prerelease. Always complete a full rehearsal on your actual show machine before going live—see the [Show-machine validation checklist](hardware-validation.md).
+> **Before a show:** Always complete a full rehearsal on your actual show machine before going live—see the [Show-machine validation checklist](hardware-validation.md).
 
 ## Where to start
 

@@ -10,7 +10,7 @@ Windows 11 is the primary show target; macOS and Linux run the same C++20 codeba
 
 ![SimpleAVShow editor showing the built-in demonstration](docs/screenshots/01-editor-overview.png)
 
-> **Prerelease status:** Automated transport, media, persistence, and UI tests pass on Windows, macOS, and Linux, but every live rig is different. Rehearse your full show with the [show-machine validation checklist](docs/hardware-validation.md) on your actual interface, MIDI gear, and projector before taking a build on stage.
+> **Before a show:** Automated transport, media, persistence, and UI tests pass on Windows, macOS, and Linux, but every live rig is different. Rehearse your full show with the [show-machine validation checklist](docs/hardware-validation.md) on your actual interface, MIDI gear, and projector before taking a build on stage.
 
 ## Downloads
 
@@ -22,7 +22,7 @@ Grab the latest build from [GitHub Releases](https://github.com/SimpleAVL/simple
 | **macOS 15+ (Apple Silicon)** | `SimpleAVShow-macos-arm64.zip` | Extract the ZIP and move `simpleavshow.app` to Applications. *(Intel Macs are not supported.)* |
 | **Linux (x64)** | `SimpleAVShow-linux-x86_64.AppImage` | Run `chmod +x` on the AppImage, then launch it. Built on Ubuntu 24.04 (glibc ≥ 2.39). If FUSE is unavailable, set `APPIMAGE_EXTRACT_AND_RUN=1`. |
 
-Every package bundles its runtime libraries, third-party notices, and a copy of the user manual. Prereleases are unsigned (macOS builds use ad-hoc signing without notarization), so your OS may show its standard downloaded-app warning on first launch. Verify downloads against `SHA256SUMS.txt` on the release page.
+Every package bundles its runtime libraries, third-party notices, and a copy of the user manual. Packages are unsigned (macOS builds use ad-hoc signing without notarization), so your OS may show its standard downloaded-app warning on first launch. Verify downloads against `SHA256SUMS.txt` on the release page.
 
 ### Try a sample show right away
 
