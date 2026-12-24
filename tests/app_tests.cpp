@@ -6,6 +6,7 @@
 #include "media/MidiOutput.h"
 #include <QMenu>
 #include <QtTest>
+#include <QTextEdit>
 #include "ReportUncaught.h"
 #include <QTemporaryDir>
 #include <QFile>
@@ -14,6 +15,7 @@
 #include <QJsonArray>
 #include <QProcess>
 #include <QPushButton>
+#include <QLocale>
 #include <QToolButton>
 #include <QListWidget>
 #include <QTableWidget>
@@ -342,6 +344,18 @@ private slots:
         auto* menu = window.findChild<QMenu*>("recentMenu"); QVERIFY(menu);
         QVERIFY(std::any_of(menu->actions().cbegin(), menu->actions().cend(), [](QAction* a) { return a->text().contains("recent.savshow"); }));
     }
+    void closingAppliesPendingTextBeforeAskingToSave() {
+        MainWindow window; window.show(); auto& c = window.controller();
+        QVERIFY(c.edit([](Project& p) { Clip clip; clip.id = "t"; clip.text = "Hello"; clip.track = 0; clip.duration = frames(5); p.show.clips.push_back(clip); }));
+        c.dirty = false; window.findChild<Timeline*>()->selectClip("t");
+        auto* text = window.findChild<QTextEdit*>("clipText"); QVERIFY(text); text->setPlainText("Changed");
+        // The typed text makes the show unsaved, so closing asks first instead of quietly losing it.
+        bool asked = false;
+        QTimer::singleShot(0, &window, [&] { if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) { asked = true; box->button(QMessageBox::Cancel)->click(); } });
+        QVERIFY(!window.close()); QVERIFY(asked);
+        QCOMPARE(c.project.show.clips.back().text, std::string("Changed"));
+        c.dirty = false;
+    }
     void inspectorAppliesTouchedFieldsAutomatically() {
         MainWindow window; window.show(); auto& c = window.controller();
         QVERIFY(c.edit([](Project& p) { Clip clip; clip.id = "t"; clip.text = "Hello"; clip.track = 0; clip.duration = frames(5); clip.opacity = 1. / 3; p.show.clips.push_back(clip); }));
@@ -351,6 +365,11 @@ private slots:
         scale->setValue(2); QVERIFY(QMetaObject::invokeMethod(scale, "editingFinished"));
         QCOMPARE(clip().scale, 2.); QCOMPARE(clip().opacity, 1. / 3); // Untouched fields keep exact values.
         c.undo(); QCOMPARE(clip().scale, 1.); c.redo();
+        // Multiline text applies when the text box loses focus, like the other fields.
+        auto* text = window.findChild<QTextEdit*>("clipText"); QVERIFY(text);
+        text->setPlainText("Hello\nWorld"); QCOMPARE(clip().text, std::string("Hello"));
+        QFocusEvent focusOut(QEvent::FocusOut); QApplication::sendEvent(text, &focusOut);
+        QCOMPARE(clip().text, std::string("Hello\nWorld")); QCOMPARE(clip().scale, 2.);
         // A pending field edit is flushed without overwriting a change made elsewhere (e.g. a timeline drag).
         scale->setValue(3);
         QVERIFY(c.edit([](Project& p) { p.show.clips.back().start = frames(2); }));
@@ -461,8 +480,8 @@ private slots:
         MidiMessageEditor editor; std::vector<unsigned char> bytes; QString error;
         editor.setMessage({0x91, 60, 0}); QVERIFY(editor.message(bytes, error));
         QVERIFY(bytes == std::vector<unsigned char>({0x91, 60, 0})); QVERIFY(midiSummary(bytes).startsWith("Stop"));
-        MainWindow window; window.show(); auto& c = window.controller(); QPushButton* hold = nullptr;
-        for (auto* b : window.findChildren<QPushButton*>()) if (b->text() == "+ Hold / MIDI cue") hold = b;
+        MainWindow window; window.show(); auto& c = window.controller();
+        auto* hold = window.findChild<QPushButton*>("addCueButton");
         QVERIFY(hold); QTest::mouseClick(hold, Qt::LeftButton); c.seek(frames(1)); QTest::mouseClick(hold, Qt::LeftButton);
         QVERIFY(c.edit([](Project& p) { p.show.markers.erase(p.show.markers.begin()); }));
         c.seek(frames(2)); QTest::mouseClick(hold, Qt::LeftButton);
@@ -713,19 +732,16 @@ private slots:
         auto* timeline = window.findChild<Timeline*>(); timeline->selectedTrack = 4;
         window.controller().setShowMode(false); // Refresh the inspector for the selected Guide track.
         auto* preset = window.findChild<QComboBox*>("trackRoutingPreset"); QVERIFY(preset);
-        QPushButton* apply = nullptr;
-        for (auto* b : window.findChildren<QPushButton*>()) if (b->text() == "Apply track") apply = b;
-        QVERIFY(apply);
+        // Track fields apply as they are edited; there is no separate Apply button.
         preset->setCurrentIndex(preset->findData(3));
         QVERIFY(QMetaObject::invokeMethod(preset, "activated", Q_ARG(int, preset->currentIndex())));
-        QTest::mouseClick(apply, Qt::LeftButton);
         const auto& guide = window.controller().project.show.tracks[4];
         QCOMPARE(guide.left, 2); QCOMPARE(guide.right, -1); QCOMPARE(guide.pan, 0.);
         window.controller().undo(); QCOMPARE(window.controller().project.show.tracks[4].left, -1);
         QCOMPARE(window.controller().project.show.tracks[4].right, -1);
         window.findChild<QSpinBox*>("trackLeftOutput")->setValue(128);
         window.findChild<QSpinBox*>("trackRightOutput")->setValue(129);
-        QTest::mouseClick(apply, Qt::LeftButton);
+        QVERIFY(QMetaObject::invokeMethod(window.findChild<QSpinBox*>("trackRightOutput"), "editingFinished"));
         QCOMPARE(window.controller().project.show.tracks[4].left, 127);
         QCOMPARE(window.controller().project.show.tracks[4].right, 128);
         window.controller().dirty = false;
@@ -1354,10 +1370,9 @@ private slots:
     }
     void guiPlacesTextCueAndLocksEdits() {
         MainWindow window; window.show(); QTest::qWait(40);
-        auto buttons = window.findChildren<QPushButton*>();
-        auto find = [&](QString text) -> QPushButton* { for (auto* b : buttons) if (b->text() == text) return b; return nullptr; };
-        QVERIFY(find("+ Text")); QTest::mouseClick(find("+ Text"), Qt::LeftButton); QCOMPARE(window.controller().project.show.clips.size(), std::size_t{1});
-        QVERIFY(find("+ Hold / MIDI cue")); QTest::mouseClick(find("+ Hold / MIDI cue"), Qt::LeftButton); QCOMPARE(window.controller().project.show.markers.size(), std::size_t{1});
+        auto find = [&](const char* name) { return window.findChild<QPushButton*>(name); };
+        QVERIFY(find("addTextButton")); QTest::mouseClick(find("addTextButton"), Qt::LeftButton); QCOMPARE(window.controller().project.show.clips.size(), std::size_t{1});
+        QVERIFY(find("addCueButton")); QTest::mouseClick(find("addCueButton"), Qt::LeftButton); QCOMPARE(window.controller().project.show.markers.size(), std::size_t{1});
         // A show requiring an unchosen MIDI destination must stay stopped, including in Show mode.
         QVERIFY(window.controller().edit([](Project& p) { p.show.markers[0].message = {0xc0, 0}; }));
         // Preflight lists the missing destination; the operator may still enter Show mode.
@@ -1367,9 +1382,9 @@ private slots:
             preflight = box->informativeText();
             for (auto* button : box->buttons()) if (button->text() == "Enter Show mode anyway") button->click();
         });
-        QVERIFY(find("Show mode")); QTest::mouseClick(find("Show mode"), Qt::LeftButton); QVERIFY(window.controller().showMode);
+        QVERIFY(find("showModeButton")); QTest::mouseClick(find("showModeButton"), Qt::LeftButton); QVERIFY(window.controller().showMode);
         QVERIFY(preflight.contains("MIDI cues need a destination")); QVERIFY(preflight.contains("unsaved changes"));
-        QTest::mouseClick(find("+ Text"), Qt::LeftButton); QCOMPARE(window.controller().project.show.clips.size(), std::size_t{1});
+        QTest::mouseClick(find("addTextButton"), Qt::LeftButton); QCOMPARE(window.controller().project.show.clips.size(), std::size_t{1});
         // Play reports the missing MIDI destination before opening audio.
         QTest::keyClick(&window, Qt::Key_Space); QCOMPARE(window.controller().transport.state(), State::Stopped);
         window.controller().dirty = false;
@@ -1484,7 +1499,7 @@ private slots:
     void showOutputButtonTogglesProgramOutput() {
         MainWindow window; window.show(); QTest::qWait(20);
         auto* showOutput = window.findChild<QPushButton*>("showOutputButton"); QVERIFY(showOutput);
-        QCOMPARE(showOutput->text(), QString("Open show output"));
+        QCOMPARE(showOutput->accessibleName(), QString("Open show output"));
         auto program = [&]() -> QWidget* { for (auto* w : window.findChildren<QWidget*>()) if (w->windowTitle() == "SimpleAVShow — Program") return w; return nullptr; };
         // Answers the next confirmation box (cover the editor / close during a show) with the given button.
         auto answer = [&](QMessageBox::StandardButton choice, QString* title = nullptr) {
@@ -1504,9 +1519,9 @@ private slots:
         QTest::mouseClick(showOutput, Qt::LeftButton);
         if (editorOnly) QVERIFY(asked.contains("cover it"));
         QVERIFY(program()); QTRY_VERIFY(program()->isVisible());
-        QCOMPARE(showOutput->text(), QString("Close show output"));
+        QCOMPARE(showOutput->accessibleName(), QString("Close show output"));
         QTest::mouseClick(showOutput, Qt::LeftButton);
-        QVERIFY(!program()->isVisible()); QCOMPARE(showOutput->text(), QString("Open show output"));
+        QVERIFY(!program()->isVisible()); QCOMPARE(showOutput->accessibleName(), QString("Open show output"));
         // The remembered display opens again; in Show mode closing asks first.
         if (editorOnly) answer(QMessageBox::Ok);
         QTest::mouseClick(showOutput, Qt::LeftButton); QTRY_VERIFY(program()->isVisible());
@@ -1516,7 +1531,7 @@ private slots:
         QVERIFY(asked.contains("no longer see")); QVERIFY(program()->isVisible());
         answer(QMessageBox::Close);
         QTest::mouseClick(showOutput, Qt::LeftButton);
-        QVERIFY(!program()->isVisible()); QCOMPARE(showOutput->text(), QString("Open show output"));
+        QVERIFY(!program()->isVisible()); QCOMPARE(showOutput->accessibleName(), QString("Open show output"));
         window.controller().setShowMode(false);
     }
     void videoDecodeSeekAndAudioResample() {
@@ -3067,6 +3082,16 @@ private slots:
         QCOMPARE(c.position(), locked);
         c.setShowMode(false);
     }
+    void showModeKeepsSpaceOutOfTheMediaSearch() {
+        MainWindow window; window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window)); window.activateWindow();
+        auto* search = window.findChild<QLineEdit*>("mediaSearch"); QVERIFY(search);
+        search->setFocus(); QTRY_VERIFY(search->hasFocus());
+        QTest::keyClicks(search, "a b"); QCOMPARE(search->text(), QString("a b"));
+        window.controller().setShowMode(true);
+        QTRY_VERIFY(!search->isEnabled()); QVERIFY(!search->hasFocus());
+        window.controller().setShowMode(false);
+        QTRY_VERIFY(search->isEnabled());
+    }
     void mediaPoolSortingFilteringAndPersistence() {
         auto makeShow = [] {
             auto project = newProject();
@@ -3112,6 +3137,10 @@ private slots:
         };
         // Default: natural case-insensitive Name ascending (alpha.png, Beta.mp4, channel-1.wav, channel-2.wav, channel-10.wav).
         QCOMPARE(ids(), QStringList({"b-id", "m-id", "k-id", "z-id", "a-id"}));
+        // The plain C locale (minimal Linux setups) must sort numbers naturally too.
+        const QLocale defaultLocale; QLocale::setDefault(QLocale::c()); window.controller().replace(makeShow());
+        const QStringList cLocaleOrder = ids(); QLocale::setDefault(defaultLocale);
+        QCOMPARE(cLocaleOrder, QStringList({"b-id", "m-id", "k-id", "z-id", "a-id"}));
         // Selection is preserved across sort changes and refreshes.
         list->setCurrentRow(2); // k-id (channel-1.wav)
         sortDir->click(); // Name descending

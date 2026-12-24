@@ -24,7 +24,7 @@ The quickest way to collaborate with an AI agent is directly inside SimpleAVShow
 
 ## Connect an external MCP agent
 
-1. Open **Project → Agent collaboration…**, or click **Agent · off** in the top bar.
+1. Open **Project → Agent collaboration…**, or click **Agent** in the top bar.
 2. Check **Enable local MCP server**. It starts in **read-only** mode at `http://127.0.0.1:48123/mcp`. *(If port `48123` is already in use, pick a different port before enabling.)*
 3. Click **Copy connection configuration** and paste it into your MCP client's settings. If your client asks for a transport, choose **Streamable HTTP**; if it uses separate fields, paste the **MCP URL** and copy the **bearer token** individually.
 4. When you're ready to grant full editing and control, check **Allow agent edits and controls (show, media, outputs, remote, files, rehearsal)**. Close the dialog—the server keeps running in the background.
@@ -56,7 +56,7 @@ The copied configuration looks like this (using the live URL and token from the 
 
 ## How co-editing works safely
 
-The top-bar button always tells you what the agent can do right now: **Agent · off**, **read only**, **editing**, or **locked**. Click it anytime to revoke write access or turn the server off immediately. The status bar announces every agent edit and import.
+The top-bar **Agent** button always shows what the agent can do right now: no dot when off, a blue dot for **read only**, green for **editing**, and amber when Show mode has **locked** it (hover for the exact state). Click it anytime to revoke write access or turn the server off immediately. The status bar announces every agent edit and import.
 
 ### What the agent can and cannot do
 

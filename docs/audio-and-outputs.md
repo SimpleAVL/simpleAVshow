@@ -49,11 +49,11 @@ The **Playback · audio reliability** group in **Outputs** holds two per-machine
 
 ## Route tracks to physical channels
 
-Select any audio track header to open **Audio and routing** in the inspector.
+Select any audio track header to open its **Routing** section in the inspector.
 
 ![Guide track routed to mono physical output 3 with right leg set to Off](screenshots/03-track-routing.png)
 
-Use **Quick routing** for one-click presets (stereo **1+2**, **Silent**, or single-output mono feeds), or set **Left → output** and **Right → output** manually to any 1-based physical output number (or **Off** to disconnect that leg). Before an interface is connected, mono presets list outputs 1–4; once connected, they match the interface's open channels.
+Use **Preset** for one-click routes (stereo **1+2**, **Silent**, or single-output mono feeds), or set **Left → out** and **Right → out** manually to any 1-based physical output number (or **Off** to disconnect that leg). Before an interface is connected, mono presets list outputs 1–4; once connected, they match the interface's open channels.
 
 ### Example: typical four-channel theatre setup
 
@@ -114,10 +114,10 @@ Async picture layers follow the exact same rules for video clips (still images a
 
 ## Open the audience display
 
-SimpleAVShow composes all picture layers into one program image, shared by the editor's **PROGRAM** preview and the fullscreen audience window.
+SimpleAVShow composes all picture layers into one program image, shared by the editor's **Program** preview and the fullscreen audience window.
 
 1. Connect your projector or external monitor and arrange displays in your operating system settings (extended desktop, not mirrored).
-2. Click **Open show output** above the **PROGRAM** preview. A frameless, black-backed fullscreen window opens with the mouse cursor hidden, on the display you used last or else on the first display that isn't showing the editor. Hover the button to see which display it will use.
+2. Click **Open show output** above the **Program** preview. A frameless, black-backed fullscreen window opens with the mouse cursor hidden, on the display you used last or else on the first display that isn't showing the editor. Hover the button to see which display it will use.
 3. To use a different display, click the **▾** beside the button and pick the screen. Whichever screen currently holds the editor is marked **(editor)**. The same choice is in **Outputs** under **Picture · audience display**.
 4. Glance at the actual physical screen to verify framing.
 

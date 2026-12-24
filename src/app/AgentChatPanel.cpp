@@ -1,4 +1,5 @@
 #include "app/AgentChatPanel.h"
+#include "app/Theme.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -68,7 +69,7 @@ QString formatInlineMarkdown(QString text) {
         static const QRegularExpression boldRe("\\*\\*(.+?)\\*\\*");
         before.replace(boldRe, "<b>\\1</b>");
         out += before;
-        out += "<code style='background:#101822;color:#b8d4ff;padding:1px 4px;border-radius:3px;font-family:Menlo,Consolas,monospace;'>"
+        out += "<code style='background:#0f1012;color:#c9dcf0;padding:1px 4px;border-radius:3px;font-family:Menlo,Consolas,monospace;'>"
              + m.captured(1) + "</code>";
         last = m.capturedEnd();
     }
@@ -98,8 +99,8 @@ QString markdownToHtml(const QString& markdown) {
                 inCode = true;
                 codeBuffer.clear();
             } else {
-                html += "<pre style='background:#0f1620;border:1px solid #28374c;border-radius:4px;padding:8px;"
-                        "font-family:Menlo,Consolas,monospace;font-size:11px;color:#cfe0f7;white-space:pre-wrap;margin:6px 0;'>"
+                html += "<pre style='background:#0f1012;padding:8px;"
+                        "font-family:Menlo,Consolas,monospace;font-size:11px;color:#d4d5d7;white-space:pre-wrap;margin:6px 0;'>"
                       + codeBuffer.toHtmlEscaped() + "</pre>";
                 inCode = false;
             }
@@ -123,17 +124,17 @@ QString markdownToHtml(const QString& markdown) {
         }
         closeList();
         if (trimmed.startsWith("### ")) {
-            html += "<div style='font-weight:600;color:#c7daf5;margin:6px 0 2px 0;'>" + formatInlineMarkdown(trimmed.mid(4)) + "</div>";
+            html += "<div style='font-weight:600;color:#ebebec;margin:6px 0 2px 0;'>" + formatInlineMarkdown(trimmed.mid(4)) + "</div>";
         } else if (trimmed.startsWith("## ")) {
-            html += "<div style='font-weight:600;color:#d6e6fb;font-size:13px;margin:8px 0 3px 0;'>" + formatInlineMarkdown(trimmed.mid(3)) + "</div>";
+            html += "<div style='font-weight:600;color:#ebebec;font-size:13px;margin:8px 0 3px 0;'>" + formatInlineMarkdown(trimmed.mid(3)) + "</div>";
         } else {
             html += "<div>" + formatInlineMarkdown(line) + "</div>";
         }
     }
     closeList();
     if (inCode) {
-        html += "<pre style='background:#0f1620;border:1px solid #28374c;border-radius:4px;padding:8px;"
-                "font-family:Menlo,Consolas,monospace;font-size:11px;color:#cfe0f7;white-space:pre-wrap;margin:6px 0;'>"
+        html += "<pre style='background:#0f1012;padding:8px;"
+                "font-family:Menlo,Consolas,monospace;font-size:11px;color:#d4d5d7;white-space:pre-wrap;margin:6px 0;'>"
               + codeBuffer.toHtmlEscaped() + "</pre>";
     }
     return html;
@@ -155,7 +156,8 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     setObjectName("agentChatPanel");
     setFocusPolicy(Qt::ClickFocus);
     setMinimumWidth(320);
-    setStyleSheet("QWidget#agentChatPanel { background: #161f2c; border-left: 1px solid #2a3647; }");
+    setAttribute(Qt::WA_StyledBackground);
+    setStyleSheet("QWidget#agentChatPanel { background: #17181b; }");
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(12, 10, 12, 10);
@@ -164,19 +166,20 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     // Header row: title + status + close
     auto* header = new QHBoxLayout;
     header->setSpacing(6);
-    auto* title = new QLabel("AGENT CHAT");
+    auto* title = new QLabel("Agent chat");
     title->setObjectName("section");
     header->addWidget(title);
     statusLabel_ = new QLabel("Disconnected");
     statusLabel_->setObjectName("agentStatusLabel");
     statusLabel_->setTextFormat(Qt::PlainText);
-    statusLabel_->setStyleSheet("color: #8499b5; font-size: 11px;");
+    statusLabel_->setStyleSheet("color: #737476; font-size: 11px;");
     header->addWidget(statusLabel_, 1);
     auto* closeBtn = new QToolButton;
-    closeBtn->setText("✕");
+    closeBtn->setIcon(theme::icon(theme::Icon::Close));
+    closeBtn->setProperty("role", "ghost");
     closeBtn->setToolTip("Hide Agent chat panel");
     closeBtn->setFocusPolicy(Qt::TabFocus);
-    closeBtn->setStyleSheet("padding: 2px 6px;");
+    closeBtn->setFixedSize(24, 24); closeBtn->setStyleSheet("padding: 0;");
     connect(closeBtn, &QToolButton::clicked, this, &AgentChatPanel::closeRequested);
     header->addWidget(closeBtn);
     root->addLayout(header);
@@ -206,7 +209,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     int settingIndex = 0; // Two per row: caption and picker each.
     const auto settingCombo = [&](const QString& label, const char* objectName, const QString& tip) {
         auto* caption = new QLabel(label);
-        caption->setStyleSheet("color: #8499b5; font-size: 11px;");
+        caption->setStyleSheet("color: #737476; font-size: 11px;");
         auto* combo = new QComboBox;
         combo->setObjectName(objectName);
         combo->setToolTip(tip);
@@ -246,13 +249,13 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     presetHint_ = new QLabel;
     presetHint_->setTextFormat(Qt::PlainText);
     presetHint_->setWordWrap(true);
-    presetHint_->setStyleSheet("color: #8499b5; font-size: 11px;");
+    presetHint_->setStyleSheet("color: #737476; font-size: 11px;");
     root->addWidget(presetHint_);
 
     // Guardrails row: Allow edits + Undo + MCP Settings + Logs
     auto* guardRow = new QHBoxLayout;
     guardRow->setSpacing(6);
-    allowEditing_ = new QCheckBox("Allow edits & controls");
+    allowEditing_ = new QCheckBox("Allow edits && controls");
     allowEditing_->setObjectName("agentChatAllowEditing");
     allowEditing_->setFocusPolicy(Qt::StrongFocus);
     allowEditing_->setToolTip("Allow the agent to edit this show, import/relink media, configure outputs/remote, save/export, and run rehearsal playback. Locked in Show mode.");
@@ -282,7 +285,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     logsView_ = new QPlainTextEdit;
     logsView_->setReadOnly(true);
     logsView_->setMaximumHeight(110);
-    logsView_->setStyleSheet("background: #0f1620; color: #9ab0cc; font-family: Menlo, Consolas, monospace; font-size: 11px; border: 1px solid #28374c;");
+    logsView_->setStyleSheet("background: #0f1012; color: #a2a3a5; font-family: Menlo, Consolas, monospace; font-size: 11px; border: 1px solid #25272b;");
     logsView_->hide();
     connect(logsToggle_, &QToolButton::toggled, logsView_, &QWidget::setVisible);
     root->addWidget(logsView_);
@@ -291,7 +294,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     transcript_ = new QTextBrowser;
     transcript_->setObjectName("agentChatTranscript");
     transcript_->setOpenExternalLinks(false);
-    transcript_->setStyleSheet("QTextBrowser { background: #121a25; border: 1px solid #263448; border-radius: 5px; padding: 6px; color: #dee7f3; }");
+    transcript_->setStyleSheet("QTextBrowser { background: transparent; border: none; border-top: 1px solid #25272b; border-bottom: 1px solid #25272b; padding: 4px 0; }");
     root->addWidget(transcript_, 1);
     if (auto* bar = transcript_->verticalScrollBar()) {
         connect(bar, &QScrollBar::valueChanged, this, [this, bar](int value) {
@@ -314,7 +317,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
             {"Cue sheet", "Read the current show with get_show and summarize all cues, holds, and timing as a concise cue sheet."},
             {"Inspect frame", "Call render_preview at the current playhead and describe the visual composition and any layout issues."}}) {
         auto* chip = compactButton(label, chips);
-        chip->setStyleSheet("padding: 4px 8px; font-size: 11px; background: #1e2a3b; border-color: #2f4058;");
+        chip->setStyleSheet("padding: 3px 8px; font-size: 11px;");
         connect(chip, &QPushButton::clicked, this, [this, text = QString::fromUtf8(prompt)] {
             if (acp_.state() == AcpState::Ready) sendPromptText(text);
             else { promptInput_->setPlainText(text); promptInput_->setFocus(); }
@@ -350,8 +353,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     input->setObjectName("agentPromptInput");
     input->setPlaceholderText("Ask the agent about this show… (Enter to send, Shift+Enter for newline)");
     input->setFixedHeight(64);
-    input->setStyleSheet("QPlainTextEdit { background: #141d28; border: 1px solid #35445b; border-radius: 4px; padding: 6px; color: #dee7f3; }");
-    promptInput_ = input;
+        promptInput_ = input;
     composer->addWidget(promptInput_, 1);
     sendButton_ = compactButton("Send", composer);
     sendButton_->setObjectName("agentSendButton");
@@ -728,17 +730,17 @@ void AgentChatPanel::updateControls() {
     lastCanEdit_ = editable;
 
     QString statusText;
-    QString statusColor = "#8499b5";
+    QString statusColor = "#737476";
     switch (st) {
     case AcpState::Disconnected: statusText = "Disconnected"; break;
-    case AcpState::Connecting: statusText = "Connecting…"; statusColor = "#e5c47d"; break;
+    case AcpState::Connecting: statusText = "Connecting…"; statusColor = "#fca81f"; break;
     case AcpState::Ready:
         statusText = (acp_.agentName().isEmpty() ? QString("Ready") : acp_.agentName()) +
             (mcp_.editingEnabled() ? (editable ? " · editing" : " · locked") : " · read only");
-        statusColor = "#7fd19b";
+        statusColor = "#5ccc85";
         break;
-    case AcpState::Prompting: statusText = "Working…"; statusColor = "#8fb4f0"; break;
-    case AcpState::Error: statusText = "Error"; statusColor = "#e3adb3"; break;
+    case AcpState::Prompting: statusText = "Working…"; statusColor = "#7db3e6"; break;
+    case AcpState::Error: statusText = "Error"; statusColor = "#f28b82"; break;
     }
     statusLabel_->setText(statusText);
     statusLabel_->setStyleSheet(QString("color: %1; font-size: 11px; font-weight: 600;").arg(statusColor));
@@ -769,11 +771,7 @@ void AgentChatPanel::updateControls() {
     promptInput_->setEnabled(ready || prompting);
     sendButton_->setEnabled(ready || prompting);
     sendButton_->setText(prompting ? "Stop" : "Send");
-    sendButton_->setProperty("role", prompting ? "danger" : "primary");
-    sendButton_->setStyleSheet(prompting
-        ? "background: #3b2630; border: 1px solid #67414e; color: #e3adb3; padding: 5px 9px; font-weight: 600;"
-        : (ready ? "background: #5d84cf; border: 1px solid #739aee; color: #fff; padding: 5px 9px; font-weight: 600;"
-                 : "background: #1a2432; border: 1px solid #2d3d51; color: #607188; padding: 5px 9px;"));
+    theme::setRole(sendButton_, prompting ? "danger" : "primary");
 
     bool hasUserMessages = false;
     for (const auto& e : entries_) if (e.kind == ChatEntry::Kind::User) { hasUserMessages = true; break; }
@@ -1053,13 +1051,13 @@ void AgentChatPanel::renderTranscript() {
     const int prevAnchor = prevCursor.anchor();
     const int prevPos = prevCursor.position();
 
-    QString html = "<html><body style='margin:0;padding:2px;color:#dee7f3;font-family:\"Segoe UI\",\"Helvetica Neue\",Arial;font-size:12px;'>";
+    QString html = "<html><body style='margin:0;padding:2px;color:#ebebec;font-size:12px;'>";
     if (entries_.empty()) {
-        html += "<div style='color:#8fa6c4;padding:12px 8px;line-height:1.45;'>"
-                "<div style='font-weight:600;color:#c7daf5;margin-bottom:6px;'>Co-edit this show with an ACP agent</div>"
+        html += "<div style='color:#a2a3a5;padding:12px 8px;line-height:1.45;'>"
+                "<div style='font-weight:600;color:#ebebec;margin-bottom:6px;'>Co-edit this show with an ACP agent</div>"
                 "<div>Choose an installed ACP agent above (such as OpenCode, Claude Code, Codex, Antigravity, or Pi) and click <b>Connect</b>. "
                 "SimpleAVShow automatically connects its local MCP tools—no JSON or bearer tokens to copy.</div>"
-                "<div style='margin-top:8px;color:#7890b0;'>Starts in read-only mode until you check <b>Allow edits &amp; controls</b> "
+                "<div style='margin-top:8px;color:#737476;'>Starts in read-only mode until you check <b>Allow edits &amp; controls</b> "
                 "(grants show edits, media import/relink, output &amp; remote settings, file save/open/export, and rehearsal transport; "
                 "project edits use Undo and Show mode remains operator-only).</div>"
                 "</div>";
@@ -1067,41 +1065,41 @@ void AgentChatPanel::renderTranscript() {
         for (const auto& entry : entries_) {
             switch (entry.kind) {
             case ChatEntry::Kind::User:
-                html += "<div style='background:#21344f;border:1px solid #355075;border-radius:6px;padding:8px 10px;margin:6px 0;'>"
-                        "<div style='font-size:10px;font-weight:600;color:#9bc0f5;margin-bottom:3px;'>YOU</div>"
+                html += "<div style='background:#1f2a35;padding:7px 10px;margin:8px 0;'>"
+                        "<div style='font-size:10px;font-weight:600;color:#7db3e6;margin-bottom:2px;'>You</div>"
                         "<div>" + entry.text.toHtmlEscaped().replace('\n', "<br>") + "</div></div>";
                 break;
             case ChatEntry::Kind::Assistant:
-                html += "<div style='background:#182332;border:1px solid #28384e;border-radius:6px;padding:8px 10px;margin:6px 0;'>"
-                        "<div style='font-size:10px;font-weight:600;color:#7fd19b;margin-bottom:3px;'>"
-                      + entry.title.toUpper().toHtmlEscaped() + "</div>";
+                html += "<div style='padding:4px 10px;margin:8px 0;'>"
+                        "<div style='font-size:10px;font-weight:600;color:#5ccc85;margin-bottom:2px;'>"
+                      + entry.title.toHtmlEscaped() + "</div>";
                 if (!entry.thought.isEmpty() && entry.text.isEmpty()) {
-                    html += "<div style='color:#7d93b0;font-style:italic;font-size:11px;margin-bottom:4px;'>"
+                    html += "<div style='color:#737476;font-style:italic;font-size:11px;margin-bottom:4px;'>"
                           + entry.thought.toHtmlEscaped().replace('\n', "<br>") + "</div>";
                 }
                 html += markdownToHtml(entry.text) + "</div>";
                 break;
             case ChatEntry::Kind::ToolCall: {
                 const QString icon = entry.status == "completed" ? "✓" : entry.status == "failed" ? "✕" : "⋯";
-                const QString color = entry.status == "completed" ? "#7fd19b" : entry.status == "failed" ? "#e3adb3" : "#e5c47d";
-                html += "<div style='background:#131c28;border-left:3px solid " + color + ";padding:5px 8px;margin:4px 0;font-size:11px;'>"
+                const QString color = entry.status == "completed" ? "#5ccc85" : entry.status == "failed" ? "#f28b82" : "#fca81f";
+                html += "<div style='border-left:2px solid " + color + ";padding:3px 8px;margin:3px 0 3px 10px;font-size:11px;'>"
                         "<span style='color:" + color + ";font-weight:600;'>" + icon + " " + entry.title.toHtmlEscaped() + "</span>";
-                if (!entry.meta.isEmpty()) html += " <span style='color:#7890b0;'>· " + entry.meta.toHtmlEscaped() + "</span>";
+                if (!entry.meta.isEmpty()) html += " <span style='color:#737476;'>· " + entry.meta.toHtmlEscaped() + "</span>";
                 if (!entry.text.isEmpty()) {
                     QString snippet = entry.text.simplified();
                     if (snippet.size() > 180) snippet = snippet.left(180) + "…";
-                    html += "<div style='color:#8ea4c2;font-family:Menlo,Consolas,monospace;font-size:10px;margin-top:2px;'>"
+                    html += "<div style='color:#a2a3a5;font-family:Menlo,Consolas,monospace;font-size:10px;margin-top:2px;'>"
                           + snippet.toHtmlEscaped() + "</div>";
                 }
                 html += "</div>";
                 break;
             }
             case ChatEntry::Kind::System:
-                html += "<div style='color:#8fa6c4;font-size:11px;padding:3px 4px;margin:3px 0;'>• "
+                html += "<div style='color:#a2a3a5;font-size:11px;padding:3px 4px;margin:3px 0;'>• "
                       + entry.text.toHtmlEscaped() + "</div>";
                 break;
             case ChatEntry::Kind::Error:
-                html += "<div style='background:#3b2630;border:1px solid #67414e;border-radius:5px;padding:7px 9px;margin:6px 0;color:#ffd7d2;font-size:11px;'>"
+                html += "<div style='background:#3a1f1e;padding:7px 10px;margin:6px 0;color:#ffd7d2;font-size:11px;'>"
                         "<b>Error:</b> " + entry.text.toHtmlEscaped() + "</div>";
                 break;
             }

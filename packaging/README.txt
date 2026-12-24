@@ -1,4 +1,4 @@
-SimpleAVShow 0.8.0 — development prerelease
+SimpleAVShow 1.0.0 — native show editor and playback engine
 
 Windows: extract the entire ZIP, then run bin/simpleavshow.exe.
 macOS 15 or newer, Apple Silicon: extract the ZIP, then drag simpleavshow.app
@@ -26,7 +26,7 @@ build the open show alongside you. Copy its connection configuration into your
 agent client and allow editing when ready. Agent batches share Undo history and
 respect playback and Show mode locks. See docs/agent-collaboration.md.
 
-This is a development prototype. Automated transport, media, persistence, and
+Rehearse before every performance. Automated transport, media, persistence, and
 UI tests pass, but ASIO routing, MIDI equipment, and full shows still require
 rehearsal testing on the actual hardware. See docs/hardware-validation.md.
 

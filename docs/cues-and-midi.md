@@ -8,7 +8,7 @@ Cues let SimpleAVShow wait for live performers at **holds**, fire **MIDI message
 
 ## Create a hold or timed cue
 
-Make sure playback is stopped (**Stop All**) and **Show mode** is off. Position the playhead where you want the cue and click **+ Hold / MIDI cue** on the timeline toolbar. A new **Hold N** flag appears on the ruler and opens in the inspector:
+Make sure playback is stopped (**Stop All**) and **Show mode** is off. Position the playhead where you want the cue and click **+ Cue** on the timeline toolbar. A new **Hold N** flag appears on the ruler and opens in the inspector:
 
 - **Name:** Give it a clear operator instruction—for example, *"Wait for actor at door"* rather than *"Hold 2"*.
 - **Time:** Position in show time (accepts `HH:MM:SS:FF` timecode or seconds, just like clips).

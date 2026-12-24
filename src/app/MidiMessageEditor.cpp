@@ -1,4 +1,5 @@
 #include "app/MidiMessageEditor.h"
+#include "app/Theme.h"
 #include "media/MidiOutput.h"
 #include <QComboBox>
 #include <QFormLayout>
@@ -64,7 +65,10 @@ MidiMessageEditor::MidiMessageEditor(QWidget* parent) : QWidget(parent) {
     raw_ = new QLineEdit; raw_->setObjectName("midiRawBytes"); raw_->setPlaceholderText("F0 7D 01 F7"); raw_->setMaxLength(12287);
     form_->addRow("Action", type_); form_->addRow("Channel", channel_); form_->addRow("Note", note_);
     form_->addRow("Control", control_); form_->addRow("Value", value_); form_->addRow("Velocity", amount_); form_->addRow("Hex bytes", raw_);
-    hint_ = new QLabel; hint_->setObjectName("midiMessageHint"); hint_->setWordWrap(true); hint_->setStyleSheet("color: #88a0be; font-size: 10px;"); form_->addRow(hint_);
+    hint_ = new QLabel; hint_->setObjectName("midiMessageHint"); hint_->setWordWrap(true); hint_->setProperty("tone", "muted"); form_->addRow(hint_);
+    form_->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); form_->setHorizontalSpacing(10); form_->setVerticalSpacing(6);
+    for (int row = 0; row < form_->rowCount(); ++row) if (auto* item = form_->itemAt(row, QFormLayout::LabelRole))
+        if (auto* label = qobject_cast<QLabel*>(item->widget())) { label->setProperty("tone", "secondary"); label->setMinimumWidth(64); label->setAlignment(Qt::AlignRight | Qt::AlignVCenter); }
     preview_ = new QLabel; preview_->setObjectName("midiMessagePreview"); preview_->setWordWrap(true); preview_->setTextInteractionFlags(Qt::TextSelectableByMouse); form_->addRow(preview_);
     connect(type_, &QComboBox::currentIndexChanged, this, [this] { if (!loading_) updateFields(true); });
     for (auto* box : {channel_, value_, amount_}) connect(box, &QSpinBox::valueChanged, this, [this] { if (!loading_) updatePreview(); });
@@ -155,7 +159,7 @@ void MidiMessageEditor::setMessage(const std::vector<unsigned char>& bytes) {
 void MidiMessageEditor::updatePreview() {
     std::vector<unsigned char> bytes; QString error;
     const bool valid = message(bytes, error);
-    preview_->setStyleSheet(valid ? "color: #9fc3ec; font-size: 11px;" : "color: #e3adb3; font-size: 11px;");
+    preview_->setStyleSheet(QString("color: %1; font-size: 11px;").arg(theme::css(valid ? theme::secondary : theme::danger)));
     preview_->setText(valid ? midiSummary(bytes) : error);
     preview_->setToolTip(valid ? "Bytes sent: " + midiHex(bytes) : error);
 }

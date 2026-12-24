@@ -775,7 +775,7 @@ QJsonObject McpServer::preflightReport() const {
     const bool hasPicture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(),
         [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
     if (hasPicture && host_.displayStatus && !host_.displayStatus()["output_open"].toBool(false))
-        problems << "The program output is not open. Click Open show output above PROGRAM.";
+        problems << "The program output is not open. Click Open show output above the program preview.";
     const auto missing = c_.missingMedia(safeToProbe);
     QJsonArray problemList, missingList, disconnectedTracks, unusedAssets;
     for (const auto& item : problems) problemList.append(item);

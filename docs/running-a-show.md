@@ -27,7 +27,7 @@ Before locking down Show mode, run at least one full technical rehearsal on the 
 Work through this quick list right before house opens:
 
 - [ ] **Right show file:** Confirm you have the latest version, expected final duration, and **no unsaved changes** (no dot beside the title).
-- [ ] **All media online:** No **OFFLINE** items in Media and no unresolved warnings below **PROGRAM**.
+- [ ] **All media online:** No **Offline** items in Media and no unresolved warnings below **Program**.
 - [ ] **Audio verified:** Correct driver (ASIO on Windows), interface, open channel count, buffer size, routing, and headroom. Confirm **Guide** and **Click** cannot reach audience speakers.
 - [ ] **Playback reliability set:** In **Outputs**, set **Audio sources** to **Prepared cache** on the show machine and choose what **If audio is late** should do (see [Playback reliability](audio-and-outputs.md#playback-reliability)).
 - [ ] **MIDI verified:** Correct destination port connected, cues tested, and any needed end-of-show cleanup messages in place.
@@ -48,7 +48,7 @@ If preflight flags anything, **Cancel** is highlighted by default—go fix the i
 
 ![Editor locked in Show mode while holding at the first demonstration cue](screenshots/10-show-mode.png)
 
-Once active, the top-bar button switches to **Show mode · locked**:
+Once active, the top-bar **Show mode** button turns amber with a closed lock:
 - **Protected:** Timeline edits, seeks, saving/exporting, and opening **Outputs** are all blocked, and the inspector is dimmed out.
 - **Ready to run:** **Space**, the **Play / Pause / Continue** button, **Stop All**, and the [Phone remote](remote-control.md) keep working normally.
 - **Remembered devices still reconnect on Play** while stopped, though choosing a different device requires leaving Show mode first.
@@ -98,7 +98,7 @@ Need to step away from the desk during tech or run cues from backstage? You can 
 
 ## Handle problems calmly
 
-If something goes wrong mid-show, check three places: the banner directly below **PROGRAM**, the health readout at the bottom right, and the status bar.
+If something goes wrong mid-show, check three places: the banner directly below **Program**, the health readout at the bottom right, and the status bar.
 
 - **Audio device dropped or stalled:** Playback stops. If a cable bumped loose, reconnect the interface and press **Play** to retry it. To switch to a backup device instead: click **Stop All**, leave **Show mode**, pick the replacement in **Outputs**, and confirm routing.
 - **Unreadable or modified audio file:** Playback stops. Restore a temporarily unavailable drive/file and press **Play**; if a file was modified or a cache damaged, reopen the show after stopping.
