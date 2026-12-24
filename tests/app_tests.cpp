@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QProcess>
 #include <QPushButton>
+#include <QToolButton>
 #include <QListWidget>
 #include <QTableWidget>
 #include <QDialog>
@@ -3079,6 +3080,174 @@ private slots:
         send(QEvent::MouseButtonRelease, {390, 15}, Qt::NoButton);
         QCOMPARE(c.position(), locked);
         c.setShowMode(false);
+    }
+    void showModeKeepsSpaceOutOfTheMediaSearch() {
+        MainWindow window; window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window)); window.activateWindow();
+        auto* search = window.findChild<QLineEdit*>("mediaSearch"); QVERIFY(search);
+        search->setFocus(); QTRY_VERIFY(search->hasFocus());
+        QTest::keyClicks(search, "a b"); QCOMPARE(search->text(), QString("a b"));
+        window.controller().setShowMode(true);
+        QTRY_VERIFY(!search->isEnabled()); QVERIFY(!search->hasFocus());
+        window.controller().setShowMode(false);
+        QTRY_VERIFY(search->isEnabled());
+    }
+    void mediaPoolSortingFilteringAndPersistence() {
+        auto makeShow = [] {
+            auto project = newProject();
+            project.show.clips.clear(); project.show.markers.clear(); project.assets.clear();
+            auto audio = std::make_shared<AudioData>();
+            audio->samples.assign(static_cast<std::size_t>(frames(5)) * 2, .1f);
+            auto addAsset = [&](QString id, QString name, bool image, bool video, double duration, bool offline = false) {
+                MediaAsset a;
+                a.id = id; a.name = name; a.image = image; a.video = video; a.duration = duration; a.offline = offline;
+                a.path = "/tmp/" + name;
+                if (!image && !video) a.audio = audio;
+                if (offline) a.problem = "Missing file";
+                project.assets.insert(a.id, a);
+            };
+            // Deliberately use scrambled IDs so QMap order does not match any meaningful sort order.
+            addAsset("z-id", "channel-2.wav", false, false, 12.0);
+            addAsset("a-id", "channel-10.wav", false, false, 4.0);
+            addAsset("m-id", "Beta.mp4", false, true, 30.0);
+            addAsset("b-id", "alpha.png", true, false, 60.0);
+            addAsset("k-id", "channel-1.wav", false, false, 8.0, true);
+            // Place clips: Beta.mp4 at 20 s (2 clips), channel-10.wav at 5 s (1 clip), alpha.png at 10 s (1 clip).
+            // channel-2.wav and channel-1.wav remain unused.
+            Clip c1; c1.id = "c1"; c1.assetId = "m-id"; c1.track = 0; c1.start = frames(20); c1.duration = frames(5);
+            Clip c2; c2.id = "c2"; c2.assetId = "m-id"; c2.track = 0; c2.start = frames(40); c2.duration = frames(5);
+            Clip c3; c3.id = "c3"; c3.assetId = "a-id"; c3.track = 2; c3.start = frames(5); c3.duration = frames(4); c3.audio = audio;
+            Clip c4; c4.id = "c4"; c4.assetId = "b-id"; c4.track = 1; c4.start = frames(10); c4.duration = frames(5);
+            project.show.clips = {c1, c2, c3, c4};
+            return project;
+        };
+        MainWindow window;
+        window.controller().replace(makeShow());
+        auto* list = window.findChild<QListWidget*>("mediaLibrary");
+        auto* search = window.findChild<QLineEdit*>("mediaSearch");
+        auto* sortCombo = window.findChild<QComboBox*>("mediaSort");
+        auto* sortDir = window.findChild<QToolButton*>("mediaSortDir");
+        auto* filterCombo = window.findChild<QComboBox*>("mediaFilter");
+        auto* emptyLabel = window.findChild<QLabel*>("mediaEmpty");
+        QVERIFY(list && search && sortCombo && sortDir && filterCombo && emptyLabel);
+        auto ids = [&] {
+            QStringList out;
+            for (int i = 0; i < list->count(); ++i) out << list->item(i)->data(Qt::UserRole).toString();
+            return out;
+        };
+        // Default: natural case-insensitive Name ascending (alpha.png, Beta.mp4, channel-1.wav, channel-2.wav, channel-10.wav).
+        QCOMPARE(ids(), QStringList({"b-id", "m-id", "k-id", "z-id", "a-id"}));
+        // Selection is preserved across sort changes and refreshes.
+        list->setCurrentRow(2); // k-id (channel-1.wav)
+        sortDir->click(); // Name descending
+        QCOMPARE(ids(), QStringList({"a-id", "z-id", "k-id", "m-id", "b-id"}));
+        QCOMPARE(list->currentItem()->data(Qt::UserRole).toString(), QString("k-id"));
+        // Type ascending: Audio (channel-1, channel-2, channel-10), Image (alpha), Video (Beta).
+        sortDir->click(); // back to ascending
+        sortCombo->setCurrentIndex(sortCombo->findData("type"));
+        QCOMPARE(ids(), QStringList({"k-id", "z-id", "a-id", "b-id", "m-id"}));
+        // Type descending: Video (Beta), Image (alpha), Audio (channel-1, channel-2, channel-10).
+        sortDir->click();
+        QCOMPARE(ids(), QStringList({"m-id", "b-id", "k-id", "z-id", "a-id"}));
+        // Duration ascending: 4s, 8s, 12s, 30s, 60s.
+        sortDir->click();
+        sortCombo->setCurrentIndex(sortCombo->findData("duration"));
+        QCOMPARE(ids(), QStringList({"a-id", "k-id", "z-id", "m-id", "b-id"}));
+        // Timeline order ascending: used earliest-to-latest (5s, 10s, 20s), then unused by natural name.
+        sortCombo->setCurrentIndex(sortCombo->findData("timeline"));
+        QCOMPARE(ids(), QStringList({"a-id", "b-id", "m-id", "k-id", "z-id"}));
+        // Timeline order descending: used latest-to-earliest (20s, 10s, 5s), unused still last.
+        sortDir->click();
+        QCOMPARE(ids(), QStringList({"m-id", "b-id", "a-id", "k-id", "z-id"}));
+        // Usage descending: Beta (2), then alpha & channel-10 (1 each, natural name), then unused (0 each).
+        sortCombo->setCurrentIndex(sortCombo->findData("usage"));
+        QCOMPARE(ids(), QStringList({"m-id", "b-id", "a-id", "k-id", "z-id"}));
+        // Filter by type and status.
+        filterCombo->setCurrentIndex(filterCombo->findData("audio"));
+        QCOMPARE(ids(), QStringList({"a-id", "k-id", "z-id"}));
+        filterCombo->setCurrentIndex(filterCombo->findData("video"));
+        QCOMPARE(ids(), QStringList({"m-id"}));
+        filterCombo->setCurrentIndex(filterCombo->findData("image"));
+        QCOMPARE(ids(), QStringList({"b-id"}));
+        filterCombo->setCurrentIndex(filterCombo->findData("used"));
+        QCOMPARE(ids(), QStringList({"m-id", "b-id", "a-id"}));
+        filterCombo->setCurrentIndex(filterCombo->findData("unused"));
+        QCOMPARE(ids(), QStringList({"k-id", "z-id"}));
+        filterCombo->setCurrentIndex(filterCombo->findData("offline"));
+        QCOMPARE(ids(), QStringList({"k-id"}));
+        // Search + empty-state handling.
+        filterCombo->setCurrentIndex(filterCombo->findData("all"));
+        search->setText("CHANNEL");
+        QCOMPARE(ids(), QStringList({"a-id", "k-id", "z-id"}));
+        QVERIFY(!emptyLabel->isVisible());
+        search->setText("no-such-asset");
+        QCOMPARE(list->count(), 0);
+        QVERIFY(!emptyLabel->isHidden());
+        QVERIFY(list->isHidden());
+        search->clear();
+        QCOMPARE(list->count(), 5);
+        QVERIFY(emptyLabel->isHidden());
+        QVERIFY(!list->isHidden());
+        // Sort preference and direction persist across MainWindow instances.
+        MainWindow restored;
+        auto* restoredSort = restored.findChild<QComboBox*>("mediaSort");
+        auto* restoredDir = restored.findChild<QToolButton*>("mediaSortDir");
+        QVERIFY(restoredSort && restoredDir);
+        QCOMPARE(restoredSort->currentData().toString(), QString("usage"));
+        QCOMPARE(restoredDir->text(), QString("↓"));
+        // Offline media with image=false, video=false falls back to extension (or unknown) instead of Audio.
+        QSettings().clear();
+        auto offlineShow = newProject();
+        offlineShow.show.clips.clear(); offlineShow.show.markers.clear(); offlineShow.assets.clear();
+        MediaAsset missingVideo; missingVideo.id = "mv"; missingVideo.name = "missing.mp4"; missingVideo.path = "/tmp/missing.mp4"; missingVideo.offline = true; missingVideo.problem = "Missing";
+        MediaAsset missingImage; missingImage.id = "mi"; missingImage.name = "missing.png"; missingImage.path = "/tmp/missing.png"; missingImage.offline = true; missingImage.problem = "Missing";
+        MediaAsset missingUnknown; missingUnknown.id = "mu"; missingUnknown.name = "mystery.bin"; missingUnknown.path = "/tmp/mystery.bin"; missingUnknown.offline = true; missingUnknown.problem = "Missing";
+        offlineShow.assets.insert(missingVideo.id, missingVideo);
+        offlineShow.assets.insert(missingImage.id, missingImage);
+        offlineShow.assets.insert(missingUnknown.id, missingUnknown);
+        MainWindow offlineWin;
+        offlineWin.controller().replace(offlineShow);
+        auto* offList = offlineWin.findChild<QListWidget*>("mediaLibrary");
+        auto* offFilter = offlineWin.findChild<QComboBox*>("mediaFilter");
+        auto* offSort = offlineWin.findChild<QComboBox*>("mediaSort");
+        QVERIFY(offList && offFilter && offSort);
+        auto offIds = [&] {
+            QStringList out;
+            for (int i = 0; i < offList->count(); ++i) out << offList->item(i)->data(Qt::UserRole).toString();
+            return out;
+        };
+        offFilter->setCurrentIndex(offFilter->findData("audio"));
+        QCOMPARE(offIds(), QStringList{});
+        offFilter->setCurrentIndex(offFilter->findData("video"));
+        QCOMPARE(offIds(), QStringList{"mv"});
+        offFilter->setCurrentIndex(offFilter->findData("image"));
+        QCOMPARE(offIds(), QStringList{"mi"});
+        offFilter->setCurrentIndex(offFilter->findData("offline"));
+        offSort->setCurrentIndex(offSort->findData("type"));
+        QCOMPARE(offIds(), QStringList({"mi", "mv", "mu"}));
+        // Explicit sort change scrolls the selected asset into view when it moves offscreen.
+        QSettings().clear();
+        auto tallShow = newProject();
+        tallShow.show.clips.clear(); tallShow.show.markers.clear(); tallShow.assets.clear();
+        for (int i = 1; i <= 25; ++i) {
+            MediaAsset a;
+            a.id = QString("id-%1").arg(i, 2, 10, QLatin1Char('0'));
+            a.name = QString("track-%1.wav").arg(i, 2, 10, QLatin1Char('0'));
+            a.path = "/tmp/" + a.name;
+            a.duration = i;
+            tallShow.assets.insert(a.id, a);
+        }
+        MainWindow scrollWin;
+        scrollWin.controller().replace(tallShow);
+        scrollWin.show(); QVERIFY(QTest::qWaitForWindowExposed(&scrollWin));
+        auto* scrollList = scrollWin.findChild<QListWidget*>("mediaLibrary");
+        auto* scrollDir = scrollWin.findChild<QToolButton*>("mediaSortDir");
+        QVERIFY(scrollList && scrollDir);
+        QVERIFY(scrollList->verticalScrollBar()->maximum() > 0);
+        scrollList->setCurrentRow(0); // track-01.wav at top
+        QCOMPARE(scrollList->currentItem()->data(Qt::UserRole).toString(), QString("id-01"));
+        scrollDir->click(); // Reverse sort moves id-01 to the bottom
+        QCOMPARE(scrollList->currentItem()->data(Qt::UserRole).toString(), QString("id-01"));
+        QVERIFY(scrollList->viewport()->rect().intersects(scrollList->visualItemRect(scrollList->currentItem())));
     }
 };
 QTEST_MAIN(AppTests)
