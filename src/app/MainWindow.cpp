@@ -746,6 +746,8 @@ void MainWindow::refreshLibrary(bool revealSelection) {
         items.push_back(&a);
     }
     QCollator collator;
+    // Qt ignores numeric mode and case folding in the C locale, which minimal Linux setups use.
+    if (collator.locale().language() == QLocale::C) collator.setLocale(QLocale(QLocale::English));
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     auto compareName = [&](const MediaAsset* a, const MediaAsset* b) -> int {

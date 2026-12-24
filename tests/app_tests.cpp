@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QProcess>
 #include <QPushButton>
+#include <QLocale>
 #include <QToolButton>
 #include <QListWidget>
 #include <QTableWidget>
@@ -3136,6 +3137,10 @@ private slots:
         };
         // Default: natural case-insensitive Name ascending (alpha.png, Beta.mp4, channel-1.wav, channel-2.wav, channel-10.wav).
         QCOMPARE(ids(), QStringList({"b-id", "m-id", "k-id", "z-id", "a-id"}));
+        // The plain C locale (minimal Linux setups) must sort numbers naturally too.
+        const QLocale defaultLocale; QLocale::setDefault(QLocale::c()); window.controller().replace(makeShow());
+        const QStringList cLocaleOrder = ids(); QLocale::setDefault(defaultLocale);
+        QCOMPARE(cLocaleOrder, QStringList({"b-id", "m-id", "k-id", "z-id", "a-id"}));
         // Selection is preserved across sort changes and refreshes.
         list->setCurrentRow(2); // k-id (channel-1.wav)
         sortDir->click(); // Name descending
