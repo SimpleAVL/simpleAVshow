@@ -24,7 +24,7 @@ Bring files into the **Media** library in any of three ways: **File → Import m
 
 The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, M4A, MP4, MOV, MKV, WEBM, AVI, PNG, JPG/JPEG, BMP, and WebP** (actual decoding depends on the bundled libraries and the file's codec). While files prepare, a progress dialog appears. Hover over any imported item to see its source path; missing files show **Offline · relink from File**.
 
-To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter to **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Your chosen sort order is remembered across sessions. In Show mode the text filter is locked so **Space** always stays play/pause.
+To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter by **All**, **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Each media item also shows how many clips currently use it. Your chosen sort order and direction are remembered across sessions. In Show mode the text filter is locked so **Space** always stays Play / Pause.
 
 To put an item on the timeline, **drag it from Media onto a compatible track**, or select a track header, place the playhead, and **double-click** the item.
 
@@ -65,15 +65,15 @@ To remove a track, select it (or any clip on it) and choose **Project → Delete
 ## Move, trim, zoom, and seek
 
 - **Move a clip:** Drag its body left or right in time, or vertically onto another compatible track.
-- **Trim the start:** Drag the clip's left edge. This adjusts **Start** and **Source in** together while keeping the clip's end anchored in place. A looping clip keeps its **Source in** instead, so its start can be pulled out as far as you like. In a linked pair this needs both clips to loop. If only one does, which can happen in shows from older versions, select the other and enable **Loop source**.
-- **Trim the end:** Drag the clip's right edge to change **Length**. Non-looping audio and video stop at the end of their source file; enable **Loop source** and you can drag as far as you like, for example across a hold and the whole song after it. One long looping clip keeps playing without the jump that a duplicate placed after it would cause.
+- **Trim the start:** Drag the clip's left edge. This adjusts **Start** and **Source in** together while keeping the clip's end anchored in place. A looping clip keeps its **Source in** instead, so its start can be pulled out as far as you like. In a linked pair, both clips must be looping—if only one loops (which can happen in shows saved by older versions), select the other and enable **Loop source**.
+- **Trim the end:** Drag the clip's right edge to change **Length**. Non-looping audio and video stop at the end of their source file; enable **Loop source** and you can drag as far as you like—for example, across a hold and the entire song after it. One long looping clip keeps playing smoothly without the jump a duplicate placed after it would cause.
 - **Move a cue:** Drag its flag along the ruler, or nudge it with the keyboard.
 - **Nudge selection:** Press **Alt+Left / Right** (Option+Left / Right on macOS) to nudge a selected clip or cue by one project frame, or **Alt+Shift+Left / Right** for one full second. Nudges stop cleanly at project boundaries.
 - **Seek the playhead:** Click or drag in the ruler, click empty space in a track (which also selects that track), or double-click a clip in edit mode.
 
 Timeline navigation tools on the toolbar:
 - **Snap** *(on by default)* aligns drags to project frames, nearby clip edges, cue flags, the playhead, and `00:00:00:00`. Turn it off for freehand placement.
-- The zoom slider and **Ctrl+mouse wheel** (Command+wheel on macOS) magnify around the cursor; the fit button next to it frames the whole show.
+- The zoom slider and **Ctrl+mouse wheel** (Command+wheel on macOS) magnify around the cursor; the **Zoom to fit** button next to it frames the whole show.
 - **Follow** *(on by default)* keeps the playhead in view during playback. Manually scrolling horizontally temporarily pauses Follow so it doesn't fight you.
 
 > **Note:** In edit mode, you can seek even while the show is playing—and seeking never fires MIDI cues. Switch to **Show mode** during a performance to prevent accidental timeline clicks.
@@ -147,7 +147,7 @@ Moving a clip carries its automation along with it. Left-trimming keeps automati
 
 When you place a video that contains embedded audio onto a picture layer, SimpleAVShow automatically places its audio on the first matching audio track (synchronous for a regular picture layer, async for an async picture layer) and links the two clips together.
 
-- **Timing stays locked together:** Moving, nudging, editing timing, trimming, looping, splitting, or deleting either clip updates its linked partner too.
+- **Timing and looping stay locked together:** Moving, nudging, editing timing, trimming, toggling **Loop source**, splitting, or deleting either clip updates its linked partner too. Turning **Loop source** off—or typing new **Length** or **Source in** values on a non-looping pair—clamps both clips to the shorter source so sound and picture stay aligned.
 - **Properties stay independent:** Select the video clip to adjust picture transforms and opacity; select the audio clip to adjust gain, pan, and volume automation.
 - **Separating them:** Select either clip and choose **Edit → Unlink clip** to break the link.
 
@@ -196,7 +196,7 @@ Three important rules to understand before drawing curves:
 Any clip with automation draws its **Volume** curve (audio) or **Opacity** curve (picture) right on the clip. Whichever clip you select displays the property currently chosen in the inspector—drawn as a dashed line at its base value if it has no keyframes yet.
 
 1. Select a clip and pick a property under **Automation** in the inspector (**Volume** or **Pan** for audio; **Position X**, **Position Y**, **Scale**, or **Opacity** for picture).
-2. Click the gold curve (or dashed base line) to add a keyframe, and drag it into place. A live readout shows clip-relative seconds and value as you drag.
+2. Click the automation curve (the gold line on the clip, or the dashed base line when no keyframes exist yet) to add a keyframe, and drag it into place. A live readout shows clip-relative seconds and value as you drag.
 3. Release the mouse to commit the change immediately as one undo step—no **Apply curve** button needed.
 
 ![Dragging a Volume keyframe on the timeline to 10 seconds and value 0.75](screenshots/12-timeline-keyframes.png)

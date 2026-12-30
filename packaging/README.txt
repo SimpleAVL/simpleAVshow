@@ -1,4 +1,4 @@
-SimpleAVShow 1.0.0 — native show editor and playback engine
+SimpleAVShow 1.1.0 — native show editor and playback engine
 
 Windows: extract the entire ZIP, then run bin/simpleavshow.exe.
 macOS 15 or newer, Apple Silicon: extract the ZIP, then drag simpleavshow.app
@@ -39,7 +39,7 @@ ABSOLUTELY NO WARRANTY.
 Source code
 -----------
 Complete source and build instructions for this version:
-https://github.com/staubichsauger/simpleAVshow (tag matching this release).
+https://github.com/SimpleAVL/simpleAVshow (tag matching this release).
 Each release also attaches SimpleAVShow-<version>-source.tar.gz.
 
 Third-party components keep their own licenses. The macOS and Linux packages

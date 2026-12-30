@@ -13,10 +13,10 @@ SimpleAVShow includes both a built-in **Agent chat** panel powered by the **Agen
 The quickest way to collaborate with an AI agent is directly inside SimpleAVShow:
 
 1. Click **Agent chat** in the top bar (or choose **Project → Agent chat**, `Ctrl+Shift+A`).
-2. Pick an installed ACP-compatible agent from the dropdown — such as **OpenCode** (`opencode acp`), **Claude Code (ACP)** (`claude-agent-acp`), **Codex (ACP)** (`codex-acp`), **Antigravity (agy)** (`agy acp`), **Pi** (`pi-acp`), or **Custom ACP command…**.
+2. Pick an installed ACP-compatible agent from the dropdown — such as **OpenCode** (`opencode acp`), **Claude Code (ACP)** (`claude-agent-acp`), **Codex (ACP)** (`codex-acp`), **Antigravity (agy)** (`agy acp`), **Pi (pi-acp)** (`pi-acp`), or **Custom ACP command…**. *(Claude Code and Codex can run their ACP adapters via `npx` when Node.js is installed, or from a global npm install.)*
 3. Click **Connect**. SimpleAVShow automatically starts its local MCP server and attaches it to the agent session—no JSON configuration or bearer tokens to copy. *(For agents that only support stdio MCP servers, SimpleAVShow automatically bridges the connection using its built-in `--mcp-proxy` mode.)*
 4. Ask the agent to inspect the show, run preflight checks, preview a frame, or check **Allow edits & controls** to let it edit the show, manage media/files, configure outputs or phone remote, and run rehearsal playback.
-5. Any permission requests from the agent appear directly as **Allow / Reject / Cancel** cards above the prompt box. Click **Undo edit** (or **Edit → Undo**) at any time to revert a project edit batch in one step.
+5. Any permission requests from the agent appear directly as **Allow / Reject / Cancel** cards above the prompt box. While a reply is running, you can cancel it from the send/stop button, start fresh with **New**, or click **Undo edit** (or **Edit → Undo**) at any time to revert a project edit batch in one step.
 
 > **Keyboard safety:** While focus is inside the Agent chat panel (prompt box, buttons, transcript, logs, or permission cards), `Space`, `Backspace`, and `Delete` stay inside chat and never trigger live playback or delete timeline clips. Outside Show mode, `Escape` still triggers Stop All when you are not actively typing in a text field; in Show mode, double-`Escape` always triggers Stop All even if the prompt box has focus. Click back on the timeline or editor when you want `Space` to control playback.
 
@@ -56,7 +56,7 @@ The copied configuration looks like this (using the live URL and token from the 
 
 ## How co-editing works safely
 
-The top-bar **Agent** button always shows what the agent can do right now: no dot when off, a blue dot for **read only**, green for **editing**, and amber when Show mode has **locked** it (hover for the exact state). Click it anytime to revoke write access or turn the server off immediately. The status bar announces every agent edit and import.
+The top-bar **Agent** button always shows what the agent can do right now: no dot when off, a blue dot for **read only**, green for **editing**, and amber when Show mode has **locked** it. Its tooltip and screen-reader label announce the exact text state alongside the dot. Click it anytime to revoke write access or turn the server off immediately. The status bar announces every agent edit and import.
 
 ### What the agent can and cannot do
 
@@ -153,4 +153,5 @@ Adds a 5-second fading title on track 1 and a hold cue at 12 seconds (`12 × 480
 | **Editing locked** | Leave **Show mode**, click **Stop All** (including async voices), or wait for a busy operation to finish. |
 | **Revision conflict** | Have the agent call `get_show` again and reapply its edits against the latest revision. |
 | **Media preparation failed** | Check the job's error message and verify the absolute local path; failed batches leave the library unchanged. |
+| **Agent CLI or `npx` not found (Agent chat)** | Install the chosen agent CLI—and Node.js (`npx`) for adapter-based presets like Claude Code or Codex—so it is on your `PATH`, or select **Custom ACP command…** and enter the full executable path. |
 | **HTTP GET returns 405** | Expected—this endpoint does not serve a standalone SSE stream. Use a Streamable HTTP client that handles JSON responses. |

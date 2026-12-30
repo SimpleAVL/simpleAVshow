@@ -8,7 +8,7 @@ This chapter explains how to connect your audio interface, configure playback re
 
 ## Connect an audio output
 
-Open the Outputs dialog from the **Outputs** button in the top bar, **Project → Outputs…**, or **Output settings…** in the **▾** menu above the preview.
+Open the Outputs dialog from the **Outputs** button in the top bar, **Project → Outputs…**, or **Output settings…** in the display menu (**▾**) above the preview.
 
 > **Important:** Click **Stop All** and leave **Show mode** before changing audio or MIDI connections. In edit mode you can open Outputs during playback to inspect settings (with a **Stop All to change connections** shortcut inside), but in Show mode or during media preparation the dialog is completely locked.
 
@@ -42,7 +42,7 @@ The **Playback · audio reliability** group in **Outputs** holds two per-machine
 | | **Keep time and leave a short gap** | The show must stay on time with outside clocks such as a live band, timecode, or external video player. Only the late sound drops out briefly and fades back in at the correct place. |
 
 - **Same timeline alignment:** Both source modes place every sample at the same show frame, so switching moves nothing on the timeline. Click **Stop All** first—switching prepares or releases the open show's audio with a progress dialog. Compatible 48 kHz PCM WAV files always play directly from their source in either mode.
-- **Preflight and counters:** Show mode's preflight warns while audio still streams. If a file could not be prepared, it keeps streaming and the preflight names it; fix the cause (the warning shown when preparing says what failed, such as a full disk) and choose **Prepared** in Outputs again to retry. Late audio is rare in either mode; the status bar counts **audio waits** (Freeze) and **audio gaps** (Gap) so you can spot it during rehearsals. Jumping on the timeline always starts reading the new place, so a brief wait or gap right after a jump is normal and not counted.
+- **Preflight and counters:** Show mode's preflight warns while audio still streams. If a file could not be prepared, it keeps streaming and the preflight names it; fix the cause (the warning shown when preparing says what failed, such as a full disk) and choose **Prepared cache** in Outputs again to retry. Late audio is rare in either mode; the transport health readout at the bottom right counts **audio waits** (Freeze) and **audio gaps** (Gap) so you can spot issues during rehearsals. Jumping on the timeline always starts reading the new place, so a brief wait or gap right after a jump is normal and not counted.
 - **Clear audio cache:** Shows how much disk space prepared audio and waveform files use and removes everything the open show is not using. Other shows prepare or measure their audio again the next time they open.
 
 ---
@@ -118,7 +118,7 @@ SimpleAVShow composes all picture layers into one program image, shared by the e
 
 1. Connect your projector or external monitor and arrange displays in your operating system settings (extended desktop, not mirrored).
 2. Click **Open show output** above the **Program** preview. A frameless, black-backed fullscreen window opens with the mouse cursor hidden, on the display you used last or else on the first display that isn't showing the editor. Hover the button to see which display it will use.
-3. To use a different display, click the **▾** beside the button and pick the screen. Whichever screen currently holds the editor is marked **(editor)**. The same choice is in **Outputs** under **Picture · audience display**.
+3. To use a different display, click the display menu (**▾**) beside the button and pick the screen. Whichever screen currently holds the editor is marked **(editor)**. The same choice is in **Outputs** under **Picture · audience display**.
 4. Glance at the actual physical screen to verify framing.
 
 The button works in **Show mode** too, so you can bring the picture back mid-show without leaving it.

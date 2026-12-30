@@ -52,7 +52,7 @@ Code signing and notarization are not configured; macOS packages are signed ad-h
 The repository ruleset in [.github/main-ruleset.json](../.github/main-ruleset.json) requires pull requests to `main`, an up-to-date branch, and a passing `CI` check from GitHub Actions, with no bypass actors. Committing the JSON alone does not enforce anything; a repository administrator applies it under **Settings → Rules → Rulesets → Import a ruleset**, or with:
 
 ```sh
-gh api --method POST repos/staubichsauger/simpleAVshow/rulesets --input .github/main-ruleset.json
+gh api --method POST repos/SimpleAVL/simpleAVshow/rulesets --input .github/main-ruleset.json
 ```
 
 The `CI` check must have reported at least once before it can be required. If the ruleset already exists, update it rather than creating another copy.
