@@ -83,9 +83,9 @@ Frame sourceLength(const Project& project, const Clip& clip) {
     return length > 0 ? length : std::numeric_limits<Frame>::max();
 }
 void retime(Clip& clip, Frame start, Frame duration, Frame offset) {
-    // Left trims shift clip-relative automation with the source content.
+    // Left trims keep automation at its show time. A loop's left trim keeps its source in, so its fixed end tells it from a move.
     const Frame shift = start - clip.start;
-    if (offset - clip.offset == shift && shift != 0) for (int property = 0; property < 6; ++property) {
+    if (shift != 0 && (offset - clip.offset == shift || (clip.loop && start + duration == clip.end()))) for (int property = 0; property < 6; ++property) {
         auto* e = envelope(clip, property);
         if (e->points.empty()) continue;
         Keyframe atTrim = cutPoint(*e, shift, propertyValue(clip, property)); atTrim.time = 0;
@@ -101,6 +101,23 @@ void retimeLinked(Project& p, const std::string& id, Frame start, Frame duration
     const Frame dStart = start - it->start, dDuration = duration - it->duration, dOffset = offset - it->offset; const auto link = it->link;
     retime(*it, start, duration, offset);
     if (!link.empty()) for (auto& c : p.show.clips) if (c.link == link && c.id != id) retime(c, c.start + dStart, c.duration + dDuration, c.offset + dOffset);
+}
+void setLinkedLoop(Project& p, const std::string& id, bool loop) {
+    const auto ids = linkedClips(p, id);
+    for (auto& c : p.show.clips) if (std::find(ids.begin(), ids.end(), c.id) != ids.end()) c.loop = loop;
+}
+Frame ownSourceLength(const Project& p, const Clip& clip) {
+    if (!p.show.tracks[clip.track].visual) return clip.audio ? clip.audio->length() : 0;
+    const auto asset = p.assets.constFind(QString::fromStdString(clip.assetId));
+    return asset != p.assets.cend() && asset->video ? frames(asset->duration) : 0;
+}
+bool fitLinkedToSource(Project& p, const std::string& id) {
+    const auto ids = linkedClips(p, id); Frame limit = std::numeric_limits<Frame>::max(); bool changed = false;
+    const auto linked = [&](const Clip& c) { return std::find(ids.begin(), ids.end(), c.id) != ids.end(); };
+    for (const auto& c : p.show.clips) if (linked(c) && !c.loop)
+        if (const Frame length = ownSourceLength(p, c); length > 0) limit = std::min(limit, std::max<Frame>(1, length - c.offset));
+    for (auto& c : p.show.clips) if (linked(c) && c.duration > limit) { c.duration = limit; changed = true; }
+    return changed;
 }
 namespace {
 void rippleCurve(Envelope& curve, Frame cut, Frame delta, bool atEnd) {
