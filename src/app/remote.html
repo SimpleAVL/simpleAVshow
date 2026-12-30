@@ -18,6 +18,7 @@
     font-family: -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
   body { display: flex; flex-direction: column; gap: 12px; user-select: none; -webkit-user-select: none;
     padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  main { display: contents; }
   header { display: flex; align-items: center; gap: 10px; }
   .brand { font-size: 14px; font-weight: 600; letter-spacing: .5px; }
   .brand span { color: #7ea6eb; }
@@ -30,11 +31,35 @@
   #state { margin-top: 4px; font-weight: 700; letter-spacing: 2px; color: var(--idle); }
   #next { margin-top: 10px; color: #c9d6e8; font-size: 15px; overflow-wrap: anywhere; }
   #left { margin-top: 4px; color: var(--muted); font-size: 13px; }
+  #track { position: relative; height: 6px; margin-top: 14px; border-radius: 3px; background: #2c3c52; overflow: hidden; }
+  #bar { height: 100%; width: 0; background: #5d84cf; }
+  #ticks i { position: absolute; top: 0; width: 2px; height: 100%; margin-left: -1px; background: #a9bbd3; }
   .banner { border-radius: 10px; padding: 12px 14px; font-weight: 600; overflow-wrap: anywhere; }
   #hold { background: #3a3220; color: var(--held); }
   #problem, #offline { background: #5a2523; color: #ffd7d2; }
   #problem { font-weight: 500; }
-  .controls { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
+  /* Cues open above the transport, so Play and Stop All stay in reach while browsing. */
+  #cues { flex: 3 1 0; min-height: 132px; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border-radius: 12px; }
+  #cues .note { padding: 12px 14px; color: var(--muted); font-size: 13px; }
+  .cue { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 14px; text-align: left;
+    color: var(--text); background: none; border: 0; border-bottom: 1px solid #263448; border-radius: 0; }
+  .cue .kind { width: 18px; flex: none; text-align: center; color: var(--held); }
+  .cue .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .cue .midi { flex: none; font-size: 10px; letter-spacing: 1px; color: var(--muted); border: 1px solid #34455d; border-radius: 4px; padding: 1px 4px; }
+  .cue .time { flex: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .cue.past .name { color: var(--muted); }
+  .cue.next { background: #24354d; box-shadow: inset 3px 0 #7ea6eb; }
+  .cue.held { background: #3a3220; box-shadow: inset 3px 0 var(--held); }
+  .cue:disabled { opacity: 1; }
+  .cue:active:not(:disabled) { transform: none; }
+  .cue.armed, #nav .armed { background: #8a6131; border-color: #e0b864; color: #fff; }
+  .cue.armed .name, .cue.armed .time { color: #fff; }
+  #nav { display: flex; gap: 10px; }
+  #nav button { flex: 1 1 0; min-width: 0; min-height: 60px; padding: 6px 10px; background: #1f2c3f; border-color: #34455d; color: var(--text); font-weight: 600; font-size: 15px; }
+  #nav small { display: block; margin-top: 2px; min-height: 1.2em; font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #nav .armed small { color: #fff; }
+  #nav [aria-expanded=true] { background: #2c4366; border-color: #5d84cf; }
+  .controls { order: 1; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
   button { font: inherit; border: 1px solid; border-radius: 16px; touch-action: manipulation; cursor: pointer; }
   button:disabled { opacity: .4; cursor: default; }
   button:active:not(:disabled) { transform: scale(.98); }
@@ -44,36 +69,99 @@
   /* Kept apart from Play/Continue and armed by a first tap, so a hurried press cannot end the show. */
   #stop { min-height: 72px; margin-top: 16px; font-size: 20px; font-weight: 600; background: #3b2630; border-color: #67414e; color: #e3adb3; }
   #stop.armed { background: #a3313f; border-color: #ff8a96; color: #fff; }
-  footer { min-height: 1.3em; color: var(--muted); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+  .browsing #next { display: none; }
+  .browsing .panel { padding: 10px 16px; }
+  .browsing #clock { font-size: 30px; }
+  .browsing #go { min-height: 76px; }
+  .browsing #stop { min-height: 56px; margin-top: 4px; }
+  footer { order: 2; min-height: 1.3em; color: var(--muted); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+  /* Tablets and phones on their side: the cue list stays open beside the transport. */
+  @media (min-width: 700px) {
+    body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 16px; }
+    header, footer { grid-column: 1 / -1; }
+    main { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+    #cues[hidden] { display: block !important; }
+    #nav #browse { display: none; }
+  }
+  /* Short screens: shrink everything else so Stop All stays visible, even below a warning. */
+  @media (max-height: 640px) {
+    body, main { gap: 8px; }
+    .panel, .browsing .panel { padding: 8px 12px; }
+    #clock, .browsing #clock { font-size: 28px; }
+    #state { margin-top: 0; }
+    #next, #left, #track { margin-top: 4px; }
+    .browsing #left, .browsing #track { display: none; }
+    .banner { padding: 8px 12px; font-size: 14px; max-height: 56px; overflow-y: auto; flex: none; }
+    #cues { min-height: 108px; }
+    .controls { gap: 8px; }
+    #nav button { min-height: 50px; padding: 4px 8px; }
+    #go, .browsing #go { min-height: 64px; font-size: 26px; }
+    #stop, .browsing #stop { min-height: 48px; margin-top: 4px; }
+  }
+  @media (min-width: 700px) and (max-height: 480px) {
+    .controls { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    #nav { grid-column: 1 / -1; }
+    #go, .browsing #go, #stop, .browsing #stop { min-height: 56px; margin-top: 0; }
+    #stop { font-size: 16px; }
+  }
+  #mode { flex: none; min-height: 36px; padding: 4px 12px; border-radius: 18px; font-size: 13px; font-weight: 600; background: none; border-color: #34455d; color: var(--muted); }
+  #mode.on { background: #3a3220; border-color: var(--held); color: var(--held); }
+  #mode.armed { background: #8a6131; border-color: #e0b864; color: #fff; }
+  /* Preflight takes the place of the readouts, never of Play and Stop All. */
+  #review { flex: 0 1 auto; min-height: 120px; overflow-y: auto; background: #3a3220; border-radius: 12px; padding: 14px; font-size: 14px; }
+  #review h2 { margin: 0; font-size: 16px; color: var(--held); }
+  #review ul { margin: 8px 0 12px; padding-left: 18px; overflow-wrap: anywhere; }
+  #review li + li { margin-top: 6px; }
+  #review div { display: flex; gap: 10px; }
+  #review button { flex: 1; min-height: 48px; padding: 6px 10px; font-weight: 600; background: #1f2c3f; border-color: #34455d; color: var(--text); }
+  #review #anyway { background: #8a6131; border-color: #e0b864; color: #fff; }
+  .reviewing #panel, .reviewing #nav, .reviewing main ~ #cues { display: none; }
+  @media (min-width: 700px) { .reviewing #cues[hidden], .reviewing main ~ #cues { display: block !important; } }
+  @media (max-width: 480px) { .brand { display: none; } }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<header><div class="brand">SIMPLE<span>AV</span>SHOW</div><div id="title"></div><div id="link" role="img" aria-label="Disconnected"></div></header>
+<header><div class="brand">SIMPLE<span>AV</span>SHOW</div><div id="title"></div><button id="mode" aria-pressed="false" disabled>Show mode</button><div id="link" role="img" aria-label="Disconnected"></div></header>
+<main>
 <div id="offline" class="banner" role="alert" hidden></div>
 <section id="panel" class="panel stale" aria-live="polite">
   <div id="clock">--:--:--:--</div>
   <div id="state">CONNECTING</div>
   <div id="next"></div>
   <div id="left"></div>
+  <div id="track" aria-hidden="true"><div id="bar"></div><div id="ticks"></div></div>
 </section>
 <div id="hold" class="banner" hidden></div>
 <div id="problem" class="banner" hidden></div>
+<section id="review" role="alert" hidden>
+  <h2 id="review-title"></h2>
+  <ul id="review-list"></ul>
+  <div><button id="cancel">Cancel</button><button id="anyway">Enter Show mode anyway</button></div>
+</section>
 <div class="controls">
+  <div id="nav">
+    <button id="previous" disabled>⏮&#xFE0E; Previous<small></small></button>
+    <button id="browse" aria-expanded="false" aria-controls="cues">☰ Cues<small></small></button>
+    <button id="next-cue" disabled>Next ⏭&#xFE0E;<small></small></button>
+  </div>
   <button id="go" disabled>▶ Play</button>
   <button id="stop" disabled>■ Stop All</button>
 </div>
+</main>
+<section id="cues" aria-label="Cues" hidden></section>
 <footer id="footer"></footer>
 <script>
 'use strict';
 const base = location.pathname.replace(/\/+$/, '');
 const $ = id => document.getElementById(id);
 const labels = { playing: 'PLAYING', held: 'HOLDING', paused: 'PAUSED', ended: 'ENDED', stopped: 'STOPPED' };
-let show = null, lastSeen = 0, polled = false, revoked = false, sending = false, armTimer = 0;
+let show = null, lastSeen = 0, polled = false, revoked = false, sending = false;
+let cues = [], cuesRevision = '', armed = null, armTimer = 0, followed = '', touchedList = 0, review = '', tickDuration = -1;
 
-async function request(path, options = {}) {
+async function request(path, options = {}, timeout = 1500) {
   // A stalled request must not freeze the display; the next poll retries.
-  const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 1500);
+  const abort = new AbortController(), timer = setTimeout(() => abort.abort(), timeout);
   try {
     const response = await fetch(base + path, { cache: 'no-store', signal: abort.signal, ...options });
     if (response.status === 404) revoked = true;
@@ -81,6 +169,51 @@ async function request(path, options = {}) {
     lastSeen = Date.now(); revoked = false;
     return await response.json();
   } finally { clearTimeout(timer); }
+}
+
+const element = (tag, name, text) => { const e = document.createElement(tag); e.className = name; e.textContent = text; return e; };
+
+// Rebuilt only when the list changes; render() then just updates the classes.
+function buildCues() {
+  const row = (id, kind, name, clock, midi) => {
+    const button = element('button', 'cue', '');
+    button.dataset.cue = id;
+    button.append(element('span', 'kind', kind), element('span', 'name', name));
+    if (midi) button.append(element('span', 'midi', 'MIDI'));
+    button.append(element('span', 'time', clock));
+    button.addEventListener('click', () => tap('cue:' + id, id ? { action: 'cue', cue: id } : { action: 'start' }, running()));
+    return button;
+  };
+  const note = element('div', 'note', ''); note.id = 'note';
+  $('cues').replaceChildren(note, row('', '⏮\uFE0E', 'Start of show', '', false),
+    ...cues.map(cue => row(cue.id, cue.hold ? 'Ⅱ' : '◆', cue.name, cue.clock, cue.midi)));
+  followed = ''; tickDuration = -1;
+}
+function buildTicks() {
+  tickDuration = show.duration;
+  $('ticks').replaceChildren(...cues.filter(cue => cue.seconds <= show.duration).map(cue => {
+    const tick = element('i', '', ''); tick.style.left = `${100 * cue.seconds / show.duration}%`; return tick;
+  }));
+}
+
+function renderCues(online) {
+  const locked = show.show_mode;
+  $('note').textContent = locked ? 'Show mode is on: the list follows the show, and jumping is locked.'
+    : !cues.length ? 'This show has no cues yet.' : running() ? 'Tap a cue twice to jump while the show is running.' : 'Tap a cue to jump there.';
+  const next = show.next ? cues.findIndex(cue => cue.id === show.next.id) : cues.length;
+  for (const row of $('cues').querySelectorAll('.cue')) {
+    const id = row.dataset.cue, index = cues.findIndex(cue => cue.id === id), held = !!id && id === show.hold_id;
+    row.className = 'cue' + (held ? ' held' : index >= 0 && index === next ? ' next' : id && index < next ? ' past' : '') + (isArmed('cue:' + id) ? ' armed' : '');
+    row.querySelector('.name').textContent = (isArmed('cue:' + id) ? 'Tap again: ' : '') + (id ? cues[index].name : 'Start of show');
+    row.disabled = !online || sending || show.busy || locked;
+  }
+  // Keep the coming cue in view, unless someone is scrolling the list. After the last cue, stay there.
+  const target = show.hold_id || (show.next && show.next.id) || '';
+  const row = [...$('cues').querySelectorAll('.cue')].find(e => e.dataset.cue === target);
+  if (target && row && $('cues').clientHeight && target !== followed && Date.now() - touchedList > 5000) {
+    followed = target;
+    $('cues').scrollTop = row.offsetTop - $('cues').offsetTop - ($('cues').clientHeight - row.clientHeight) / 3;
+  }
 }
 
 function render() {
@@ -105,32 +238,97 @@ function render() {
   $('problem').textContent = `⚠  ${show.problem}`;
   $('go').textContent = show.state === 'playing' ? 'Ⅱ  Pause' : show.state === 'held' ? '▶  Continue' : '▶  Play';
   $('go').className = show.state === 'playing' ? 'pause' : show.state === 'held' ? 'continue' : '';
-  $('footer').textContent = (show.show_mode ? 'SHOW MODE  ·  ' : '') + show.status;
+  $('footer').textContent = show.notice || '';
+  $('mode').disabled = !online || sending || show.busy;
+  $('mode').className = isArmed('mode') ? 'armed' : show.show_mode ? 'on' : '';
+  $('mode').setAttribute('aria-pressed', show.show_mode);
+  $('mode').textContent = isArmed('mode') ? 'Tap to unlock' : show.show_mode ? 'Show mode on' : 'Show mode';
+  $('anyway').disabled = !online || sending || show.busy;
+  if (show.show_mode && !$('review').hidden) closeReview(); // Locked meanwhile, here or on the computer.
+  if (show.duration !== tickDuration) buildTicks();
+  $('bar').style.width = `${show.duration ? Math.min(100, 100 * show.position / show.duration) : 0}%`;
+  for (const [id, label, cue] of [['previous', '⏮\uFE0E Previous', show.jump_previous], ['next-cue', 'Next ⏭\uFE0E', show.jump_next]]) {
+    const button = $(id);
+    button.disabled = !online || sending || show.busy || show.show_mode || !(cue || isArmed(id));
+    button.classList.toggle('armed', isArmed(id));
+    button.firstChild.data = isArmed(id) ? 'Tap again' : label;
+    button.querySelector('small').textContent = isArmed(id) ? armed.name : cue ? cue.name : '–';
+  }
+  $('browse').querySelector('small').textContent = cues.length;
+  if ($('note')) renderCues(online);
   document.title = `${labels[show.state] || ''} ${show.clock} · ${show.title}`;
 }
 
 async function poll() {
-  try { show = await request('/state'); } catch (error) {}
+  try {
+    show = await request('/state');
+    render(); // Before waiting for the list, so Previous and Next never act on a cue they do not name yet.
+    if (show.cues !== cuesRevision) { const list = await request('/cues'); cues = list.cues; cuesRevision = list.revision; buildCues(); }
+  } catch (error) {}
   polled = true; render();
   setTimeout(poll, document.hidden ? 1000 : 250);
 }
 
-async function send(action) {
+async function send(command, timeout) {
+  let reply = null;
   sending = true; render();
   if (navigator.vibrate) navigator.vibrate(30);
-  try { await request('/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) }); } catch (error) {}
+  try { reply = await request('/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }, timeout); } catch (error) {}
   // The reply predates the transport applying the command; wait for a fresh poll before the next tap.
   setTimeout(() => { sending = false; render(); }, 400);
+  return reply;
 }
 
-function disarm() { clearTimeout(armTimer); $('stop').classList.remove('armed'); $('stop').textContent = '■ Stop All'; }
-$('go').addEventListener('click', () => { if (show) send(show.state === 'playing' ? 'pause' : 'go'); });
+// Preflight may search for audio devices, so entering Show mode can take longer than other commands.
+async function lock(reviewed = '') {
+  const reply = await send({ action: 'lock', reviewed }, 8000);
+  if (!reply || reply.accepted) { closeReview(); return; }
+  review = reply.review || '';
+  $('review-title').textContent = review ? 'Check before the show' : 'Show mode is not on';
+  $('review-list').replaceChildren(...reply.problems.map(problem => element('li', '', problem)));
+  $('anyway').hidden = !review; $('cancel').textContent = review ? 'Cancel' : 'OK';
+  $('review').hidden = false; $('review').scrollTop = 0; document.body.classList.add('reviewing');
+}
+function closeReview() { $('review').hidden = true; document.body.classList.remove('reviewing'); }
+
+// Stop All, leaving Show mode, and jumps while anything is playing, take a second tap within three seconds. The first tap
+// fixes the target, so a cue passing in between cannot change where the second one jumps.
+const running = () => show && (show.state === 'playing' || show.state === 'held' || show.async > 0);
+const isArmed = key => !!armed && armed.key === key;
+function disarm() { clearTimeout(armTimer); armed = null; $('stop').classList.remove('armed'); $('stop').textContent = '■ Stop All'; }
+function tap(key, command, confirm, name = '') {
+  if (isArmed(key)) command = { ...armed.command, confirmed: true };
+  else if (confirm) {
+    disarm(); armed = { key, command, name };
+    if (navigator.vibrate) navigator.vibrate(15);
+    armTimer = setTimeout(() => { disarm(); render(); }, 3000);
+    render(); return;
+  }
+  disarm(); send(command);
+}
+$('go').addEventListener('click', () => { if (show) tap('go', { action: show.state === 'playing' ? 'pause' : 'go' }, false); });
 $('stop').addEventListener('click', () => {
-  if ($('stop').classList.contains('armed')) { disarm(); send('stop'); return; }
-  $('stop').classList.add('armed'); $('stop').textContent = 'Tap again to Stop All';
-  if (navigator.vibrate) navigator.vibrate(15);
-  armTimer = setTimeout(disarm, 3000);
+  tap('stop', { action: 'stop' }, true);
+  if (isArmed('stop')) { $('stop').classList.add('armed'); $('stop').textContent = 'Tap again to Stop All'; }
 });
+for (const [id, side] of [['previous', 'jump_previous'], ['next-cue', 'jump_next']])
+  $(id).addEventListener('click', () => {
+    const cue = show && show[side];
+    if (cue || isArmed(id)) tap(id, { action: 'cue', cue: cue && cue.id }, running(), cue && cue.name);
+  });
+$('mode').addEventListener('click', () => {
+  if (!show) return;
+  if (show.show_mode || isArmed('mode')) tap('mode', { action: 'unlock' }, true); else { disarm(); lock(); }
+});
+$('anyway').addEventListener('click', () => { disarm(); lock(review); });
+$('cancel').addEventListener('click', closeReview);
+$('browse').addEventListener('click', () => {
+  const open = $('cues').hidden;
+  $('cues').hidden = !open; $('browse').setAttribute('aria-expanded', open);
+  document.body.classList.toggle('browsing', open);
+  followed = ''; touchedList = 0; render();
+});
+for (const event of ['touchmove', 'wheel']) $('cues').addEventListener(event, () => { touchedList = Date.now(); }, { passive: true });
 
 // Keep the screen awake where the browser allows it (secure contexts only).
 async function stayAwake() { try { if (navigator.wakeLock && !document.hidden) await navigator.wakeLock.request('screen'); } catch (error) {} }

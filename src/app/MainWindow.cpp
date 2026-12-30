@@ -193,6 +193,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
             {"selected_marker", timeline_ ? timeline_->selectedMarker : QString()}};
     };
     mcp_.setHost(std::move(host));
+    remote_.showModeProblems = [this] { commitInspector(); return showModeProblems(); };
     setWindowTitle("SimpleAVShow"); resize(1440, 960); setMinimumSize(1100, 720);
     setStyleSheet(theme::styleSheet());
     auto* file = menuBar()->addMenu("File");
@@ -1152,10 +1153,7 @@ void MainWindow::nudge(int step) {
     }
 }
 void MainWindow::jumpToCue(bool forward) {
-    const Frame now = c_.position(); const Marker* target = nullptr;
-    for (const auto& m : c_.project.show.markers) {
-        if (forward ? m.time > now && (!target || m.time < target->time) : m.time < now && (!target || m.time > target->time)) target = &m;
-    }
+    const Marker* target = c_.adjacentCue(forward);
     if (!target) { c_.report(forward ? "No later cue" : "No earlier cue"); return; }
     timeline_->selectMarker(QString::fromStdString(target->id)); c_.seek(target->time);
 }
@@ -1658,6 +1656,12 @@ void MainWindow::screensChanged() {
         }
     }
 }
+QStringList MainWindow::showModeProblems() {
+    auto problems = c_.preflight();
+    const bool picture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(), [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
+    if (picture && !(outputWindow_ && outputWindow_->isVisible())) problems << "The program output is not open. Click Open show output above the program preview.";
+    return problems;
+}
 void MainWindow::requestShowMode(bool enabled) {
     if (enabled) commitInspector(); // Preflight and its revision check must see what is typed in the inspector.
     const State state = c_.transport.state();
@@ -1679,9 +1683,7 @@ void MainWindow::requestShowMode(bool enabled) {
         const QString initialMidi = c_.midi.name();
         const bool initialMidiConnected = c_.midi.connected();
         const bool initialOutputOpen = bool(outputWindow_ && outputWindow_->isVisible());
-        auto problems = c_.preflight();
-        const bool picture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(), [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
-        if (picture && !initialOutputOpen) problems << "The program output is not open. Click Open show output above the program preview.";
+        const auto problems = showModeProblems();
         bool confirmed = true;
         if (!problems.isEmpty()) {
             QMessageBox box(QMessageBox::Warning, "Check before the show", "Show mode can start, but these need attention:", QMessageBox::Cancel, this);
@@ -1700,7 +1702,7 @@ void MainWindow::requestShowMode(bool enabled) {
         }
     } else if (state == State::Playing || state == State::Held || c_.transport.asyncVoices()) {
         if (QMessageBox::question(this, "Leave Show mode?", "The show is running. Leaving Show mode unlocks editing and timeline seeking.",
-                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) { showButton_->setChecked(true); return; }
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) { showButton_->setChecked(c_.showMode); return; } // The phone may have left it meanwhile.
     }
     c_.setShowMode(enabled);
 }
