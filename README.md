@@ -42,9 +42,9 @@ Read the **[SimpleAVShow User Manual](docs/README.md)** for step-by-step guides 
 - **[Clip automation](docs/editing-a-show.md#automation-and-fade-helpers):** Automate volume, pan, position, scale, and opacity directly on the timeline or in the inspector, using Linear, Hold, Curve, and S-curve segments plus one-click fade helpers.
 - **MIDI cues:** Trigger notes, CCs, program changes, pressure, pitch bend, or raw/SysEx messages when playback arrives at a cue or resumes from a hold.
 - **Locked Show mode:** Check readiness with a preflight screen, lock out accidental edits and seeks, watch the next-cue countdown, and guard against accidental exits.
-- **[Phone remote](docs/remote-control.md):** Play, pause, continue holds, jump between cues, and trigger Stop All from any phone or tablet browser on the same network.
+- **[Phone remote](docs/remote-control.md):** Play, pause, continue holds, jump between cues, toggle Show mode, and trigger Stop All from any phone or tablet browser on the same network.
 - **Reliable show files:** Atomic saves, automatic crash recovery, missing-media relinking, and self-contained `.savpack` archives that move cleanly between computers.
-- **[MCP agent collaboration](docs/agent-collaboration.md):** Optionally connect a local AI agent to build the open show alongside you, sharing undo history and obeying playback locks.
+- **[AI agent collaboration](docs/agent-collaboration.md):** Use the built-in Agent chat panel (ACP) or connect a local MCP agent to inspect and build the open show alongside you, sharing undo history and obeying playback locks.
 
 NDI, multiple simultaneous audio devices, MIDI input, audio plugins, and advanced effects are outside v1. See [current limitations](docs/reference-and-troubleshooting.md#current-limitations) for the full scope.
 

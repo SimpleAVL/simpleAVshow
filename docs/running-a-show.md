@@ -33,7 +33,7 @@ Work through this quick list right before house opens:
 - [ ] **MIDI verified:** Correct destination port connected, cues tested, and any needed end-of-show cleanup messages in place.
 - [ ] **Audience display open:** Fullscreen program output is open on the projector/monitor, framed properly, and holding the right opening frame.
 - [ ] **Cued to start:** Click **Stop All** and place the playhead at your starting position (`00:00:00:00` or your preset cue).
-- [ ] **Operator ready:** **Follow** is on if you want the timeline to track playback, and keyboard focus is outside text/number fields.
+- [ ] **Operator ready:** **Follow** is on if you want the timeline to track playback, and keyboard focus is outside text/number fields. If using the [Phone remote](remote-control.md), confirm the device is charged, on the show network, and set not to auto-lock.
 - [ ] **Show mode locked:** Click **Show mode** and resolve every preflight warning.
 
 ---
@@ -94,7 +94,7 @@ When playback reaches a hold cue, the primary button turns into **Continue**, th
   - **Stop All** holds the current picture at the playhead—it is **not** a video blackout.
   - **Stop All** does **not** send MIDI stop or panic commands to external gear. Silence or reset external synths and lighting separately, or trigger a dedicated cleanup cue.
 
-Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All** from a phone or tablet, and jump between cues during rehearsal—see [Chapter 6: Phone remote](remote-control.md).
+Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All**, jump between cues during rehearsal, and toggle **Show mode** from a phone or tablet—see [Chapter 6: Phone remote](remote-control.md).
 
 ---
 

@@ -16,13 +16,13 @@ Understanding the difference between a **working project** and a **portable pack
 
 Before saving or exporting:
 - Click **Stop All**, leave **Show mode**, and wait for any media preparation to finish.
-- Commit any pending changes in the inspector by clicking outside the field you were editing; use **Apply curve** for automation table edits. Cue and MIDI edits save on their own.
+- Click **Apply curve** if you have uncommitted edits in the inspector's automation table. Pending inspector text, number, and cue fields are stored automatically when you save or export.
 
 ---
 
 ## Save a working project (`.savshow`)
 
-Choose **File → Save** (or **Save as…** for a new copy). If the project is untitled, SimpleAVShow prompts for a filename and adds `.savshow` automatically. Writes are atomic so a power cut won't leave a half-written file. Watch the status bar for **Saved …** and confirm the unsaved dot next to the title disappears.
+Choose **File → Save** (or **Save as…** for a new copy). If the project is untitled, SimpleAVShow prompts for a filename and adds `.savshow` automatically. Writes are atomic so a power cut won't leave a half-written file. Watch the status bar for **Saved …** and confirm the unsaved dot next to the title (and the `*` in the window title) disappears.
 
 ### Where your media lives after Save
 

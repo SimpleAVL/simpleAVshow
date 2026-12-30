@@ -15,14 +15,14 @@ Make sure playback is stopped (**Stop All**) and **Show mode** is off. Position 
 - **Hold · Space to continue:** Checked by default, making playback pause at this cue until the operator presses **Space** or clicks **Continue**. Uncheck it to create a **timed cue** that fires on the fly without stopping playback.
 - **Action → No message:** Keeps the cue purely as a hold or bookmark, with no MIDI device required.
 
-Cue edits save without an apply step. **Name** and **Time** save when you press Enter or leave the field. The **Hold** checkbox, **Send** timing, and all MIDI fields such as **Action**, **Channel**, **Note**, or **Velocity** save as soon as you change them; a typed number or raw bytes save when you press Enter or leave the field. Each change is one undo step.
+Cue edits save automatically without an Apply button, with each change recorded as one undo step: checkboxes and dropdowns (**Hold**, **Send**, **Action**, **Channel**, **Note**, **Velocity**) save immediately, while typed values (**Name**, **Time**, numeric fields, and raw hex bytes) save when you press **Enter** or leave the field.
 
 ### Navigating and managing cues
 
 - Click a flag on the timeline or an entry in the **Cues** tab to select it.
-- Drag a flag (or use the Alt+Arrow nudge shortcuts) to adjust its time.
+- Drag a flag (or press **Alt+Left / Right**, or **Option+Left / Right** on macOS) to adjust its time.
 - Double-click a cue in the **Cues** tab to seek straight to it in edit mode.
-- Use **Playback → Previous cue** (**Ctrl+Left**) and **Next cue** (**Ctrl+Right**) to step between cues, or jump to any cue from the [Phone remote](remote-control.md#jump-between-cues).
+- Use **Playback → Previous cue** (**Ctrl+Left** / **Command+Left**) and **Next cue** (**Ctrl+Right** / **Command+Right**) in edit mode to step between cues, or jump to any cue from the [Phone remote](remote-control.md#jump-between-cues).
 - Select a cue and press **Delete** or **Backspace** (outside editing fields) to remove it.
 
 ---
