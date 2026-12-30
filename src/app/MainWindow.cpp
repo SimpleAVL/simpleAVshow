@@ -326,7 +326,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
             "<p>This program is distributed in the hope that it will be useful, but <b>without any warranty</b>; without even "
             "the implied warranty of merchantability or fitness for a particular purpose. See the LICENSE file included "
             "with this program or <a href='https://www.gnu.org/licenses/gpl-3.0.html'>gnu.org/licenses</a>.</p>"
-            "<p>Source code: <a href='https://github.com/staubichsauger/simpleAVshow'>github.com/staubichsauger/simpleAVshow</a>. "
+            "<p>Source code: <a href='https://github.com/SimpleAVL/simpleAVshow'>github.com/SimpleAVL/simpleAVshow</a>. "
             "Third-party notices are in the bundled licenses folder.</p>").arg(QCoreApplication::applicationVersion()));
     });
     help->addAction("Keyboard and playback rules", this, [this] {
