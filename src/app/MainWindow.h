@@ -4,6 +4,7 @@
 #include "app/RemoteServer.h"
 #include "app/Timeline.h"
 #include "app/ProgramView.h"
+#include "app/UpdateChecker.h"
 #include <QMainWindow>
 #include <QElapsedTimer>
 #include <QPointer>
@@ -12,7 +13,7 @@
 
 class QListWidget; class QLabel; class QPushButton; class QToolButton; class QComboBox; class QDoubleSpinBox;
 class QSpinBox; class QLineEdit; class QCheckBox; class QTextEdit; class QTableWidget;
-class QStackedWidget; class QGroupBox; class QScrollArea; class QAction; class QSplitter; class QScreen;
+class QDialog; class QStackedWidget; class QGroupBox; class QScrollArea; class QAction; class QSplitter; class QScreen;
 
 namespace sav {
 class AgentChatPanel;
@@ -20,12 +21,17 @@ class MidiMessageEditor;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    explicit MainWindow(QWidget* parent = nullptr, const QUrl& releases = latestRelease);
     ~MainWindow() override;
     Controller& controller() { return c_; }
     McpServer& mcpServer() { return mcp_; }
     RemoteServer& remoteServer() { return remote_; }
     AgentChatPanel* agentChatPanel() { return agentChat_; }
+    UpdateChecker& updates() { return updates_; }
+    // The setup program to start once this window is gone, after the operator chose to install an update.
+    const QString& pendingInstaller() const { return pendingInstaller_; }
+    // A show is on: Show mode, playback, a hold, or async voices. Nothing may interrupt it.
+    bool isLive() const;
     void openPath(const QString& path, bool discardPreviousAutosave = false);
     // Offers the untitled-show sidecar left by a crash; call once after startup.
     void offerUntitledRecovery();
@@ -38,6 +44,9 @@ private:
     Controller c_;
     McpServer mcp_;
     RemoteServer remote_;
+    UpdateChecker updates_;
+    QString pendingInstaller_;
+    bool manualUpdateCheck_ = false;
     Timeline* timeline_ = nullptr;
     ProgramView* preview_ = nullptr;
     ProgramView* output_ = nullptr;
@@ -49,9 +58,10 @@ private:
     QLabel* mediaEmpty_ = nullptr;
     bool mediaSortDescending_ = false;
     QLabel *clock_ = nullptr, *state_ = nullptr, *next_ = nullptr, *health_ = nullptr, *hint_ = nullptr, *projectLabel_ = nullptr;
-    QPushButton *play_ = nullptr, *showButton_ = nullptr, *outputsButton_ = nullptr, *showOutputButton_ = nullptr, *showOutputMenuButton_ = nullptr, *agentButton_ = nullptr, *agentChatButton_ = nullptr, *remoteButton_ = nullptr;
+    QPushButton *play_ = nullptr, *showButton_ = nullptr, *outputsButton_ = nullptr, *showOutputButton_ = nullptr, *showOutputMenuButton_ = nullptr, *agentButton_ = nullptr, *agentChatButton_ = nullptr, *remoteButton_ = nullptr, *updateButton_ = nullptr;
     QAction* outputsAction_ = nullptr;
     QAction* exportPackageAction_ = nullptr;
+    QAction* updateAction_ = nullptr;
     QMenu* recentMenu_ = nullptr;
     QString recentRecorded_;
     void addRecentProject(const QString& path);
@@ -122,6 +132,11 @@ private:
     void agentSettings();
     void setAgentChatVisible(bool visible);
     void remoteSettings();
+    void refreshUpdate();
+    void updateChecked(const QString& error);
+    void showUpdate();
+    // Playback or Show mode, possibly started from the phone, closes the dialog so Space reaches the transport.
+    void closeWhenLive(QDialog& dialog);
     void outputSettings();
     void openOutput(int screen, bool confirmEditorCover = true);
     void closeOutput();

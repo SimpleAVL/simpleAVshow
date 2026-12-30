@@ -21,7 +21,8 @@ See [Editing a show](https://github.com/SimpleAVL/simpleAVshow/blob/v1.1.0/docs/
 
 | Platform | Package | Launch |
 | --- | --- | --- |
-| Windows 11 x64 | `SimpleAVShow-windows-x86_64.zip` | Extract the whole ZIP and run `bin/simpleavshow.exe` |
+| Windows 11 x64 | `SimpleAVShow-windows-x86_64-setup.exe` | Run it and follow the wizard |
+| Windows 11 x64, portable | `SimpleAVShow-windows-x86_64-portable.zip` | Extract the whole ZIP and run `SimpleAVShow.exe` |
 | macOS 15+ Apple Silicon | `SimpleAVShow-macos-arm64.zip` | Extract and move `simpleavshow.app` to Applications |
 | Linux x64 | `SimpleAVShow-linux-x86_64.AppImage` | `chmod +x`, then run on Ubuntu 24.04 / glibc 2.39 or newer |
 

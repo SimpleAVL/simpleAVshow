@@ -18,11 +18,12 @@ Grab the latest build from [GitHub Releases](https://github.com/SimpleAVL/simple
 
 | Platform | Package | How to install |
 | --- | --- | --- |
-| **Windows 11 (x64)** | `SimpleAVShow-windows-x86_64.zip` | Extract the entire ZIP folder and launch `bin/simpleavshow.exe`. |
+| **Windows 11 (x64)** | `SimpleAVShow-windows-x86_64-setup.exe` | Run it and follow the wizard. It adds a Start menu entry, opens `.savshow` and `.savpack` files, and needs no administrator rights. |
+| **Windows 11 (x64), portable** | `SimpleAVShow-windows-x86_64-portable.zip` | Extract the entire ZIP and run `SimpleAVShow.exe` from the extracted folder. Nothing is installed. |
 | **macOS 15+ (Apple Silicon)** | `SimpleAVShow-macos-arm64.zip` | Extract the ZIP and move `simpleavshow.app` to Applications. *(Intel Macs are not supported.)* |
 | **Linux (x64)** | `SimpleAVShow-linux-x86_64.AppImage` | Run `chmod +x` on the AppImage, then launch it. Built on Ubuntu 24.04 (glibc ≥ 2.39). If FUSE is unavailable, set `APPIMAGE_EXTRACT_AND_RUN=1`. |
 
-Every package bundles its runtime libraries, third-party notices, and a copy of the user manual. Packages are unsigned (macOS builds use ad-hoc signing without notarization), so your OS may show its standard downloaded-app warning on first launch. Verify downloads against `SHA256SUMS.txt` on the release page.
+Every package bundles its runtime libraries, third-party notices, and a copy of the user manual. Packages are unsigned (macOS builds use ad-hoc signing without notarization), so your OS may show its standard downloaded-app warning on first launch. SimpleAVShow tells you when a new version is out; the installed Windows app can also [update itself](docs/getting-started.md#updates). Verify downloads against `SHA256SUMS.txt` on the release page.
 
 ### Try a sample show right away
 
