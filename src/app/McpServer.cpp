@@ -268,7 +268,7 @@ QJsonArray tools() {
         }, {"type"}), true);
 
     // 2. Show editing, automation, history, navigation & media
-    add("apply_edits", "Apply an atomic batch as one operator undo step. Use the revision from get_show. Supports project, track, clip (including all 6 automation curves: volume, balance, positionX, positionY, size, alpha with linear/hold/curve/scurve shapes and bend), marker, split_clip, move_track, delete_clip, delete_marker, delete_track, and delete_asset. New audio tracks default disconnected. Timing edits, splits, and deletion affect linked clip partners. Picture clips cannot overlap on one layer.",
+    add("apply_edits", "Apply an atomic batch as one operator undo step. Use the revision from get_show. Supports project, track, clip (including all 6 automation curves: volume, balance, positionX, positionY, size, alpha with linear/hold/curve/scurve shapes and bend), marker, split_clip, move_track, delete_clip, delete_marker, delete_track, and delete_asset. New audio tracks default disconnected. Timing and loop edits, splits, and deletion affect linked clip partners. Picture clips cannot overlap on one layer.",
         objectSchema({{"expected_revision", integer()}, {"operations", QJsonObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 256}, {"items", QJsonObject{{"oneOf", operations}}}}}}, {"expected_revision", "operations"}), false);
     add("history", "Undo or redo steps in the shared 32-step project history. Blocked during playback and Show mode.",
         objectSchema({{"expected_revision", integer()}, {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"undo", "redo"}}}}, {"steps", integer(1, 32)}}, {"expected_revision", "action"}), false);
@@ -417,6 +417,11 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             const QString collection = kind == "track" ? "tracks" : kind == "clip" ? "clips" : "markers";
             auto entries = root[collection].toArray(); int index = -1;
             for (int i = 0; i < entries.size(); ++i) if (entries[i].toObject()["id"] == id) { index = i; break; }
+            // Looping comes first: it decides how the retiming below treats automation.
+            if (kind == "clip" && index >= 0 && patch["loop"].isBool()) {
+                setLinkedLoop(p, id.toStdString(), patch["loop"].toBool());
+                root = projectJson(p); entries = root[collection].toArray();
+            }
             // Retiming follows the operator's linked-clip and trim automation rules.
             if (kind == "clip" && index >= 0 && (patch.contains("start") || patch.contains("duration") || patch.contains("offset"))) {
                 auto trial = entries[index].toObject();

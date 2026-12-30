@@ -704,8 +704,13 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
     const Frame delta = timeAt(event->position().x()) - dragTime_;
     const Frame minimum = std::min(original.duration, frames(1. / c_.project.fps));
     if (dragMode_ == 1) {
-        dragStart_ = std::clamp(snap(original.start + delta, original.id), std::max(Frame{0}, original.start - original.offset), original.end() - minimum);
-        dragDuration_ = original.end() - dragStart_; dragOffset_ = original.offset + dragStart_ - original.start;
+        // A loop repeats from its source in however far its start is pulled, so it is not limited by the source.
+        const auto linked = linkedClips(c_.project, original.id);
+        const bool loops = std::all_of(c_.project.show.clips.begin(), c_.project.show.clips.end(),
+            [&](const Clip& c) { return c.loop || std::find(linked.begin(), linked.end(), c.id) == linked.end(); });
+        const Frame earliest = loops ? 0 : std::max(Frame{0}, original.start - original.offset);
+        dragStart_ = std::clamp(snap(original.start + delta, original.id), earliest, original.end() - minimum);
+        dragDuration_ = original.end() - dragStart_; dragOffset_ = original.offset + (loops ? 0 : dragStart_ - original.start);
     } else if (dragMode_ == 2) {
         // Non-looping media cannot run past its source end.
         const Frame limit = std::min(maxFrame - original.start, sourceLength(c_.project, original) - original.offset);

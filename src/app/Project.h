@@ -79,6 +79,12 @@ Envelope* envelope(Clip& clip, int property);
 void retime(Clip& clip, Frame start, Frame duration, Frame offset);
 // Retimes a clip and applies the same start/duration/offset change to clips linked with it.
 void retimeLinked(Project& project, const std::string& id, Frame start, Frame duration, Frame offset);
+// Picture and its linked sound loop together, or one would end while the other keeps playing.
+void setLinkedLoop(Project& project, const std::string& id, bool loop);
+// The clip's own media length whether or not it loops: the video for a picture, the audio for sound; zero if unlimited.
+Frame ownSourceLength(const Project& project, const Clip& clip);
+// Shortens linked clips to what the shortest of their sources holds. True if any changed.
+bool fitLinkedToSource(Project& project, const std::string& id);
 // The latest clip end or cue time; zero for an empty show.
 Frame contentEnd(const Show& show);
 // Lengthens the show so every clip and cue fits (a cue past the end gets one sample after it); never shortens it.
