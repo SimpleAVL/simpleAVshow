@@ -915,6 +915,12 @@ const Marker* Controller::nextCue() const {
         if ((m.time > now || (m.time == now && !held)) && (!upcoming || m.time < upcoming->time)) upcoming = &m;
     return upcoming;
 }
+const Marker* Controller::adjacentCue(bool forward) const {
+    const Frame now = position(); const Marker* target = nullptr;
+    for (const auto& m : project.show.markers)
+        if (forward ? m.time > now && (!target || m.time < target->time) : m.time < now && (!target || m.time > target->time)) target = &m;
+    return target;
+}
 void Controller::setShowMode(bool enabled) {
     showMode = enabled;
     showModeAtomic_.store(enabled, std::memory_order_release);

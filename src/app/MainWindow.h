@@ -132,6 +132,8 @@ private:
     void onOutputWindowScreenChanged(QScreen* screen);
     void screensChanged();
     void requestShowMode(bool enabled);
+    // What preflight and the editor's own checks (an open program output) find before Show mode.
+    QStringList showModeProblems();
     void save(bool as = false);
     void exportPackage();
     void writePackage(const QString& path);

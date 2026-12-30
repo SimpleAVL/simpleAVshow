@@ -53,7 +53,9 @@ Once active, the top-bar **Show mode** button turns amber with a closed lock:
 - **Ready to run:** **Space**, the **Play / Pause / Continue** button, **Stop All**, and the [Phone remote](remote-control.md) keep working normally.
 - **Remembered devices still reconnect on Play** while stopped, though choosing a different device requires leaving Show mode first.
 
-Leaving Show mode while playing, holding, or running async audio/video asks for confirmation (and editing still stays locked until you **Stop All**). Quitting while Show mode or playback is active also prompts before stopping, with **Cancel** keeping the show alive.
+You can also switch Show mode from the [Phone remote](remote-control.md#turn-show-mode-on-or-off), which shows the preflight results on the phone.
+
+Leaving Show mode on the computer while playing, holding, or running async audio/video asks for confirmation (and editing still stays locked until you **Stop All**). Quitting while Show mode or playback is active also prompts before stopping, with **Cancel** keeping the show alive.
 
 ---
 
@@ -92,7 +94,7 @@ When playback reaches a hold cue, the primary button turns into **Continue**, th
   - **Stop All** holds the current picture at the playhead—it is **not** a video blackout.
   - **Stop All** does **not** send MIDI stop or panic commands to external gear. Silence or reset external synths and lighting separately, or trigger a dedicated cleanup cue.
 
-Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All** from a phone or tablet—see [Chapter 6: Phone remote](remote-control.md).
+Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All** from a phone or tablet, and jump between cues during rehearsal—see [Chapter 6: Phone remote](remote-control.md).
 
 ---
 
