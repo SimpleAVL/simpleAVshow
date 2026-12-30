@@ -2,7 +2,7 @@
 
 Thanks for your interest in improving SimpleAVShow. This guide covers building from source, running the tests, and submitting changes.
 
-Bug reports and feature requests go to [GitHub Issues](https://github.com/staubichsauger/simpleAVshow/issues). For bugs, include the app version (`simpleavshow --version` or **Help → About**), the platform, the audio/MIDI equipment involved, and steps to reproduce.
+Bug reports and feature requests go to [GitHub Issues](https://github.com/SimpleAVL/simpleAVshow/issues). For bugs, include the app version (`simpleavshow --version` or **Help → About SimpleAVShow**), the platform, the audio/MIDI equipment involved, and steps to reproduce.
 
 ## Repository layout
 
@@ -11,7 +11,7 @@ Bug reports and feature requests go to [GitHub Issues](https://github.com/staubi
 | `src/core` | Qt-independent transport, mixing, and real-time queues. Runs in the audio callback. |
 | `src/media` | FFmpeg decoding, audio caches, RtAudio/RtMidi devices. |
 | `src/app` | Qt Widgets editor, project model, persistence, packages. |
-| `tests` | `transport_tests` (no native dependencies) plus `app_tests` and `mcp_tests` (Qt Test). |
+| `tests` | `transport_tests` (no native dependencies) plus `app_tests`, `mcp_tests`, `acp_tests`, and `remote_tests` (Qt Test). |
 | `docs` | The user manual. CI copies this whole folder into every package, so keep it user-facing. |
 | `development` | Developer documentation: [architecture](development/architecture.md), [CI and releases](development/ci-and-releases.md), [screenshot maintenance](development/screenshots.md). |
 | `packaging` | Packaging scripts, the release README and notes, third-party license texts. |
@@ -106,7 +106,7 @@ The optional `SAV_TEST_AUDIO_DEVICE=1` heartbeat should also run on the native
 Windows desktop when the selected backend is ASIO. Keep other test processes
 from opening the same driver at the same time.
 
-The MCP suite (`mcp_tests`) exercises the local HTTP endpoint, authentication, protocol discovery, shared edits, revision conflicts, atomic rollback/undo, linked trimming, asynchronous media preparation, and the operator controls. It runs offscreen alongside the app tests and needs no external agent or service.
+The MCP, ACP, and phone-remote suites (`mcp_tests`, `acp_tests`, `remote_tests`) exercise the local MCP HTTP endpoint and stdio proxy, authentication, protocol discovery, shared edits, revision conflicts, atomic rollback/undo, linked trimming, asynchronous media preparation, embedded ACP agent chat (against `mock_acp_agent`), and the local phone remote's transport, cue navigation, and Show mode endpoints. They run offscreen alongside the app tests and need no external agent or service.
 
 Clang/GCC builds support `-DSAV_SANITIZE=ON` (AddressSanitizer + UBSan) or `-DSAV_TSAN=ON` (ThreadSanitizer); the two cannot be combined. CI runs the transport tests under ThreadSanitizer.
 

@@ -2,7 +2,7 @@
 
 [Manual contents](README.md) · Previous: [5. Running a show](running-a-show.md) · Next: [7. Saving and recovery](saving-and-recovery.md)
 
-The phone remote lets you run playback from any phone or tablet browser on the same local network—no app to install. It displays the live show clock, transport state, next cue, time remaining, progress through the show, active hold name, and any playback warnings. Two large buttons handle **Play / Pause / Continue** and **Stop All**, and outside Show mode you can jump to the previous, next, or any specific cue. You can also turn **Show mode** itself on and off.
+The phone remote lets you run playback from any phone or tablet browser on the same local network—no app to install. It displays the live show clock, transport state, next cue, time remaining, a progress bar marked with a tick for every cue, active hold name, and any playback warnings. Two large buttons handle **Play / Pause / Continue** and **Stop All**, and outside Show mode you can jump to the previous, next, or any specific cue. You can also turn **Show mode** itself on and off.
 
 ---
 
@@ -33,9 +33,9 @@ The phone remote lets you run playback from any phone or tablet browser on the s
 
 Use these while rehearsing, with Show mode off:
 
-- **Previous / Next** jump to the closest cue before or after the playhead. Each button names the cue it will jump to.
-- **Cues** opens the full cue list with times. **Ⅱ** marks a hold, **◆** a timed cue, and **MIDI** a cue that sends a message. Tap a cue to jump to it, or **Start of show** to rewind. The list highlights the coming cue and any active hold, and scrolls along with the show. On a tablet or a phone held sideways, it stays open beside the transport.
-- **Two taps while running:** While the show is playing, holding, or has async tracks running, a jump needs a second tap within three seconds. When stopped or paused, one tap is enough.
+- **Previous / Next** jump to the closest cue before or after the playhead. Each button names the cue it will jump to and sends that exact cue's ID, so a delayed or repeated tap can never overshoot to another cue.
+- **Cues** opens the full cue list with times: **Ⅱ** marks a hold, **◆** marks a timed cue, and **MIDI** marks a cue that sends a message. Tap any cue to jump to it, or tap **Start of show** to rewind. The list highlights the upcoming cue and any active hold, and scrolls along with the show. On a tablet or a phone held sideways, it stays open beside the transport.
+- **Two taps while running:** While the show is playing, holding, or has async tracks running, a jump needs a second tap within three seconds (enforced on the server too). The first tap locks in the target cue so a cue passing in between cannot change where the second tap jumps. When stopped or paused, one tap is enough.
 
 A jump behaves exactly like a seek in the editor: a stopped or paused show stays parked at the cue until you press **Play**, and a playing show keeps playing from there. Jumping onto a cue arms it, so its arrival message fires when playback starts there—immediately if the show is already playing.
 
@@ -43,10 +43,10 @@ In **Show mode**, the cue list still follows the show, but jumping is locked. To
 
 ### Turn Show mode on or off
 
-The **Show mode** button at the top turns amber while the editor is locked. Switching it never interrupts playback; it only locks or unlocks editing and jumping, on the phone and the computer alike.
+When Show mode is active, the top button reads **Show mode on** and turns amber. Switching it never interrupts playback; it only locks or unlocks editing and jumping, on the phone and the computer alike.
 
-- **Turning it on** runs the same preflight check as the editor. Anything that needs attention is listed on the phone: **Cancel** and fix it, or choose **Enter Show mode anyway**. If a dialog is open on the computer, close it first.
-- **Turning it off** takes **two taps within three seconds**, so a stray touch can't unlock the show. No confirmation appears on the computer, even while the show is running.
+- **Turning it on** runs the same preflight check as the editor. Anything that needs attention appears in a review panel on the phone (replacing the clock readout while keeping **Play / Pause / Continue** and **Stop All** reachable): tap **Cancel** to fix it, or choose **Enter Show mode anyway**. If a modal dialog is open on the computer, close it first.
+- **Turning it off** takes **two taps within three seconds** (the button changes to **Tap to unlock** after the first tap), so a stray touch can't unlock the show. No confirmation appears on the computer, even while the show is running.
 
 ---
 
@@ -66,5 +66,6 @@ Because the remote uses plain **HTTP** over your local network, **anyone on the 
 | **Page won't load on the phone** | Make sure the phone is on the **same local network** as the computer—not cellular data or a guest Wi-Fi with client isolation enabled. Confirm the remote is enabled and your OS firewall allows SimpleAVShow. |
 | **"No network connection found"** | Connect the computer to Wi-Fi or Ethernet, then reopen the Phone remote dialog. |
 | **"Cannot start the phone remote"** | Another program is using the configured port. Uncheck **Enable phone remote**, choose a different port number, re-enable it, and update your phone's bookmark. |
-| **Previous, Next, and the cue list don't respond** | Show mode is on (the button at the top is amber). Tap it twice to unlock, then jump. |
+| **Previous, Next, and the cue list don't respond** | Show mode is on (the top button reads **Show mode on** and turns amber). Tap it twice within three seconds to unlock, then jump. |
+| **"A dialog is open on the computer. Close it first."** | A modal dialog (such as Project settings, Outputs, or Save) is open on the show computer. Close that dialog before turning Show mode on from the phone. |
 | **"This link is no longer valid"** | The link was rotated with **Change link…**. Open the new URL shown in the Phone remote dialog. |

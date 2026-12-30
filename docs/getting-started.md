@@ -28,12 +28,12 @@ When SimpleAVShow opens, it starts with a fresh, empty project. If an untitled a
 
 | Area | What it does |
 | --- | --- |
-| **Top bar** | Shows the project title, resolution, and frame rate, plus buttons for **Outputs**, **Show mode**, **Remote**, and **Agent**. A dot beside the title (and an `*` in the window title) means you have unsaved changes. |
-| **Media tab** *(upper left)* | Lists every media file imported into the project. Importing a file adds it here without placing it on the timeline yet. |
+| **Top bar** | Shows the project title (click it to open **Project settings…**), resolution, and frame rate, plus buttons for **Outputs**, **Remote**, **Agent**, **Agent chat**, and **Show mode**. Status dots pair with tooltips and screen-reader labels to report connection and lock states. A dot beside the title (and an `*` in the window title) means you have unsaved changes. |
+| **Media tab** *(upper left)* | Lists every media file imported into the project, with search, sorting, type/status filters, and clip usage counts. Importing a file adds it here without placing it on the timeline yet. |
 | **Cues tab** *(upper left)* | Lists all holds and MIDI cues in show-time order. Click a cue to select it; double-click to jump the playhead there (in edit mode). |
-| **Program** *(center)* | Live preview of the composed audience picture. Click **Open show output** to put it fullscreen on the audience display (its screen icon turns green while open); **▾** picks another display. |
-| **Inspector** *(right)* | Settings for whatever you have selected—a track, a clip, or a cue. The header names the selection with its track color. Fields apply as soon as you leave them. Scroll down to reach automation and lower controls. |
-| **Timeline toolbar** | **+ Cue**, **+ Text**, the **Snap** and **Follow** toggles (highlighted while on), the zoom slider, and the fit button at the far right. |
+| **Program** *(center)* | Live preview of the composed audience picture. Click **Open show output** to put it fullscreen on the audience display (the button switches to **Close show output** and its screen icon turns green while open); click the display menu (**▾**) to pick another display or open output settings. |
+| **Inspector** *(right)* | Settings for whatever you have selected—a track, a clip, or a cue. The header names the selection type and label in its track color. Fields apply as soon as you leave them. Scroll down to reach automation and lower controls. |
+| **Timeline toolbar** | **+ Cue**, **+ Text**, the **Snap** and **Follow** toggles (highlighted while on), the zoom slider, and the **Zoom to fit** button at the far right. |
 | **Timeline** *(lower pane)* | Track headers on the left, clips and cue flags in the middle, time ruler across the top, and the playhead line. Scroll horizontally for time and vertically for tracks. |
 | **Transport bar** *(bottom)* | **Play / Pause / Continue**, **Stop All**, main timecode clock, playback state, next cue countdown, remaining show time, and system health indicators. |
 | **Status bar** *(very bottom)* | Confirms imports and saves, and explains why an edit or action was blocked. Playback warnings also appear directly below the **Program** preview. |
@@ -47,7 +47,7 @@ When SimpleAVShow opens, it starts with a fresh, empty project. If an untitled a
 The fastest way to see how holds and async ambience feel is to play the built-in 70-second demo.
 
 1. Choose **File → Open demonstration**. It loads a generated stage backdrop, fading title text, a looping ambient bed, a click track, and three stage holds.
-2. Click the fit button at the right of the timeline toolbar to see the whole 70 seconds at once. **Follow** is on by default so the timeline scrolls with the playhead when zoomed in.
+2. Click the **Zoom to fit** button at the right of the timeline toolbar to see the whole 70 seconds at once. **Follow** is on by default so the timeline scrolls with the playhead when zoomed in.
 3. Click any empty spot in the timeline (or the **Program** preview) so keyboard focus is outside text fields.
 4. Click **Play** or press **Space**. On first launch, SimpleAVShow prepares your system's default audio output; later launches remember whichever device you chose.
 5. Watch what happens at **00:00:12:00**: playback pauses itself at the hold cue **Wait for the actor**. The clock and picture freeze, while the ambient bed keeps looping smoothly underneath.

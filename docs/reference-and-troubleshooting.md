@@ -2,7 +2,7 @@
 
 [Manual contents](README.md) · Previous: [8. Agent collaboration](agent-collaboration.md)
 
-Use this chapter as a quick desk reference for shortcuts, exact numeric limits, health indicator meanings, troubleshooting, media caching, and current v1 boundaries.
+Use this chapter as a quick desk reference for shortcuts, accessibility and keyboard operation, command-line options, exact numeric limits, health indicator meanings, troubleshooting, media caching, and current v1 boundaries.
 
 ---
 
@@ -45,10 +45,37 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Ctrl+N / Ctrl+O / Ctrl+S** | New show / Open / Save. |
 | **File → Save as…** | Save under a new filename *(platform shortcut)*. |
 | **Ctrl+I** | Import media. |
+| **Ctrl+Shift+A** | Show or hide the built-in **Agent chat** panel (`Project → Agent chat`). |
+| **Escape** *(in Filter media…)* | Clear the media search text. |
 | **Tab / Shift+Tab** | Move keyboard focus across controls. |
 | **Ctrl+W / Command+W** *(program window focused)* | Hide the fullscreen audience display window. |
 
-> **Accessibility note:** Buttons accept keyboard focus, and the timeline draws a clear focus outline while announcing selected tracks, clips, and cues to assistive technologies.
+You can also open **Help → Keyboard and playback rules** inside the app for a quick summary of live transport rules.
+
+---
+
+## Accessibility and keyboard operation
+
+SimpleAVShow is designed so core rehearsal and live-show states remain clear without relying on color or a mouse alone:
+
+- **Keyboard focus and screen readers:** Interactive buttons accept keyboard focus via **Tab / Shift+Tab**, and icon-only controls (**Import media**, **Zoom to fit**, **Choose the audience display**, and the sort-direction toggle) expose descriptive accessible names. The timeline draws a clear focus outline and announces the selected track, clip, or cue to assistive technologies as you navigate with arrow keys.
+- **Safe focus boundaries:** **Space** and **Delete** / **Backspace** never trigger live playback or delete timeline items while focus is inside text fields, spin boxes, tables, or the **Agent chat** panel. In **Show mode**, the **Filter media…** box is locked so **Space** stays available for playback, and double-**Escape** always triggers **Stop All** even if focus is inside Agent chat.
+- **Non-color state cues:** Top-bar status dots pair with text states in tooltips and accessible labels (such as *Outputs · audio connected*, *Remote · 1 connected*, or *Agent · read only*). **Show mode** combines its amber highlight with a lock icon (and reads **Show mode on** on the phone remote), **Open show output** switches its label to **Close show output** when active, unsaved changes add `*` to the window title alongside the header dot, and health faults display named labels alongside their highlight color.
+
+---
+
+## Command-line options
+
+You can launch SimpleAVShow directly from a terminal, shortcut, or script:
+
+| Option | Effect |
+| --- | --- |
+| `<path>` | Open an existing `.savshow` project or `.savpack` package on startup. |
+| `--demo` | Open the built-in 70-second demonstration show. |
+| `--version` | Print the SimpleAVShow version and exit. |
+| `--help` | Print available command-line options and exit. |
+| `--screenshot <path>` | Render an editor screenshot to `<path>` and exit (pair with `--preview-time <seconds>` to seek first). |
+| `--mcp-proxy <url>` | Run the headless stdio-to-HTTP MCP bridge used automatically by built-in ACP agent sessions. |
 
 ---
 
@@ -80,7 +107,7 @@ Inspector spin boxes respect your operating system's decimal separator, whereas 
 
 ## Health indicators
 
-The bottom-right readout summarizes engine status and turns **orange** whenever a fault counter increments.
+The bottom-right readout summarizes engine status and highlights in **orange** alongside named fault labels whenever a counter increments.
 
 | Indicator | What it means & what to do |
 | --- | --- |
@@ -112,7 +139,7 @@ The bottom-right readout summarizes engine status and turns **orange** whenever 
 | **No sound from Guide or Click** | Both tracks start with outputs **Off**. Route them to physical outputs, open enough channels in Outputs, check mute/gain/clip timing, and verify your cabling. |
 | **Stereo audio loses one side on a mono feed** | With one connected leg, stereo sums automatically as `(L + R) / 2`. Check that the other leg is truly **Off**, and check whether your stereo file has phase-inverted channels canceling out. |
 | **Audio or video keeps playing after Pause or at a hold** | Normal behavior for **async** tracks (**Keep playing through pauses / holds**). Check the `async playing` indicator and click **Stop All** to silence everything. |
-| **Status bar counts audio waits or gaps** | A source was not read in time. Choose **Prepared cache** audio sources in **Outputs**, use fast local storage, and reduce simultaneous long sources. **Freeze** counts waits; **Gap** counts gaps. |
+| **Health readout counts audio waits or gaps** | A source was not read in time. Choose **Prepared cache** audio sources in **Outputs**, use fast local storage, and reduce simultaneous long sources. **Freeze** counts waits; **Gap** counts gaps. |
 | **Audio crackles or video stutters** | Increase the audio buffer size in Outputs, reduce overlapping layers/voices, run media from fast local storage, and inspect the health counters on the actual show PC. |
 | **Audio source changed or unreadable** | Restore any disconnected drive/file and retry **Play**. If the file was modified on disk or its cache was damaged, reopen the show to reload/rebuild and rehearse again. |
 
@@ -127,6 +154,7 @@ The bottom-right readout summarizes engine status and turns **orange** whenever 
 | **Copy / Paste / Duplicate won't place a clip** | Make sure a clip and a compatible destination track are selected, and picture layers have room without overlapping. *(Copies are always unlinked.)* |
 | **Split is rejected** | Put the playhead strictly *inside* the clip. Looping clips (and clips linked to a looping partner) cannot be split. |
 | **Can't overlap two picture clips** | Picture clips can't overlap on the same track. Add another picture layer and animate the upper layer's opacity to crossfade. |
+| **Left-trimming a linked looping clip stops at source start** | Both clips in a linked video/audio pair must have **Loop source** enabled to extend past the start of the source (older projects may have only one clip looping). Select the non-looping partner and enable **Loop source**. |
 | **An insertion would run past the source** | Split the non-looping clip at the insertion point first, insert less time or enable **Loop source** if the material should repeat. |
 | **After hold does nothing** | The selected clip must contain a hold cue at or after the current playhead position. |
 | **Changing clip Gain or Opacity has no effect** | A non-empty automation curve overrides the clip's base value. Edit the curve, or remove all its points and click **Apply curve**. |
