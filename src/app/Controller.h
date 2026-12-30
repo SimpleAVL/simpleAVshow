@@ -34,6 +34,8 @@ public:
     Frame position() const { return armFailed_ ? pendingPosition_ : transport.position(); }
     // The operator's next cue: later than the playhead, or at it unless that hold is already holding.
     const Marker* nextCue() const;
+    // The closest cue strictly before or after the playhead, for jumping between cues.
+    const Marker* adjacentCue(bool forward) const;
     bool canEdit(bool report = true);
     // Exclusive busy lease so operator dialogs and async MCP file jobs cannot step on each other.
     quint64 acquireBusy();
