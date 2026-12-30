@@ -65,8 +65,8 @@ To remove a track, select it (or any clip on it) and choose **Project → Delete
 ## Move, trim, zoom, and seek
 
 - **Move a clip:** Drag its body left or right in time, or vertically onto another compatible track.
-- **Trim the start:** Drag the clip's left edge. This adjusts **Start** and **Source in** together while keeping the clip's end anchored in place.
-- **Trim the end:** Drag the clip's right edge to change **Length**. Non-looping audio and video stop at the end of their source file; enable **Loop source** to extend further.
+- **Trim the start:** Drag the clip's left edge. This adjusts **Start** and **Source in** together while keeping the clip's end anchored in place. A looping clip keeps its **Source in** instead, so its start can be pulled out as far as you like. In a linked pair this needs both clips to loop. If only one does, which can happen in shows from older versions, select the other and enable **Loop source**.
+- **Trim the end:** Drag the clip's right edge to change **Length**. Non-looping audio and video stop at the end of their source file; enable **Loop source** and you can drag as far as you like, for example across a hold and the whole song after it. One long looping clip keeps playing without the jump that a duplicate placed after it would cause.
 - **Move a cue:** Drag its flag along the ruler, or nudge it with the keyboard.
 - **Nudge selection:** Press **Alt+Left / Right** (Option+Left / Right on macOS) to nudge a selected clip or cue by one project frame, or **Alt+Shift+Left / Right** for one full second. Nudges stop cleanly at project boundaries.
 - **Seek the playhead:** Click or drag in the ruler, click empty space in a track (which also selects that track), or double-click a clip in edit mode.
@@ -139,7 +139,7 @@ Keep in mind that the last number in a three- or four-part entry is a **frame co
 - **Cue edits** save on their own: choices such as **Hold** or the MIDI **Action** as soon as you pick them, and typed values (**Name**, **Time**, MIDI numbers, raw bytes) when you press **Enter** or leave the field. Play, Save, and Export also store anything still being typed.
 - **Inspector automation table edits** require clicking **Apply curve** *(whereas dragging keyframes directly on the timeline applies as soon as you release the mouse)*.
 
-Moving a clip carries its automation along with it. Left-trimming shifts clip-relative automation with the source content so the curve value and segment shape at the new start stay seamless. Note that edits and device changes rebuild playback state, so async source positions reset afterward.
+Moving a clip carries its automation along with it. Left-trimming keeps automation at its place in show time, so the curve value and segment shape at the new start stay seamless. This also applies to looping clips, whose source restarts from **Source in** at the new start. Note that edits and device changes rebuild playback state, so async source positions reset afterward.
 
 ---
 
@@ -147,7 +147,7 @@ Moving a clip carries its automation along with it. Left-trimming shifts clip-re
 
 When you place a video that contains embedded audio onto a picture layer, SimpleAVShow automatically places its audio on the first matching audio track (synchronous for a regular picture layer, async for an async picture layer) and links the two clips together.
 
-- **Timing stays locked together:** Moving, nudging, editing timing, trimming, splitting, or deleting either clip updates its linked partner too.
+- **Timing stays locked together:** Moving, nudging, editing timing, trimming, looping, splitting, or deleting either clip updates its linked partner too.
 - **Properties stay independent:** Select the video clip to adjust picture transforms and opacity; select the audio clip to adjust gain, pan, and volume automation.
 - **Separating them:** Select either clip and choose **Edit → Unlink clip** to break the link.
 

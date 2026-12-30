@@ -581,7 +581,7 @@ void MainWindow::buildInspector() {
     trackLayout->addWidget(trackAudio_); trackLayout->addStretch(); inspector_->addWidget(trackPage);
     // Clip panel.
     auto* clipPage = new QWidget; auto* clipLayout = new QVBoxLayout(clipPage); clipLayout->setContentsMargins(0, 0, 0, 0);
-    auto* clipForm = formLayout(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart");
+    auto* clipForm = formLayout(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart"); clipDuration_->setObjectName("clipDuration");
     clipLoop_ = new QCheckBox("Loop source"); addFormRow(clipForm, "Start", clipStart_); addFormRow(clipForm, "Length", clipDuration_); addFormRow(clipForm, "Source in", clipOffset_); clipForm->addRow(clipLoop_); clipLayout->addLayout(clipForm);
     clipText_ = new QTextEdit; clipText_->setObjectName("clipText"); clipText_->setMinimumHeight(64); clipText_->setMaximumHeight(90); clipText_->setPlaceholderText("Text on the program output"); clipLayout->addWidget(clipText_);
     audioTransform_ = new QGroupBox("Audio"); auto* audioForm = formLayout(); audioTransform_->setLayout(audioForm); clipGain_ = realSpin(0, 4, .05); clipPan_ = realSpin(-1, 1, .05);
@@ -1012,21 +1012,32 @@ void MainWindow::applyClip() {
     edited.scale = real(clipScale_, clip->scale); edited.opacity = real(clipOpacity_, clip->opacity);
     if (!edited.text.empty() && use(clipText_)) edited.text = clipText_->toPlainText().toStdString();
     // A one-shot clip cannot outlast its source; the remainder would be silence or a frozen frame.
-    const auto asset = c_.project.assets.constFind(QString::fromStdString(edited.assetId));
-    const Frame source = edited.audio ? edited.audio->length() : asset != c_.project.assets.cend() && asset->video ? frames(asset->duration) : 0;
-    if (!edited.loop && source > 0 && edited.offset + edited.duration > source) {
-        edited.duration = std::max<Frame>(1, source - edited.offset);
-        c_.report("Length is limited to the end of the source. Enable Loop source to play longer.");
+    // New times, and turning looping off, fit the whole link, so linked sound does not run out under its picture.
+    const bool fits = !edited.loop && (clip->loop || edited.duration != clip->duration || edited.offset != clip->offset); bool limited = false;
+    if (const Frame source = ownSourceLength(c_.project, edited); !edited.loop && !fits && source > 0 && edited.offset + edited.duration > source) {
+        edited.duration = std::max<Frame>(1, source - edited.offset); limited = true;
     }
-    if (edited.start == clip->start && edited.duration == clip->duration && edited.offset == clip->offset && edited.loop == clip->loop && edited.gain == clip->gain &&
-        edited.pan == clip->pan && edited.x == clip->x && edited.y == clip->y && edited.scale == clip->scale && edited.opacity == clip->opacity && edited.text == clip->text) return;
-    c_.edit([=](Project& p) {
+    const auto apply = [&](Project& p) {
         const auto it = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == edited.id; });
         if (it == p.show.clips.end()) return;
-        const Frame start = edited.start, duration = edited.duration, offset = edited.offset;
-        Clip properties = edited; properties.start = it->start; properties.duration = it->duration; properties.offset = it->offset; *it = properties;
-        retimeLinked(p, edited.id, start, duration, offset);
-    });
+        Clip properties = edited; properties.start = it->start; properties.duration = it->duration; properties.offset = it->offset;
+        const bool loopChanged = it->loop != edited.loop; *it = properties;
+        if (loopChanged) setLinkedLoop(p, edited.id, edited.loop);
+        retimeLinked(p, edited.id, edited.start, edited.duration, edited.offset);
+        if (fits) limited = fitLinkedToSource(p, edited.id) || limited;
+    };
+    const auto reportLimit = [&] { if (limited) c_.report("Length is limited to the end of the source. Enable Loop source to play longer."); };
+    // Fitting can undo the whole request, so compare its result: an edit that changes nothing adds no undo step.
+    Project result = c_.project; apply(result);
+    const auto& before = c_.project.show.clips; const auto& after = result.show.clips;
+    const bool sameTimes = std::equal(before.begin(), before.end(), after.begin(), after.end(), [](const Clip& x, const Clip& y) {
+        return x.start == y.start && x.duration == y.duration && x.offset == y.offset && x.loop == y.loop; });
+    if (sameTimes && edited.gain == clip->gain && edited.pan == clip->pan && edited.x == clip->x && edited.y == clip->y &&
+        edited.scale == clip->scale && edited.opacity == clip->opacity && edited.text == clip->text) {
+        const QSignalBlocker block(clipDuration_); clipDuration_->setValue(seconds(clip->duration)); // Drop a length that was refused.
+        reportLimit(); return;
+    }
+    if (c_.edit(apply)) reportLimit();
 }
 void MainWindow::applyMarker() {
     inspectorDirty_ = false;

@@ -2922,6 +2922,74 @@ private slots:
         send(QEvent::MouseButtonPress, 288, Qt::LeftButton); send(QEvent::MouseMove, 800, Qt::LeftButton); send(QEvent::MouseButtonRelease, 800, Qt::NoButton);
         QVERIFY(c.project.show.clips[0].duration > frames(10)); c.dirty = false;
     }
+    void loopedVideoWithSoundDragsPastItsSource() {
+        MainWindow window; window.resize(1400, 900); window.show(); auto& c = window.controller();
+        MediaAsset video; video.id = "video"; video.name = "Clip.mov"; video.video = true; video.duration = 4; video.fps = 24; video.path = "/nonexistent/clip.mov";
+        video.audio = std::make_shared<AudioData>(AudioData{std::vector<float>(static_cast<std::size_t>(frames(4)) * 2)});
+        QVERIFY(c.edit([&](Project& p) {
+            p.assets.insert(video.id, video); p.show.tracks[1].async = true; p.show.duration = frames(60);
+            Clip picture; picture.id = "pic"; picture.assetId = "video"; picture.track = 1; picture.start = frames(4); picture.duration = frames(4); picture.link = "L";
+            picture.alpha.points = {{0, 0}, {frames(1), 1}};
+            Clip sound = picture; sound.id = "snd"; sound.track = 3; sound.alpha.points.clear(); p.show.clips = {picture, sound};
+        }));
+        const auto clip = [&](const char* id) { for (const auto& x : c.project.show.clips) if (x.id == id) return x; return Clip{}; };
+        auto* timeline = window.findChild<Timeline*>(); timeline->snapping = false; timeline->setZoom(20); timeline->horizontalScrollBar()->setValue(0);
+        auto* view = timeline->viewport(); QCheckBox* loop = nullptr;
+        for (auto* box : window.findChildren<QCheckBox*>()) if (box->text() == "Loop source") loop = box;
+        QVERIFY(loop);
+        // Drags an edge of a clip on the given track from one time to another, at 20 px per second.
+        const auto drag = [&](int track, double from, double to, int inset) {
+            const int y = 58 + 56 * track + 10; const QPointF a(190 + from * 20 + inset, y), b(190 + to * 20 + inset, y);
+            const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButtons buttons) {
+                QMouseEvent e(type, at, view->mapToGlobal(at), Qt::LeftButton, buttons, Qt::NoModifier); QApplication::sendEvent(view, &e);
+            };
+            send(QEvent::MouseButtonPress, a, Qt::LeftButton); send(QEvent::MouseMove, (a + b) / 2, Qt::LeftButton);
+            send(QEvent::MouseMove, b, Qt::LeftButton); send(QEvent::MouseButtonRelease, b, Qt::NoButton);
+        };
+        // Looping the picture loops its sound, so either one can be pulled out over the whole song.
+        timeline->selectClip("pic"); loop->click(); QVERIFY(clip("pic").loop); QVERIFY(clip("snd").loop);
+        drag(3, 8, 30, -2);
+        for (const char* id : {"pic", "snd"}) { QCOMPARE(clip(id).start, frames(4)); QCOMPARE(clip(id).end(), frames(30)); }
+        drag(1, 30, 40, -2);
+        for (const char* id : {"pic", "snd"}) QCOMPARE(clip(id).end(), frames(40));
+        // The start extends too. The loop keeps its source in, and automation stays at its show time.
+        drag(1, 4, 1, 2);
+        for (const char* id : {"pic", "snd"}) { QCOMPARE(clip(id).start, frames(1)); QCOMPARE(clip(id).end(), frames(40)); QCOMPARE(clip(id).offset, Frame{0}); }
+        QCOMPARE(clip("pic").alpha.points.back().time, frames(4));
+        // Trimming back by more than one pass of the source works as well.
+        drag(1, 1, 11, 2);
+        for (const char* id : {"pic", "snd"}) { QCOMPARE(clip(id).start, frames(11)); QCOMPARE(clip(id).end(), frames(40)); QCOMPARE(clip(id).offset, Frame{0}); }
+        // Without looping, both end with the source again.
+        timeline->selectClip("snd"); loop->click();
+        for (const char* id : {"pic", "snd"}) { QVERIFY(!clip(id).loop); QCOMPARE(clip(id).duration, frames(4)); }
+        // The shorter source decides when the pair stops looping, whichever clip is selected.
+        for (const char* selected : {"snd", "pic"}) {
+            QVERIFY(c.edit([](Project& p) {
+                p.assets["video"].duration = 3;
+                for (auto& x : p.show.clips) { x.loop = true; x.duration = frames(20); }
+            }));
+            timeline->selectClip(selected); QVERIFY(loop->isChecked()); loop->click();
+            for (const char* id : {"pic", "snd"}) { QVERIFY(!clip(id).loop); QCOMPARE(clip(id).duration, frames(3)); }
+        }
+        // A partner that already ends inside the source keeps its length.
+        for (const char* selected : {"snd", "pic"}) {
+            QVERIFY(c.edit([](Project& p) { for (auto& x : p.show.clips) { x.loop = true; x.duration = frames(x.id == "pic" ? 2 : 20); } }));
+            timeline->selectClip(selected); QVERIFY(loop->isChecked()); loop->click();
+            for (const char* id : {"pic", "snd"}) QVERIFY(!clip(id).loop);
+            QCOMPARE(clip("pic").duration, frames(2)); QCOMPARE(clip("snd").duration, frames(3));
+        }
+        // Typing a length is limited by the shorter partner too, without an undo step when nothing changes.
+        auto* lengthField = window.findChild<QDoubleSpinBox*>("clipDuration"); QVERIFY(lengthField);
+        const auto type = [&](const char* text) { lengthField->setFocus(); lengthField->selectAll(); QTest::keyClicks(lengthField, text); QTest::keyClick(lengthField, Qt::Key_Return); };
+        for (const char* selected : {"snd", "pic"}) {
+            QVERIFY(c.edit([](Project& p) { p.assets["video"].duration = 5; for (auto& x : p.show.clips) x.duration = frames(2); })); // Sound lasts 4 s.
+            timeline->selectClip(selected); type("5");
+            for (const char* id : {"pic", "snd"}) QCOMPARE(clip(id).duration, frames(4));
+            const auto revision = c.projectRevision(); type("5"); QCOMPARE(c.projectRevision(), revision);
+            QCOMPARE(lengthField->value(), 4.);
+        }
+        c.dirty = false;
+    }
     void automationShapesRoundTripTrimAndSplit() {
         QTemporaryDir dir; Project p = demoProject(); materializeProjectMedia(p, dir.filePath("show.media"));
         auto& clip = p.show.clips[0];

@@ -878,6 +878,27 @@ private slots:
             snd.assetId = "a1"; snd.audio = pcm;
             p.show.clips = {pic, snd};
             window.controller().replace(p);
+            // Looping one linked clip loops its partner.
+            const auto looped = call(server, "apply_edits", {{"expected_revision", revision(server)},
+                {"operations", QJsonArray{QJsonObject{{"type", "clip"}, {"id", "linked-pic"}, {"fields", QJsonObject{{"loop", true}}}}}}});
+            QVERIFY(!looped["isError"].toBool());
+            for (const auto& clip : window.controller().project.show.clips) QVERIFY(clip.loop);
+            // Repeating the value on the looping half of an older, half-looped link loops the other half.
+            QVERIFY(window.controller().edit([](Project& p) { p.show.clips[1].loop = false; }));
+            const auto repaired = call(server, "apply_edits", {{"expected_revision", revision(server)},
+                {"operations", QJsonArray{QJsonObject{{"type", "clip"}, {"id", "linked-pic"}, {"fields", QJsonObject{{"loop", true}}}}}}});
+            QVERIFY(!repaired["isError"].toBool()); QVERIFY(window.controller().project.show.clips[1].loop);
+            // Looping and pulling the start out in one patch keeps automation at its show time.
+            QVERIFY(window.controller().edit([](Project& p) {
+                for (auto& clip : p.show.clips) { clip.loop = false; clip.start = frames(4); }
+                p.show.clips[0].alpha.points = {{0, 0}, {frames(1), 1}};
+            }));
+            const auto pulled = call(server, "apply_edits", {{"expected_revision", revision(server)},
+                {"operations", QJsonArray{QJsonObject{{"type", "clip"}, {"id", "linked-pic"}, {"fields", QJsonObject{
+                    {"loop", true}, {"start", static_cast<double>(frames(1))}, {"duration", static_cast<double>(frames(5))}}}}}}});
+            QVERIFY(!pulled["isError"].toBool());
+            for (const auto& clip : window.controller().project.show.clips) { QVERIFY(clip.loop); QCOMPARE(clip.start, frames(1)); QCOMPARE(clip.end(), frames(6)); }
+            QCOMPARE(window.controller().project.show.clips[0].alpha.points.back().time, frames(4));
             const QString picTrackId = QString::fromStdString(window.controller().project.show.tracks[0].id);
             const auto delTrack = call(server, "apply_edits", {
                 {"expected_revision", revision(server)},
