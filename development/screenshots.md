@@ -2,9 +2,9 @@
 
 Developer notes for the [user manual](../docs/README.md) screenshots in `docs/screenshots/`.
 
-All images were recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (branch `t3/minimalist-ui-overhaul`, SimpleAVShow 1.0.0). These are actual application renders, not mockups. The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100; dialog/control and timeline images use their own dimensions. No physical audio output or MIDI messages were started for capture.
+All images were recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). These are actual application renders, not mockups. The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100; dialog/control and timeline images use their own dimensions. No physical audio output or MIDI messages were started for capture.
 
-Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio list comes from the capture host. These images illustrate controls and state, not validation of physical routing or fullscreen display behavior. Menus, fonts, decimal separators, device names, and shortcut labels can differ on another platform.
+Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio list comes from the capture host; the device name in `07-outputs.png` was replaced with a generic one. Do the same when recapturing. These images illustrate controls and state, not validation of physical routing or fullscreen display behavior. Menus, fonts, decimal separators, device names, and shortcut labels can differ on another platform.
 
 | File | State illustrated |
 | --- | --- |

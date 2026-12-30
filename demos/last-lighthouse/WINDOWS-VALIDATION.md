@@ -1,7 +1,7 @@
 # Windows device-loopback rehearsal
 
 Build the desktop app with `-DSAV_BUILD_DEMO_VALIDATION=ON`, then build the
-`lighthouse_validation` target in Release. Run from Tim's signed-in desktop:
+`lighthouse_validation` target in Release. Run from a signed-in desktop session:
 SSH service sessions cannot host the editor or OBS capture windows. Qt's `bin/`
 and FFmpeg's `bin/` must be on `PATH`.
 
@@ -48,7 +48,4 @@ A passing `verification.json` establishes device loopback, channel isolation,
 MIDI reception and the selected transport behavior. `--virtual-device` keeps
 `hardware_audio_verified` false. Physical ASIO interfaces, analog cabling,
 external MIDI equipment and production latency still require a separate test
-with that equipment connected. Autologon configuration is separate from this
-workflow and is not verified by a rehearsal.
-
-Recorded results and remaining limits: [WINDOWS-RESULTS.md](WINDOWS-RESULTS.md).
+with that equipment connected.
