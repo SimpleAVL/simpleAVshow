@@ -22,7 +22,7 @@ Cue edits save without an apply step. **Name** and **Time** save when you press 
 - Click a flag on the timeline or an entry in the **Cues** tab to select it.
 - Drag a flag (or use the Alt+Arrow nudge shortcuts) to adjust its time.
 - Double-click a cue in the **Cues** tab to seek straight to it in edit mode.
-- Use **Playback → Previous cue** (**Ctrl+Left**) and **Next cue** (**Ctrl+Right**) to step between cues.
+- Use **Playback → Previous cue** (**Ctrl+Left**) and **Next cue** (**Ctrl+Right**) to step between cues, or jump to any cue from the [Phone remote](remote-control.md#jump-between-cues).
 - Select a cue and press **Delete** or **Backspace** (outside editing fields) to remove it.
 
 ---

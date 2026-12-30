@@ -1,5 +1,8 @@
 #include "app/RemoteServer.h"
+#include <QApplication>
+#include <QCryptographicHash>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkInterface>
 #include <QRandomGenerator>
@@ -9,7 +12,7 @@
 namespace sav {
 namespace {
 constexpr qsizetype maxHeader = 8192, maxBody = 1024;
-constexpr qint64 clientWindow = 3000;
+constexpr qint64 clientWindow = 3000, noticeWindow = 5000;
 // Unambiguous characters, in three groups of four, so the link can be typed on a phone (about 59 bits).
 QString newKey() {
     const QString alphabet = "abcdefghjkmnpqrstuvwxyz23456789"; QString key;
@@ -107,29 +110,94 @@ QStringList RemoteServer::links() const {
 int RemoteServer::clients() const {
     return static_cast<int>(std::count_if(seen_.cbegin(), seen_.cend(), [](const QElapsedTimer& t) { return !t.hasExpired(clientWindow); }));
 }
+QJsonArray RemoteServer::cueList() const {
+    std::vector<const Marker*> sorted;
+    for (const auto& marker : c_.project.show.markers) sorted.push_back(&marker);
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Marker* a, const Marker* b) { return a->time < b->time; });
+    QJsonArray result;
+    for (const auto* m : sorted)
+        result.append(QJsonObject{{"id", QString::fromStdString(m->id)}, {"name", QString::fromStdString(m->name)}, {"hold", m->hold},
+            {"midi", !m->message.empty()}, {"clock", timecode(m->time, c_.project.fps)}, {"seconds", seconds(m->time)}});
+    return result;
+}
+// Derived from the content, so it also differs after the app restarts or opens another show.
+static QString revisionOf(const QJsonArray& content) {
+    return QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(content).toJson(QJsonDocument::Compact), QCryptographicHash::Sha1).toHex().first(16));
+}
+QJsonObject RemoteServer::cues() const {
+    const auto list = cueList();
+    return {{"revision", revisionOf(list)}, {"cues", list}};
+}
 QJsonObject RemoteServer::state() const {
     const State state = c_.transport.state(); const Frame now = c_.position();
     QJsonObject result{{"title", c_.project.title}, {"state", stateName(state)}, {"clock", timecode(now, c_.project.fps)},
         {"left", countdown(c_.project.show.duration - now)}, {"show_mode", c_.showMode}, {"busy", c_.busy},
-        {"async", c_.transport.asyncVoices()}, {"problem", c_.playbackProblem}, {"status", c_.status}};
+        {"async", c_.transport.asyncVoices()}, {"problem", c_.playbackProblem},
+        {"position", seconds(now)}, {"duration", seconds(c_.project.show.duration)}, {"cues", revisionOf(cueList())}};
+    for (const bool forward : {false, true})
+        if (const auto* cue = c_.adjacentCue(forward))
+            result.insert(forward ? "jump_next" : "jump_previous", QJsonObject{{"id", QString::fromStdString(cue->id)}, {"name", QString::fromStdString(cue->name)}});
     if (const auto* next = c_.nextCue())
-        result.insert("next", QJsonObject{{"name", QString::fromStdString(next->name)}, {"hold", next->hold}, {"in", countdown(next->time - now)}});
+        result.insert("next", QJsonObject{{"id", QString::fromStdString(next->id)}, {"name", QString::fromStdString(next->name)}, {"hold", next->hold}, {"in", countdown(next->time - now)}});
+    // The phone already shows a playback problem on its own.
+    if (!notice_.isEmpty() && !noticeAge_.hasExpired(noticeWindow) && notice_ != c_.playbackProblem) result.insert("notice", notice_);
     const int held = c_.transport.heldMarker();
-    if (state == State::Held && held >= 0 && static_cast<std::size_t>(held) < c_.project.show.markers.size())
-        result.insert("hold", QString::fromStdString(c_.project.show.markers[held].name));
+    if (state == State::Held && held >= 0 && static_cast<std::size_t>(held) < c_.project.show.markers.size()) {
+        const auto& marker = c_.project.show.markers[held];
+        result.insert("hold", QString::fromStdString(marker.name)); result.insert("hold_id", QString::fromStdString(marker.id));
+    }
     return result;
 }
-bool RemoteServer::command(const QString& action, const QString& from) {
+bool RemoteServer::command(const QString& action, const QString& from, const QString& cue, bool confirmed) {
+    if (c_.busy) { notify("The computer is busy with a file."); return false; }
+    const QString by = (from.isEmpty() ? QString("Phone remote") : "Phone remote " + from) + ": ";
+    QString done, said;
+    const auto listening = connect(&c_, &Controller::message, this, [&said](const QString& text) { said = text; });
+    const bool accepted = run(action, cue, confirmed, [&](const QString& label) { done = label; c_.report(by + label); });
+    disconnect(listening);
+    // The editor's other messages, such as the audio device Play connected to, stay on the computer.
+    if (accepted) notify(done);
+    else if (!said.isEmpty()) notify(said == by + done ? done + " did not work" : said);
+    return accepted;
+}
+bool RemoteServer::run(const QString& action, const QString& cue, bool confirmed, const std::function<void(const QString&)>& log) {
     const State state = c_.effectiveState();
-    const QString by = from.isEmpty() ? QString("Phone remote") : "Phone remote " + from;
-    if (c_.busy) return false;
     if (action == "go" && state != State::Playing) {
         // Report first so a failed start's own explanation replaces it in the status bar.
-        c_.report(by + (state == State::Held ? ": Continue" : ": Play")); return c_.play();
+        log(state == State::Held ? "Continue" : "Play"); return c_.play();
     }
-    if (action == "pause" && state == State::Playing) { c_.report(by + ": Pause"); return c_.pause(); }
-    if (action == "stop") { c_.report(by + ": Stop All"); return c_.stopAll(); }
+    if (action == "pause" && state == State::Playing) { log("Pause"); return c_.pause(); }
+    if (action == "stop") { log("Stop All"); return c_.stopAll(); }
+    if (action == "cue" || action == "start") {
+        Frame target = 0; QString name = "the start";
+        if (action == "cue") {
+            const auto& markers = c_.project.show.markers;
+            const auto it = std::find_if(markers.begin(), markers.end(), [id = cue.toStdString()](const Marker& m) { return m.id == id; });
+            if (it == markers.end()) { c_.report("That cue no longer exists"); return false; }
+            target = it->time; name = QString::fromStdString(it->name);
+        }
+        if (!c_.showMode && !confirmed && (state == State::Playing || state == State::Held || c_.transport.asyncVoices())) {
+            c_.report("The show is running. Tap twice to jump."); return false;
+        }
+        if (!c_.seek(target)) return false; // It reported why, such as Show mode.
+        log("Jump to " + name); return true;
+    }
     return false;
+}
+QJsonObject RemoteServer::setShowMode(bool enabled, const QString& from, const QString& reviewed) {
+    if (enabled == c_.showMode) return {{"accepted", true}};
+    const auto refuse = [](const QString& why) { return QJsonObject{{"accepted", false}, {"problems", QJsonArray{why}}}; };
+    if (c_.busy) return refuse("The computer is busy with a file. Try again when it has finished.");
+    if (enabled) {
+        // An open dialog was opened with editing unlocked; do not lock the show underneath it.
+        if (QApplication::activeModalWidget()) return refuse("A dialog is open on the computer. Close it first.");
+        const auto problems = QJsonArray::fromStringList(showModeProblems ? showModeProblems() : c_.preflight());
+        if (!problems.isEmpty() && reviewed != revisionOf(problems))
+            return {{"accepted", false}, {"problems", problems}, {"review", revisionOf(problems)}};
+    }
+    c_.report((from.isEmpty() ? QString("Phone remote") : "Phone remote " + from) + (enabled ? ": Show mode on" : ": Show mode off"));
+    c_.setShowMode(enabled); notify(enabled ? "Show mode on" : "Show mode off");
+    return {{"accepted", true}};
 }
 
 void RemoteServer::acceptConnection() {
@@ -182,6 +250,10 @@ void RemoteServer::acceptConnection() {
                 for (auto it = seen_.begin(); it != seen_.end();) it = it->hasExpired(clientWindow) ? seen_.erase(it) : std::next(it);
                 json(state()); return;
             }
+            if (route == "/cues") {
+                if (method != "GET") { respond(405, "Method Not Allowed", {}, {}, "Allow: GET\r\n"); return; }
+                json(cues()); return;
+            }
             if (route != "/command") { respond(404, "Not Found"); return; }
             if (method != "POST") { respond(405, "Method Not Allowed", {}, {}, "Allow: POST\r\n"); return; }
             // Requiring JSON makes browsers preflight cross-site requests, which this server never approves.
@@ -194,9 +266,14 @@ void RemoteServer::acceptConnection() {
             const auto received = buffer->size() - boundary - 4;
             if (received < length) return;
             if (received != length) { respond(400, "Bad Request"); return; }
-            const auto action = QJsonDocument::fromJson(buffer->mid(boundary + 4)).object()["action"].toString();
-            if (action != "go" && action != "pause" && action != "stop") { respond(400, "Bad Request"); return; }
-            const bool accepted = command(action, socket->peerAddress().toString());
+            const auto request = QJsonDocument::fromJson(buffer->mid(boundary + 4)).object();
+            const auto action = request["action"].toString(), cue = request["cue"].toString();
+            if (!QStringList{"go", "pause", "stop", "cue", "start", "lock", "unlock"}.contains(action) || (action == "cue") == cue.isEmpty()) { respond(400, "Bad Request"); return; }
+            if (action == "lock" || action == "unlock") {
+                auto result = setShowMode(action == "lock", socket->peerAddress().toString(), request["reviewed"].toString());
+                result.insert("state", state()); json(result); return;
+            }
+            const bool accepted = command(action, socket->peerAddress().toString(), cue, request["confirmed"].toBool());
             json({{"accepted", accepted}, {"state", state()}});
         });
     }

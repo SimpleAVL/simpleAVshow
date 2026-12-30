@@ -2,7 +2,9 @@
 #include <QtTest>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QDialog>
 #include <QPushButton>
 #include <QStandardPaths>
 
@@ -93,6 +95,120 @@ private slots:
         QVERIFY(send(server, "stop").json()["state"].toObject()["show_mode"].toBool()); settle(c);
         QVERIFY(c.transport.state() != State::Held && c.transport.state() != State::Playing);
         c.busy = true; QCOMPARE(server.command("stop"), false); c.busy = false;
+    }
+    void cueNavigation() {
+        Controller c; RemoteServer server(c); QVERIFY(server.start(0));
+        const QString base = "/" + server.key();
+        const auto jump = [&](QByteArray id, bool confirmed = false) {
+            return http(server, base + "/command", "POST", "{\"action\":\"cue\",\"cue\":\"" + id + "\",\"confirmed\":" + (confirmed ? "true" : "false") + "}");
+        };
+        const auto empty = http(server, base + "/cues");
+        QCOMPARE(empty.status, 200); QVERIFY(empty.json()["cues"].toArray().isEmpty());
+        QCOMPARE(http(server, base + "/cues", "POST", "{}").status, 405);
+        auto project = demoProject();
+        // Stored out of order; listed in show order.
+        project.show.markers = {{"c", "Third", frames(30), true, MidiTiming::Arrival, {}},
+            {"a", "First", frames(10), false, MidiTiming::Arrival, {0xC0, 4}}, {"b", "Second", frames(20), true, MidiTiming::Arrival, {}}};
+        c.replace(project);
+        const auto list = http(server, base + "/cues").json(); const auto cues = list["cues"].toArray();
+        QCOMPARE(cues.size(), 3);
+        QCOMPARE(cues[0].toObject()["id"].toString(), "a"); QCOMPARE(cues[1].toObject()["id"].toString(), "b"); QCOMPARE(cues[2].toObject()["id"].toString(), "c");
+        QCOMPARE(cues[0].toObject()["hold"].toBool(), false); QCOMPARE(cues[0].toObject()["midi"].toBool(), true);
+        QCOMPARE(cues[1].toObject()["clock"].toString(), "00:00:20:00"); QCOMPARE(cues[1].toObject()["seconds"].toDouble(), 20.);
+        // State carries the list's revision, which changes only with the list.
+        QVERIFY(list["revision"].toString() != empty.json()["revision"].toString());
+        QCOMPARE(server.state()["cues"].toString(), list["revision"].toString());
+        QVERIFY(!server.state().contains("jump_previous")); QCOMPARE(server.state()["jump_next"].toObject()["id"].toString(), "a");
+        // Jumps have absolute targets: repeating one stays there.
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(jump("b").json()["accepted"].toBool()); settle(c);
+            QCOMPARE(c.position(), frames(20)); QCOMPARE(c.transport.state(), State::Paused);
+        }
+        QVERIFY(c.status.contains("Jump to Second"));
+        QCOMPARE(server.state()["cues"].toString(), list["revision"].toString());
+        // Next still names the cue at the playhead, which Play will reach; the jumps go past it.
+        QCOMPARE(server.state()["next"].toObject()["id"].toString(), "b");
+        QCOMPARE(server.state()["jump_previous"].toObject()["id"].toString(), "a"); QCOMPARE(server.state()["jump_next"].toObject()["id"].toString(), "c");
+        // Jumping away from a hold and while playing.
+        c.transport.command({Action::Play}); settle(c);
+        QCOMPARE(c.transport.state(), State::Held); QCOMPARE(server.state()["hold_id"].toString(), "b");
+        QCOMPARE(jump("a").json()["accepted"].toBool(), false); settle(c); QCOMPARE(c.transport.state(), State::Held);
+        QVERIFY(jump("a", true).json()["accepted"].toBool()); settle(c);
+        QCOMPARE(c.position(), frames(10)); QCOMPARE(c.transport.state(), State::Paused);
+        // A phone that has not yet seen the show start sends an unconfirmed jump; it must not move the show.
+        c.transport.command({Action::Play}); settle(c); const Frame playing = c.position();
+        QCOMPARE(send(server, "start").json()["accepted"].toBool(), false); QCOMPARE(jump("c").json()["accepted"].toBool(), false);
+        QVERIFY(server.state()["notice"].toString().contains("Tap twice")); settle(c);
+        QCOMPARE(c.position(), playing + 1); QCOMPARE(c.transport.state(), State::Playing);
+        QVERIFY(server.command("start", {}, {}, true)); settle(c);
+        QCOMPARE(c.transport.state(), State::Playing); QVERIFY(c.position() < frames(1));
+        // Unknown cues are refused, and a cue must accompany exactly the action that uses it.
+        QCOMPARE(jump("gone").json()["accepted"].toBool(), false); QVERIFY(c.status.contains("no longer exists"));
+        QCOMPARE(send(server, "cue").status, 400);
+        QCOMPARE(http(server, base + "/command", "POST", R"({"action":"go","cue":"a"})").status, 400);
+        // Show mode locks jumps like every other seek, but still lists the cues.
+        c.stopAll(); settle(c); const Frame parked = c.position(); c.setShowMode(true);
+        QCOMPARE(jump("b").json()["accepted"].toBool(), false); QCOMPARE(send(server, "start").json()["accepted"].toBool(), false); settle(c);
+        QCOMPARE(c.position(), parked); QVERIFY(c.status.contains("show mode", Qt::CaseInsensitive));
+        QCOMPARE(http(server, base + "/cues").json()["cues"].toArray().size(), 3);
+    }
+    void showModeToggle() {
+        Controller c; RemoteServer server(c); QVERIFY(server.start(0)); c.replace(demoProject());
+        QStringList problems; server.showModeProblems = [&] { return problems; };
+        const auto lock = [&](QString reviewed = {}) {
+            return http(server, "/" + server.key() + "/command", "POST", QJsonDocument(QJsonObject{{"action", "lock"}, {"reviewed", reviewed}}).toJson()).json();
+        };
+        // Neither direction touches a running show, and repeats keep the requested mode.
+        c.transport.command({Action::Play}); settle(c);
+        const auto epoch = c.transport.epoch(); const Frame before = c.position();
+        for (int i = 0; i < 2; ++i) { const auto reply = lock(); QVERIFY(reply["accepted"].toBool()); QVERIFY(reply["state"].toObject()["show_mode"].toBool()); QVERIFY(c.showMode); }
+        settle(c); QCOMPARE(c.transport.state(), State::Playing); QCOMPARE(c.position(), before + 1);
+        for (int i = 0; i < 2; ++i) { QVERIFY(send(server, "unlock").json()["accepted"].toBool()); QVERIFY(!c.showMode); }
+        settle(c); QCOMPARE(c.transport.state(), State::Playing); QCOMPARE(c.position(), before + 2); QCOMPARE(c.transport.epoch(), epoch);
+        // Problems are reviewed on the phone, and only the reviewed ones can be overridden.
+        problems = {"The show has unsaved changes."};
+        const auto first = lock(); QCOMPARE(first["accepted"].toBool(), false); QVERIFY(!c.showMode);
+        QCOMPARE(first["problems"].toArray(), QJsonArray::fromStringList(problems));
+        problems << "Media is missing: a.wav";
+        const auto second = lock(first["review"].toString()); QCOMPARE(second["accepted"].toBool(), false); QVERIFY(!c.showMode);
+        QCOMPARE(second["problems"].toArray().size(), 2);
+        QVERIFY(lock(second["review"].toString())["accepted"].toBool()); QVERIFY(c.showMode);
+        QVERIFY(send(server, "unlock").json()["accepted"].toBool());
+        c.busy = true; const auto busy = lock(second["review"].toString()); c.busy = false;
+        QCOMPARE(busy["accepted"].toBool(), false); QVERIFY(!busy.contains("review")); QVERIFY(!c.showMode);
+    }
+    void showModeInEditor() {
+        MainWindow window; window.show(); auto& server = window.remoteServer(); auto& c = window.controller();
+        c.replace(demoProject());
+        auto* button = window.findChild<QPushButton*>("showModeButton"); QVERIFY(button);
+        // The editor's own check for the program output applies, without opening a dialog on the computer.
+        const auto reply = server.setShowMode(true); QCOMPARE(reply["accepted"].toBool(), false);
+        QVERIFY(QJsonDocument(reply["problems"].toArray()).toJson().contains("program output is not open")); QVERIFY(!QApplication::activeModalWidget());
+        // An open dialog keeps the show unlocked.
+        QDialog dialog(&window); dialog.open(); QTRY_VERIFY(QApplication::activeModalWidget());
+        const auto refused = server.setShowMode(true, {}, reply["review"].toString());
+        QCOMPARE(refused["accepted"].toBool(), false); QVERIFY(!refused.contains("review")); QVERIFY(!c.showMode);
+        dialog.close(); QTRY_VERIFY(!QApplication::activeModalWidget());
+        QVERIFY(server.setShowMode(true, {}, reply["review"].toString())["accepted"].toBool());
+        QVERIFY(c.showMode); QVERIFY(button->isChecked());
+        QVERIFY(server.setShowMode(false)["accepted"].toBool()); QVERIFY(!c.showMode); QVERIFY(!button->isChecked());
+        c.dirty = false;
+    }
+    void noticesConfirmTaps() {
+        Controller c; RemoteServer server(c); c.replace(demoProject());
+        // The editor's own messages stay on the computer.
+        c.report("Some device · 2 channels"); QVERIFY(!server.state().contains("notice"));
+        QVERIFY(server.command("start", "10.0.0.2")); settle(c);
+        QCOMPARE(server.state()["notice"].toString(), "Jump to the start"); QVERIFY(c.status.contains("10.0.0.2: Jump to the start"));
+        c.report("Some device · 2 channels"); QCOMPARE(server.state()["notice"].toString(), "Jump to the start");
+        // Refusals say why; a tap with nothing to do says nothing new.
+        QVERIFY(!server.command("cue", {}, "gone")); QCOMPARE(server.state()["notice"].toString(), "That cue no longer exists");
+        QVERIFY(!server.command("pause")); QCOMPARE(server.state()["notice"].toString(), "That cue no longer exists");
+        QVERIFY(server.setShowMode(true, {}, server.setShowMode(true)["review"].toString())["accepted"].toBool());
+        QCOMPARE(server.state()["notice"].toString(), "Show mode on");
+        QVERIFY(!server.command("start")); QVERIFY(server.state()["notice"].toString().contains("Leave show mode"));
+        c.busy = true; QVERIFY(!server.command("stop")); c.busy = false; QVERIFY(server.state()["notice"].toString().contains("busy"));
+        QTRY_VERIFY_WITH_TIMEOUT(!server.state().contains("notice"), 7000);
     }
     void topBarButton() {
         MainWindow window; window.show();
