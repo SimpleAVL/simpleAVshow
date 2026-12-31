@@ -22,7 +22,9 @@ Before saving or exporting:
 
 ## Save a working project (`.savshow`)
 
-Choose **File → Save** (or **Save as…** for a new copy). If the project is untitled, SimpleAVShow prompts for a filename and adds `.savshow` automatically. **Save as…** with a new filename also changes the show title to that name. The first save does this only if the title is still **Untitled show**; you can change the title anytime in **Project → Project settings…**. Writes are atomic so a power cut won't leave a half-written file. Watch the status bar for **Saved …** and confirm the unsaved dot next to the title (and the `*` in the window title) disappears.
+Choose **File → Save** (or **Save as…** for a new copy). If the project is untitled, SimpleAVShow prompts for a filename and adds `.savshow` automatically. **Save as…** with a new filename also updates the show title to match that name. A first save does this only if the title is still **Untitled show**; you can change the title anytime in **Project → Project settings…**.
+
+Writes are atomic so a power cut won't leave a half-written file. Watch the status bar for **Saved …** and confirm the unsaved dot next to the title (and the `*` in the window title) disappears.
 
 ### Where your media lives after Save
 

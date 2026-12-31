@@ -12,7 +12,7 @@ SimpleAVShow includes both a built-in **Agent chat** panel powered by the **Agen
 
 The quickest way to collaborate with an AI agent is directly inside SimpleAVShow:
 
-1. Click **Agent chat** in the top bar (or choose **Project → Agent chat**, `Ctrl+Shift+A`).
+1. Click **Agent chat** in the top bar (or choose **Project → Agent chat**, **Ctrl+Shift+A** / **Command+Shift+A** on macOS).
 2. Pick an installed ACP-compatible agent from the dropdown — such as **OpenCode** (`opencode acp`), **Claude Code (ACP)** (`claude-agent-acp`), **Codex (ACP)** (`codex-acp`), **Antigravity (agy)** (`agy acp`), **Pi (pi-acp)** (`pi-acp`), or **Custom ACP command…**. *(Claude Code and Codex can run their ACP adapters via `npx` when Node.js is installed, or from a global npm install.)*
 3. Click **Connect**. SimpleAVShow automatically starts its local MCP server and attaches it to the agent session—no JSON configuration or bearer tokens to copy. *(For agents that only support stdio MCP servers, SimpleAVShow automatically bridges the connection using its built-in `--mcp-proxy` mode.)*
 4. Ask the agent to inspect the show, run preflight checks, preview a frame, or check **Allow edits & controls** to let it edit the show, manage media/files, configure outputs or phone remote, and run rehearsal playback.
@@ -95,7 +95,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 | `relink_media` | Searches a local folder recursively by file name to relink offline assets in one undo step. |
 | `configure_outputs` | Configures audio driver/device/channels/buffer, MIDI output port, audience display, or sends a single test MIDI message (stopped, outside Show mode). |
 | `configure_remote` | Starts/stops the phone remote, sets its port, or rotates its secret key (outside Show mode). |
-| `project_action` | Saves `.savshow`, saves as, exports `.savpack`, creates a new show, opens the demo, or opens an existing show/package (refuses to overwrite existing files on `save_as`/`export_package` unless `overwrite: true`, and refuses to discard unsaved edits unless `discard_unsaved: true`). |
+| `project_action` | Saves `.savshow`, saves as (a new filename also becomes the show title), exports `.savpack`, creates a new show, opens the demo, or opens an existing show/package (refuses to overwrite existing files on `save_as`/`export_package` unless `overwrite: true`, and refuses to discard unsaved edits unless `discard_unsaved: true`). |
 | `transport_control` | Rehearsal playback control (`play`, `pause`, `continue`, `stop_all`, `seek`); strictly blocked in Show mode. |
 
 ### Key conventions for agent callers

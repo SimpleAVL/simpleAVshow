@@ -1,5 +1,5 @@
 ; Windows installer (Inno Setup 6). CI passes the version and the staged package folder:
-;   ISCC.exe /DAppVersion=1.4.0 /DSourceDir=C:\path\to\dist /OC:\path\to\artifacts packaging\simpleavshow.iss
+;   ISCC.exe /DAppVersion=1.5.0 /DSourceDir=C:\path\to\dist /OC:\path\to\artifacts packaging\simpleavshow.iss
 #ifndef AppVersion
   #error Pass /DAppVersion=x.y.z
 #endif
