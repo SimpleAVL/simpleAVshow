@@ -49,5 +49,3 @@ MIDI reception and the selected transport behavior. `--virtual-device` keeps
 `hardware_audio_verified` false. Physical ASIO interfaces, analog cabling,
 external MIDI equipment and production latency still require a separate test
 with that equipment connected.
-
-Recorded results and remaining limits: [WINDOWS-RESULTS.md](WINDOWS-RESULTS.md).

@@ -37,7 +37,7 @@ Open at least eight output channels; the validation opens all sixteen BlackHole 
 
 For an actual production, patch the isolated sea/effects stems into the audience mixer along with 1–2. Outputs 3–4 are private feeds. This validation deliberately keeps stems separate so their behavior can be measured.
 
-## Coverage and evidence
+## Coverage
 
 | Capability | Concrete exercise |
 | --- | --- |
@@ -52,8 +52,6 @@ For an actual production, patch the isolated sea/effects stems into the audience
 | Stop/end | Captured silence after Stop All; no async voices after project end. |
 | Persistence | Native save/reopen, native package export/reopen, full rehearsal from the package's extracted real sources. |
 | OBS | Six audio tracks: full mix, audience score, crew guide, click, sea, effects. Stream count, decoded signal, visible/changing video are verified. |
-
-See **[VALIDATION.md](VALIDATION.md)** for the results and the measured real BlackHole, MIDI and OBS results, with separately labeled earlier software evidence.
 
 ## Reproduce the validation on macOS
 
