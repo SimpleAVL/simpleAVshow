@@ -77,7 +77,7 @@ Click any track header on the left of the timeline to inspect and configure it:
 
 To add a track, click **+ Track** above the timeline and choose **Add picture track** or **Add audio track** (also in the **Project** menu). A new picture track goes in front of the others; a new audio track goes to the bottom. For an async track, turn on **Keep playing through pauses / holds** in the inspector.
 
-To reorder tracks, drag a track header up or down; a line shows where it will land. You can also press **Alt+Up / Down** (Option+Up / Down on macOS) with the timeline focused, right-click the header, or use the **Project** menu to choose **Move track up** or **Move track down**. Clips move with their track, and each move is one Undo step.
+To reorder tracks, drag a track header up or down; a line shows where it will land. You can also press **Alt+Up / Down** (**Option+Up / Down** on macOS) with the timeline focused, right-click the header, or use the **Project** menu to choose **Move track up** or **Move track down**. Clips move with their track, and each move is one Undo step.
 
 > **Warning:** Newly added audio tracks route to outputs **1 and 2** by default. Re-route private tracks (like extra guide or click feeds) immediately so they cannot reach audience speakers.
 
@@ -90,15 +90,15 @@ To remove a track, select it and click **Delete track** in the inspector, or rig
 ## Move, trim, zoom, and seek
 
 - **Move a clip:** Drag its body left or right in time, or vertically onto another compatible track.
-- **Trim the start:** Drag the clip's left edge. This adjusts **Start** and **Source in** together while keeping the clip's end anchored in place. A looping clip keeps its **Source in** instead, so its start can be pulled out as far as you like. In a linked pair, both clips must be looping—if only one loops (which can happen in shows saved by older versions), select the other and enable **Loop source**.
+- **Trim the start:** Drag the clip's left edge. This adjusts **Start** and **Source in** together while keeping the clip's end anchored in place, with the waveform and automation staying locked to the clip content while you drag. A looping clip keeps its **Source in** instead, so its start can be pulled out as far as you like. In a linked pair, both clips must be looping—if only one loops (which can happen in shows saved by older versions), select the other and enable **Loop source**.
 - **Trim the end:** Drag the clip's right edge to change **Length**. Non-looping audio and video stop at the end of their source file; enable **Loop source** and you can drag as far as you like—for example, across a hold and the entire song after it. One long looping clip keeps playing smoothly without the jump a duplicate placed after it would cause.
 - **Move a cue:** Drag its flag along the ruler, or nudge it with the keyboard.
-- **Nudge selection:** Press **Alt+Left / Right** (Option+Left / Right on macOS) to nudge a selected clip or cue by one project frame, or **Alt+Shift+Left / Right** for one full second. Nudges stop cleanly at project boundaries.
+- **Nudge selection:** Press **Alt+Left / Right** (**Option+Left / Right** on macOS) to nudge a selected clip or cue by one project frame, or **Alt+Shift+Left / Right** (**Option+Shift+Left / Right** on macOS) for one full second. Nudges stop cleanly at project boundaries.
 - **Seek the playhead:** Click or drag in the ruler, click empty space in a track (which also selects that track), or double-click a clip in edit mode.
 
 Timeline navigation tools on the toolbar:
 - **Snap** *(on by default)* aligns drags to project frames, nearby clip edges, cue flags, the playhead, and `00:00:00:00`. Turn it off for freehand placement.
-- The zoom slider and **Ctrl+mouse wheel** (Command+wheel on macOS) magnify around the cursor; the **Zoom to fit** button next to it frames the whole show.
+- The zoom slider and **Ctrl+mouse wheel** (**Command+mouse wheel** on macOS) magnify around the cursor; the **Zoom to fit** button next to it frames the whole show.
 - **Follow** *(on by default)* keeps the playhead in view during playback. Manually scrolling horizontally temporarily pauses Follow so it doesn't fight you.
 
 > **Note:** In edit mode, you can seek even while the show is playing—and seeking alone sends neither MIDI nor HTTP. Playback from a cue triggers its arrival actions. Switch to **Show mode** during a performance to prevent accidental timeline clicks.
@@ -203,7 +203,7 @@ When you place a video that contains embedded audio onto a picture layer, Simple
 | **Edit → Paste clip at playhead** | Pastes the copied clip at the playhead onto the selected compatible track. |
 | **Edit → Duplicate clip** | Places an unlinked copy right after the selected clip (requires open space on picture layers; the show extends if the copy runs past the end). |
 | **Edit → Split clip at playhead** | Cuts a non-looping clip when the playhead sits strictly inside it. Linked partners split together at the same time, and automation flows seamlessly across the cut. |
-| **Edit → Split clips at selected cue** | Cuts every clip that crosses the selected cue, on all tracks at once, including muted and hidden ones. Select a cue flag first, or right-click it and choose **Split clips at this cue**. The status line warns when a cut lands inside a curved fade, because its shape changes. One **Undo** reverses the whole split. |
+| **Edit → Split clips at selected cue** | Cuts every non-looping clip that crosses the selected cue, on all tracks at once, including muted and hidden ones. Select a cue on the timeline or in the **Cues** tab and press **Ctrl+Shift+B** (**Command+Shift+B** on macOS), or right-click its flag on the ruler and choose **Split clips at this cue**. The status bar summarizes how many clips were split and flags any skipped loops or curved fades whose shape changed. One **Undo** reverses the whole split. |
 | **Edit → Unlink clip** | Detaches all clips sharing a link. |
 | **Edit → Delete selected clip / cue** | Removes the selection (and any linked partners). |
 

@@ -1,4 +1,4 @@
-SimpleAVShow 1.4.0 — native show editor and playback engine
+SimpleAVShow 1.5.0 — native show editor and playback engine
 
 Windows: run SimpleAVShow-windows-x86_64-setup.exe, or extract the entire
        portable ZIP and run SimpleAVShow.exe in the extracted folder.
