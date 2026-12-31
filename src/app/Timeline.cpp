@@ -598,6 +598,16 @@ void Timeline::paintEvent(QPaintEvent* event) {
     // Keyboard focus is visible, so arrow-key navigation has an obvious target.
     if (hasFocus()) { p.setPen(QPen(theme::accent, 1.5)); p.setBrush(Qt::NoBrush); p.drawRect(QRectF(viewport()->rect()).adjusted(1, 1, -1, -1)); }
 }
+int Timeline::markerAt(QPointF pos) const {
+    if (pos.x() < header || pos.y() < 29 || pos.y() >= ruler) return -1;
+    // Flags extend 10 px to the right of their time; among close neighbours the nearest flag wins.
+    const auto& markers = c_.project.show.markers; int found = -1; double nearest = 0;
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        const double x = xAt(markers[i].time), distance = std::abs(x + 5 - pos.x());
+        if (std::abs(x - pos.x()) < 12 && (found < 0 || distance < nearest)) { found = static_cast<int>(i); nearest = distance; }
+    }
+    return found;
+}
 void Timeline::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) return;
     cancelDrag();
@@ -627,14 +637,11 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
         }
         return;
     }
-    if (press_.y() >= 29 && press_.y() < ruler) {
-        for (std::size_t i = 0; i < c_.project.show.markers.size(); ++i) {
-            const auto& marker = c_.project.show.markers[i];
-            if (std::abs(xAt(marker.time) - press_.x()) >= 12) continue;
-            selectMarker(QString::fromStdString(marker.id));
-            if (c_.canEdit(false)) { dragMarker_ = static_cast<int>(i); dragMarkerId_ = marker.id; dragStart_ = marker.time; }
-            return;
-        }
+    if (const int index = markerAt(press_); index >= 0) {
+        const auto& marker = c_.project.show.markers[index];
+        selectMarker(QString::fromStdString(marker.id));
+        if (c_.canEdit(false)) { dragMarker_ = index; dragMarkerId_ = marker.id; dragStart_ = marker.time; }
+        return;
     }
     if (press_.y() < ruler) {
         const Frame target = snap(dragTime_, {}, false);
@@ -863,10 +870,17 @@ void Timeline::contextMenuEvent(QContextMenuEvent* event) {
         auto* insert = menu.addAction("Insert time…");
         auto* remove = menu.addAction("Remove time…");
         auto* gap = menu.addAction("Close gap…");
+        QAction* split = nullptr; QString cue;
+        if (const int index = markerAt(event->pos()); index >= 0) {
+            const auto& marker = c_.project.show.markers[index]; cue = QString::fromStdString(marker.id);
+            menu.addSection(QString::fromStdString(marker.name).replace('&', "&&"));
+            split = menu.addAction("Split clips at this cue");
+        }
         auto* chosen = menu.exec(event->globalPos());
         if (!chosen || c_.projectRevision() != rev) return;
         // A click inside a narrow gap may snap onto the clip just outside it.
-        if (chosen == gap) editTime(TimeEdit::CloseGap, raw);
+        if (chosen == split) { selectMarker(cue); emit splitAtCueRequested(); }
+        else if (chosen == gap) editTime(TimeEdit::CloseGap, raw);
         else if (chosen == insert || chosen == remove) editTime(chosen == insert ? TimeEdit::Insert : TimeEdit::Remove, at);
         return;
     }

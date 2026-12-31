@@ -33,6 +33,8 @@ signals:
     void zoomChanged(double pixelsPerSecond);
     // Right-click in the header column; onTrack tells whether it selected a track or hit empty space.
     void trackMenuRequested(QPoint globalPos, bool onTrack);
+    // Split the clips crossing the cue that was just selected from its flag's menu.
+    void splitAtCueRequested();
 protected:
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
@@ -105,6 +107,8 @@ private:
     // Point within reach of pos, else the segment under it and whether pos is on the line.
     CurveHit curveHit(const Clip& clip, QPointF pos) const;
     int clipAt(QPointF pos) const;
+    // The cue whose flag is under pos, or -1.
+    int markerAt(QPointF pos) const;
     void commitCurve(const std::string& id, int property, const Envelope& curve);
 };
 }

@@ -265,6 +265,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
         if (c_.edit([=](Project& p) { p.show.clips.push_back(copy); })) timeline_->selectClip(QString::fromStdString(copy.id));
     });
     edit->addAction("Split clip at playhead", QKeySequence("Ctrl+B"), this, &MainWindow::splitClip);
+    edit->addAction("Split clips at selected cue", QKeySequence("Ctrl+Shift+B"), this, &MainWindow::splitAtCue);
     edit->addAction("Unlink clip", this, [this] {
         const auto* clip = selectedClip(); if (!clip || clip->link.empty() || !c_.canEdit()) { if (clip && clip->link.empty()) c_.report("This clip is not linked"); return; }
         const auto link = clip->link;
@@ -461,6 +462,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(timeline_, &Timeline::selectionChanged, this, [this] { if (source_->active()) showSource(); });
     connect(timeline_, &Timeline::assetDropped, this, &MainWindow::placeAsset);
     connect(timeline_, &Timeline::trackMenuRequested, this, &MainWindow::showTrackMenu);
+    connect(timeline_, &Timeline::splitAtCueRequested, this, &MainWindow::splitAtCue);
     connect(timeline_, &Timeline::curvePropertyRequested, this, [this](int property) { curveProperty_->setCurrentIndex(property); });
     // Transport: Play is the one primary action; Stop All sits apart so a hurried press cannot hit it.
     auto* transportBar = new QWidget; auto* controls = new QHBoxLayout(transportBar); controls->setContentsMargins(16, 9, 16, 9); controls->setSpacing(0);
@@ -617,7 +619,7 @@ void MainWindow::buildInspector() {
     });
     // Cue panel.
     auto* cuePage = new QWidget; auto* cueLayout = new QVBoxLayout(cuePage); cueLayout->setContentsMargins(0, 0, 0, 0);
-    auto* cueForm = formLayout(); markerName_ = new QLineEdit; markerTime_ = new TimeSpin(c_.project.fps, 0); markerHold_ = new QCheckBox("Hold until Space");
+    auto* cueForm = formLayout(); markerName_ = new QLineEdit; markerTime_ = new TimeSpin(c_.project.fps, 0); markerHold_ = new QCheckBox("Hold until Space"); markerTime_->setObjectName("markerTime");
     markerHold_->setToolTip("Playback stops at this cue; Space (or Continue) resumes it.");
     addFormRow(cueForm, "Name", markerName_); addFormRow(cueForm, "Time", markerTime_); cueForm->addRow(markerHold_); cueLayout->addLayout(cueForm);
     cueTiming_ = new QComboBox; cueTiming_->addItems({"At this cue", "After continuing the hold"});
@@ -1056,6 +1058,18 @@ void MainWindow::splitClip() {
     const std::string id = clip->id;
     std::string second;
     if (c_.edit([&](Project& p) { second = splitLinked(p, id, time); })) timeline_->selectClip(QString::fromStdString(second));
+}
+void MainWindow::splitAtCue() {
+    if (!c_.canEdit()) return;
+    commitInspector(); // A cue time still being typed decides where to cut.
+    const auto* marker = selectedMarker(); if (!marker) { c_.report("Select a cue to split the clips that cross it"); return; }
+    const Frame time = marker->time; const auto name = QString::fromStdString(marker->name);
+    SplitCount count;
+    if (!c_.edit([&](Project& p) { count = splitAllClips(p, time); })) return;
+    auto message = QString("Split %1 clip%2 at “%3”.").arg(QString::number(count.split), count.split == 1 ? "" : "s", name);
+    if (count.looping) message += QString(" Left %1 looping or linked clip%2 whole.").arg(count.looping).arg(count.looping == 1 ? "" : "s");
+    if (count.reshaped) message += QString(" Curved fades changed shape on %1 clip%2; check them or undo.").arg(count.reshaped).arg(count.reshaped == 1 ? "" : "s");
+    c_.report(message);
 }
 void MainWindow::nudge(int step) {
     if (!c_.canEdit()) return;

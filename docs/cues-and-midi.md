@@ -23,6 +23,7 @@ Checkboxes and dropdowns save to the cue immediately. Press **Enter** or leave a
 - Drag a flag (or press **Alt+Left / Right**, or **Option+Left / Right** on macOS) to adjust its time.
 - Double-click a cue in the **Cues** tab to seek straight to it in edit mode.
 - Use **Playback → Previous cue** (**Ctrl+Left** / **Command+Left**) and **Next cue** (**Ctrl+Right** / **Command+Right**) in edit mode to step between cues, or jump to any cue from the [Phone remote](remote-control.md#jump-between-cues).
+- Right-click a flag and choose **Split clips at this cue** (or select it and press **Ctrl+Shift+B** / **Command+Shift+B**) to [cut every clip that crosses it](editing-a-show.md#copy-duplicate-split-and-delete).
 - Select a cue and press **Delete** or **Backspace** (outside editing fields) to remove it.
 
 ---
