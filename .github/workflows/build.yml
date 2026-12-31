@@ -2,42 +2,87 @@ name: Native build and tests
 on:
   push:
     branches: [main]
-    # Version tags run the full build and then publish a GitHub release (see the release job).
+    # A push to main with a new project version publishes a release (see the release job).
+    # Tags remain for prereleases (vX.Y.Z-suffix) and manual releases.
     tags: ['v*']
   pull_request:
     branches: [main]
+    # Drafts skip every job; marking one ready for review starts the checks.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 concurrency:
   group: native-build-${{ github.event_name }}-${{ github.ref }}
-  # Cancel outdated PR/main runs; tags and manual runs have separate groups and finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  # Cancel outdated PR runs. A main run may be publishing a release, so it finishes; only the newest
+  # push waits behind it. A replaced release run is safe: the next commit still has the unreleased version.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   changes:
     name: Classify changes
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       build: ${{ steps.filter.outputs.build }}
-      package: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
+      package: ${{ github.event_name == 'workflow_dispatch' || steps.version.outputs.release == 'true' }}
+      release: ${{ steps.version.outputs.release }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+      - name: Check for a new version to release
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -nE 's/^project\(SimpleAVShow VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          release=false
+          tag="v$version"
+          new=false
+          if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then new=true; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # vX.Y.Z publishes that version; vX.Y.Z-suffix publishes a prerelease of it.
+            if [[ "$GITHUB_REF_NAME" != "$tag" && "$GITHUB_REF_NAME" != "$tag-"* ]]; then
+              echo "Tag $GITHUB_REF_NAME does not match the project version $version in CMakeLists.txt." >&2
+              exit 1
+            fi
+            tag=$GITHUB_REF_NAME
+            release=true
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$new" == true ]]; then
+            release=true
+          fi
+          # Check version bumps on the pull request too: merging one publishes it.
+          if [[ "$new" == true || "$release" == true ]]; then
+            if ! grep -q "^SimpleAVShow ${version//./\\.} " packaging/README.txt; then
+              echo "packaging/README.txt does not name version $version." >&2
+              exit 1
+            fi
+            if [[ "$(jq -r '."version-string" // .version // ."version-semver"' vcpkg.json)" != "$version" ]]; then
+              echo "vcpkg.json does not have version $version." >&2
+              exit 1
+            fi
+            if ! grep -qF "$version" packaging/release-notes.md; then
+              echo "packaging/release-notes.md does not mention version $version." >&2
+              exit 1
+            fi
+          fi
+          echo "version=$version tag=$tag release=$release"
+          { echo "release=$release"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
       - name: Decide whether native builds are needed
         id: filter
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
+          RELEASE: ${{ steps.version.outputs.release }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          # Tags/manual runs always validate and package, including docs-only releases.
+          # Releases/manual runs always validate and package, including docs-only releases.
           # If the comparison is unavailable (e.g. a new branch), build conservatively.
           build=true
-          if [[ "$EVENT_NAME" != workflow_dispatch && "$REF" != refs/tags/v* && -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+          if [[ "$EVENT_NAME" != workflow_dispatch && "$RELEASE" != true && -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
             revisions=("$BASE_SHA" "$HEAD_SHA")
             if [[ "$EVENT_NAME" == pull_request ]]; then
               revisions=("$BASE_SHA...$HEAD_SHA")
@@ -62,7 +107,8 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [windows-2022, macos-15, ubuntu-24.04]
+        # No macOS here: its runners are scarce and would hold up every app build. The macos job runs these tests.
+        os: [windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -202,7 +248,7 @@ jobs:
           path: artifacts/SimpleAVShow-linux-x86_64.AppImage
           if-no-files-found: error
   windows:
-    # Windows is the show platform: build/test code changes on PRs too; package on tags/manual runs.
+    # Windows is the show platform: build/test code changes on PRs too; package on releases/manual runs.
     needs: [changes, core]
     if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
@@ -324,10 +370,11 @@ jobs:
             artifacts/SimpleAVShow-windows-x86_64-portable.zip
           if-no-files-found: error
   ci:
-    name: CI
+    # Drafts must not report a skipped (= passing) "CI" check that could satisfy the merge requirement.
+    name: ${{ github.event.pull_request.draft && 'CI (not run for drafts)' || 'CI' }}
     needs: [changes, core, tsan, linux, macos, windows]
     # A required check must fail when a dependency fails or is unexpectedly skipped.
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -367,27 +414,21 @@ jobs:
           fi
   release:
     name: Release
-    # Runs only for version tags, after every build/test job (and the CI gate) succeeded.
-    needs: ci
+    # Runs for a new project version on main or a version tag, after the CI gate succeeded.
+    needs: [changes, ci]
     timeout-minutes: 10
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.changes.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.changes.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Check the tag matches the project version
+      - name: Read the project version
         run: |
           version=$(sed -nE 's/^project\(SimpleAVShow VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
-          # vX.Y.Z publishes that version; vX.Y.Z-suffix publishes a prerelease of it.
-          if [[ "$GITHUB_REF_NAME" != "v$version" && "$GITHUB_REF_NAME" != "v$version-"* ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match the project version $version in CMakeLists.txt." >&2
-            exit 1
-          fi
-          if ! grep -q "^SimpleAVShow $version " packaging/README.txt; then
-            echo "packaging/README.txt does not name version $version." >&2
-            exit 1
-          fi
+          test -n "$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -406,17 +447,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          commit=$(git rev-parse HEAD)
           prerelease=()
           title="SimpleAVShow $VERSION"
           # 0.x versions and suffixed tags are development prereleases.
-          if [[ "$VERSION" == 0.* || "$GITHUB_REF_NAME" == *-* ]]; then
+          if [[ "$VERSION" == 0.* || "$TAG" == *-* ]]; then
             prerelease=(--prerelease)
             title="$title — development prerelease"
           fi
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+          # Never replace the assets of a version that was released from another commit.
+          if released=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2> /dev/null) && [[ "$released" != "$commit" ]]; then
+            echo "$TAG already exists at $released." >&2
+            exit 1
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
             # A re-run refreshes the assets and notes of the existing release.
-            gh release upload "$GITHUB_REF_NAME" release/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --notes-file packaging/release-notes.md
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --draft=false --target "$commit" --notes-file packaging/release-notes.md
           else
-            gh release create "$GITHUB_REF_NAME" release/* "${prerelease[@]}" --verify-tag --title "$title" --notes-file packaging/release-notes.md
+            # Creates the tag on this commit unless a tag push started the run.
+            gh release create "$TAG" release/* "${prerelease[@]}" --target "$commit" --title "$title" --notes-file packaging/release-notes.md
           fi
