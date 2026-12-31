@@ -3199,6 +3199,34 @@ private slots:
         QVERIFY(c.project.show.clips[0].end() > frames(11)); QCOMPARE(c.project.show.duration, c.project.show.clips[0].end());
         c.dirty = false;
     }
+    void timelineDragPreviewMatchesTheCommittedEdit() {
+        Controller c; auto project = newProject(); project.show.clips.clear(); project.show.markers.clear(); project.assets.clear();
+        project.show.tracks = {{"one", "One", false, false, false, 1, 0, 0, 1}, {"two", "Two", false, false, false, 1, 0, 0, 1}}; project.show.duration = frames(60);
+        auto audio = std::make_shared<AudioData>(); audio->samples.resize(static_cast<std::size_t>(frames(10)) * 2);
+        for (std::size_t i = 0; i < audio->samples.size(); ++i) audio->samples[i] = static_cast<float>(i) / static_cast<float>(audio->samples.size());
+        MediaAsset asset; asset.id = "tone"; asset.name = "Tone"; asset.audio = audio; project.assets.insert(asset.id, asset);
+        Clip clip; clip.id = "a"; clip.assetId = "tone"; clip.audio = audio; clip.link = "pair"; clip.start = frames(2); clip.offset = frames(1); clip.duration = frames(8);
+        clip.volume.points = {{0, 0}, {frames(4), 1}}; project.show.clips.push_back(clip);
+        clip.id = "b"; clip.track = 1; project.show.clips.push_back(clip);
+        c.replace(project); Timeline timeline(c); timeline.resize(900, 300); timeline.show(); QVERIFY(QTest::qWaitForWindowExposed(&timeline));
+        timeline.snapping = false; timeline.setZoom(50); timeline.horizontalScrollBar()->setValue(0); timeline.selectClip("a"); auto* view = timeline.viewport();
+        auto send = [&](QEvent::Type type, int x, Qt::MouseButtons buttons) {
+            QMouseEvent e(type, QPointF(x, 70), view->mapToGlobal(QPointF(x, 70)), Qt::LeftButton, buttons, Qt::NoModifier); QApplication::sendEvent(view, &e);
+        };
+        // The clip spans x 290 to 690. Trim its start in and out, move it, and trim its end.
+        for (const auto& [from, to] : {std::pair{292, 392}, {292, 262}, {600, 640}, {688, 588}}) for (const bool loop : {false, true}) {
+            QVERIFY(c.edit([&](Project& p) { for (auto& x : p.show.clips) x.loop = loop; }));
+            send(QEvent::MouseButtonPress, from, Qt::LeftButton); send(QEvent::MouseMove, (from + to) / 2, Qt::LeftButton); send(QEvent::MouseMove, to, Qt::LeftButton);
+            const QImage preview = view->grab().toImage(); send(QEvent::MouseButtonRelease, to, Qt::NoButton);
+            const auto& edited = c.project.show.clips[0]; const Frame moved = frames((to - from) / 50.);
+            if (from == 292) {
+                QCOMPARE(edited.start, frames(2) + moved); QCOMPARE(edited.end(), frames(10)); QCOMPARE(edited.offset, frames(1) + (loop ? 0 : moved));
+            }
+            QCOMPARE(preview, view->grab().toImage());
+            c.undo(); c.undo();
+        }
+        c.dirty = false;
+    }
     void timelineTrimStopsAtNonLoopingSourceEnd() {
         Controller c; auto project = newProject(); project.show.clips.clear(); project.show.markers.clear(); project.assets.clear();
         project.show.tracks = {{"audio", "Audio", false, false, false, 1, 0, 0, 1}}; project.show.duration = frames(60);

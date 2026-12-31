@@ -447,16 +447,19 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.drawLine(QPointF(xAt(marker.time), ruler), QPointF(xAt(marker.time), viewport()->height()));
     }
     for (std::size_t index = 0; index < show.clips.size(); ++index) {
-        const auto& clip = show.clips[index]; QRectF rect = clipRect(clip);
+        const auto& original = show.clips[index]; std::optional<Clip> ghost;
+        // Retimed as on release, so a start trim uncovers later source and leaves the rest of the clip in place.
         if (!rippleTrim_ && dragging_ && dragClip_ == static_cast<int>(index)) {
-            Clip ghost = clip; ghost.start = dragStart_; ghost.duration = dragDuration_; ghost.track = dragTrack_; rect = clipRect(ghost);
-        } else if (!rippleTrim_ && dragging_ && dragClip_ >= 0 && !clip.link.empty() && clip.link == show.clips[dragClip_].link) {
+            ghost = original; ghost->track = dragTrack_; retime(*ghost, dragStart_, dragDuration_, dragOffset_);
+        } else if (!rippleTrim_ && dragging_ && dragClip_ >= 0 && !original.link.empty() && original.link == show.clips[dragClip_].link) {
             // Linked partners follow the drag on their own tracks.
             const auto& dragged = show.clips[dragClip_];
-            Clip ghost = clip; ghost.start += dragStart_ - dragged.start; ghost.duration += dragDuration_ - dragged.duration; rect = clipRect(ghost);
+            ghost = original; retime(*ghost, original.start + dragStart_ - dragged.start, original.duration + dragDuration_ - dragged.duration,
+                                     original.offset + dragOffset_ - dragged.offset);
         }
+        const auto& clip = ghost ? *ghost : original; const QRectF rect = clipRect(clip);
         if (!rect.intersects(QRectF(header, ruler, viewport()->width() - header, viewport()->height() - ruler) & QRectF(area))) continue;
-        const auto& track = show.tracks[clip.track]; const QColor color = trackColor(track);
+        const auto& track = show.tracks[original.track]; const QColor color = trackColor(track);
         const bool selected = clip.id == selectedClip.toStdString();
         p.setPen(selected ? QPen(theme::text, 1.5) : Qt::NoPen);
         p.setBrush(track.muted ? QColor("#222428") : color.darker(260)); p.drawRoundedRect(rect.adjusted(.5, .5, -.5, -.5), 4, 4);
