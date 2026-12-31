@@ -72,7 +72,16 @@ public:
         QFont title = option.font; title.setPixelSize(12); title.setWeight(QFont::Medium);
         QFont sub = option.font; sub.setPixelSize(11);
         const QFontMetrics tm(title), sm(sub);
-        int y = r.top() + 7; const int left = r.left() + 12, width = r.width() - 24;
+        int left = r.left() + 12;
+        const auto icon = index.data(Qt::DecorationRole).value<QIcon>();
+        if (!icon.isNull()) {
+            const auto size = lines.size() == 1 ? QSize(18, 18) : option.decorationSize;
+            icon.paint(p, QRect(left, r.top() + (r.height() - size.height()) / 2, size.width(), size.height()));
+            left += size.width() + 10;
+        }
+        const int height = tm.height() + (int(lines.size()) - 1) * (sm.height() + 1);
+        int y = r.top() + (r.height() - height) / 2;
+        const int width = std::max(0, r.right() + 1 - left - 12);
         p->setFont(title); p->setPen(foreground.isValid() ? foreground.value<QBrush>().color() : text);
         p->drawText(QRect(left, y, width, tm.height()), Qt::AlignLeft | Qt::AlignVCenter, tm.elidedText(lines.value(0), Qt::ElideRight, width));
         y += tm.height() + 1; p->setFont(sub);
@@ -85,7 +94,9 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QFont title = option.font; title.setPixelSize(12); QFont sub = option.font; sub.setPixelSize(11);
         const int extra = static_cast<int>(index.data(Qt::DisplayRole).toString().count('\n'));
-        return {200, 14 + QFontMetrics(title).height() + 1 + extra * (QFontMetrics(sub).height() + 1)};
+        const int textHeight = 15 + QFontMetrics(title).height() + extra * (QFontMetrics(sub).height() + 1);
+        const int iconHeight = extra ? option.decorationSize.height() : 18;
+        return {200, std::max(textHeight, iconHeight + 14)};
     }
 };
 }
@@ -224,8 +235,13 @@ QIcon icon(Icon kind, const QColor& color, int size) {
     case Icon::Chat: { QPainterPath path; path.addRoundedRect(QRectF(1.75, 2.25, 12.5, 9), 2.5, 2.5); p.drawPath(path);
         p.setBrush(color); p.setPen(Qt::NoPen); p.drawPolygon(QPolygonF{QPointF(4.5, 10.5), QPointF(4.5, 14.5), QPointF(8.5, 10.5)}); break; }
     case Icon::Close: p.drawLine(QPointF(4, 4), QPointF(12, 12)); p.drawLine(QPointF(12, 4), QPointF(4, 12)); break;
-    case Icon::Folder: { QPainterPath path; path.moveTo(1.75, 4); path.lineTo(1.75, 13); path.lineTo(14.25, 13); path.lineTo(14.25, 5.5); path.lineTo(7.5, 5.5);
-        path.lineTo(6, 3.25); path.lineTo(2.5, 3.25); path.closeSubpath(); p.drawPath(path); break; }
+    case Icon::Folder: case Icon::NewFolder: {
+        QPainterPath path; path.moveTo(1.75, 4); path.lineTo(1.75, 13); path.lineTo(14.25, 13); path.lineTo(14.25, 5.5); path.lineTo(7.5, 5.5);
+        path.lineTo(6, 3.25); path.lineTo(2.5, 3.25); path.closeSubpath(); p.drawPath(path);
+        if (kind == Icon::NewFolder) { p.drawLine(8, 7, 8, 11); p.drawLine(6, 9, 10, 9); }
+        break;
+    }
+    case Icon::Up: p.drawLine(8, 3, 8, 13); p.drawPolyline(QPolygonF{{3, 8}, {8, 3}, {13, 8}}); break;
     case Icon::ChevronDown: p.drawPolyline(QPolygonF{QPointF(4.5, 6.5), QPointF(8, 10), QPointF(11.5, 6.5)}); break;
     case Icon::Fit: p.drawLine(QPointF(2, 3.5), QPointF(2, 12.5)); p.drawLine(QPointF(14, 3.5), QPointF(14, 12.5)); p.drawLine(QPointF(4.5, 8), QPointF(11.5, 8));
         p.drawPolyline(QPolygonF{QPointF(6.5, 6), QPointF(4.5, 8), QPointF(6.5, 10)}); p.drawPolyline(QPolygonF{QPointF(9.5, 6), QPointF(11.5, 8), QPointF(9.5, 10)}); break;

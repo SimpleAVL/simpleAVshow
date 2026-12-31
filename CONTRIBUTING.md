@@ -88,6 +88,8 @@ They cover hold boundaries, async looping/finish, pause/resume, seeks, MIDI and 
 
 The Qt suite (`app_tests`, built with the app) adds media decoding and caching, direct WAV streaming, video seeks, project and package round-trips, malformed input, undo/redo, Show-mode UI, device selection, and the MIDI cue editor. The FFmpeg CLI generates its fixtures; media tests skip when it is not on PATH.
 
+`media_pool_tests` exercises bin editing and persistence, thumbnails, source playback, seeking and isolation from the program picture and cues. Set `SAV_TEST_AUDIO_DEVICE=1` to include a silent source-to-show playback test on the default audio device. For the drag-and-drop test, run `QT_QPA_PLATFORM=minimal build/media_pool_tests dragToBinAndTimeline`. Qt's offscreen plugin skips the drag loop.
+
 `http_cue_tests` runs an isolated loopback receiver for JSON delivery, SimpleAUHost health checks, bearer token isolation, Tune ordering, cancellation and timeout checks. It also checks Outputs, the cue editor, persistence and, on macOS, simultaneous delivery to a temporary virtual MIDI port. It needs no running SimpleAUHost, real token or physical MIDI device.
 
 On a Windows desktop with two extended displays, run the opt-in audience-display check using the native Qt platform plugin:

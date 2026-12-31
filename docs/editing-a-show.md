@@ -26,7 +26,30 @@ The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, M4A, MP4, MOV, MKV, WE
 
 To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter by **All**, **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Each media item also shows how many clips currently use it. Your chosen sort order and direction are remembered across sessions. In Show mode the text filter is locked so **Space** always stays Play / Pause.
 
-To put an item on the timeline, **drag it from Media onto a compatible track**, or select a track header, place the playhead, and **double-click** the item.
+### Organize media in bins
+
+Bins are folders inside the show. Moving an item between bins leaves its file on disk and all of its timeline clips in place.
+
+1. Click the **folder with a plus** beside the bin selector. Enter a name and choose **Create bin**. The new bin opens. Repeat inside it to create a sub-bin.
+2. Import files directly into the open bin. To organize existing items, drag them onto a bin or right-click and choose **Move to bin**. Use **Shift** for a range or **Ctrl** (**Command** on macOS) for separate items. Choose **Media pool** as the destination to move items back to the top level.
+3. Double-click a bin to open it. Use the up arrow to go up one level or the selector to jump to a bin. **All media** shows files from every bin in a single list. Searches and type filters include sub-bins.
+4. Right-click a bin to rename, move, or remove it. Removing a bin moves its contents, including sub-bins, up one level. **Undo** restores the bin.
+
+### Preview a source
+
+Click a single item in **Media**. The center monitor switches to **Source** and opens the original file paused. Stills show the whole picture. Audio files show a waveform. Video files show their own picture and can play their embedded sound.
+
+![Media bins, thumbnails and a selected video in the Source monitor](screenshots/01-source-monitor.png)
+
+**Check the output before listening.** Source audio starts on **Out 1 + 2** on a stereo device. Those channels may feed house speakers. Choose a headphone pair or **Muted** for a private guide or click. Source uses the audio device in **Outputs** and bypasses timeline routing, mutes and automation. The fullscreen audience display always shows **Program**.
+
+Use the **Play** button beneath the source to play or pause it, or press **Enter** with the item selected in the Media list. Drag the slider or click the waveform to seek. The square **Stop** button rewinds the source. These controls leave the show playhead and cues alone.
+
+Click **Program** or select a timeline clip to return to the show. **Space** and the bottom **Play** button always control the show outside editing fields. Starting or seeking the show, using **Stop All**, or entering **Show mode** closes the preview. If Source is unavailable, stop the show and leave Show mode first.
+
+### Place media on the timeline
+
+**Drag an item from Media onto a compatible track**, or select a track header, place the playhead, and **double-click** the item. Previewing partway through a file leaves its starting point unchanged.
 
 | Media type | Where it goes |
 | --- | --- |

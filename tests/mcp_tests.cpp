@@ -107,6 +107,26 @@ private slots:
         c.transport.command({Action::Play}); c.transport.render(nullptr, 0, 0);
         QVERIFY(edits(server, batch)["isError"].toBool()); c.stopAll();
     }
+    void agentEditsPreserveMediaBins() {
+        Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
+        auto p = demoProject();
+        p.bins.insert("act", MediaBin{"Act 1", {}});
+        p.bins.insert("fx", MediaBin{"Effects", "act"});
+        p.assets["demo-click"].binId = "fx";
+        c.replace(p);
+        const QJsonObject change{{"type", "project"}, {"fields", QJsonObject{{"title", "New title"}}}};
+        QVERIFY(!edits(server, {change})["isError"].toBool());
+        QCOMPARE(c.project.title, QString("New title")); QVERIFY(c.project.bins == p.bins);
+        QCOMPARE(c.project.assets.value("demo-click").binId, QString("fx"));
+        const auto project = call(server, "get_show")["structuredContent"].toObject()["project"].toObject();
+        QCOMPARE(project["bins"].toArray(), projectJson(p)["bins"].toArray());
+        QString bin;
+        for (const auto& entry : project["assets"].toArray()) {
+            auto asset = entry.toObject();
+            if (asset["id"] == "demo-click") bin = asset["bin"].toString();
+        }
+        QCOMPARE(bin, QString("fx"));
+    }
     void markerRequestsPreserveMidiAndValidateAtomically() {
         Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
         const QJsonArray requests{QJsonObject{{"method", "POST"}, {"url", "http://127.0.0.1:52719/api/v1/actions/tune/enabled"},
@@ -504,6 +524,8 @@ private slots:
             MediaAsset off1; off1.id = "off-1"; off1.name = "stage.png"; off1.path = "/missing/stage.png"; off1.offline = true; off1.problem = "Missing";
             MediaAsset off2; off2.id = "off-2"; off2.name = "act1-dup"; off2.path = "/missing/act1/dup.png"; off2.offline = true; off2.problem = "Missing";
             MediaAsset off3; off3.id = "off-3"; off3.name = "other-dup"; off3.path = "/missing/other/dup.png"; off3.offline = true; off3.problem = "Missing";
+            p.bins.insert("b", MediaBin{"Projections", {}});
+            off1.binId = "b";
             p.assets.insert(off1.id, off1);
             p.assets.insert(off2.id, off2);
             p.assets.insert(off3.id, off3);
@@ -516,6 +538,7 @@ private slots:
         QCOMPARE(relinkInfo["remaining_offline"].toInt(), 1);
         QCOMPARE(relinkInfo["ambiguous"].toArray().size(), 1);
         QVERIFY(!window.controller().project.assets["off-1"].offline);
+        QCOMPARE(window.controller().project.assets["off-1"].binId, QString("b"));
         QVERIFY(!window.controller().project.assets["off-2"].offline);
         QVERIFY(window.controller().project.assets["off-2"].path.endsWith("act1/dup.png"));
         QVERIFY(window.controller().project.assets["off-3"].offline);
