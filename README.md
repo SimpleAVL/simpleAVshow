@@ -62,3 +62,4 @@ Each release includes `SimpleAVShow-<version>-source.tar.gz` alongside the binar
 - **FFmpeg:** macOS (Homebrew) and Linux (Ubuntu) packages bundle GPL-configured builds; Windows bundles BtbN's LGPL build pinned in [packaging/ffmpeg-windows.json](packaging/ffmpeg-windows.json).
 - **ASIO (Windows):** RtAudio is built via the overlay port in [ports/rtaudio](ports/rtaudio) against Steinberg's ASIO SDK 2.3.4 under its GPLv3 option (replacing the older proprietary SDK copies bundled in RtAudio). *"ASIO" is a trademark of Steinberg Media Technologies GmbH.*
 - **Qt** (LGPLv3), **RtAudio** and **RtMidi** (MIT), and **libarchive** (BSD) are shipped as replaceable shared libraries.
+- **Windows installer:** Built with [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan, under the [Inno Setup License](https://jrsoftware.org/files/is/license.txt).
