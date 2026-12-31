@@ -564,7 +564,7 @@ private slots:
         QVERIFY(!call(server, "project_action", {{"action", "new_show"}, {"expected_revision", revision(server)}})["isError"].toBool());
         QVERIFY(window.controller().project.show.clips.empty());
         QVERIFY(!call(server, "project_action", {{"action", "open_project"}, {"path", showPath}, {"expected_revision", revision(server)}})["isError"].toBool());
-        QCOMPARE(window.controller().project.title, QString("The opening scene"));
+        QCOMPARE(window.controller().project.title, QString("agent-show"));
 
         // Simulate colliding basenames: unique relative suffix relinks, ambiguous stays offline and is reported.
         QVERIFY(QDir(dir.path()).mkpath("act1"));

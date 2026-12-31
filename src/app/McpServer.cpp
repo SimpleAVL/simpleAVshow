@@ -301,7 +301,7 @@ QJsonArray tools() {
         }), false);
     add("configure_remote", "Enable or disable the local-network phone remote, choose its port, or rotate its secret link key. Blocked in Show mode.",
         objectSchema({{"enabled", field("boolean")}, {"port", integer(1024, 65535)}, {"change_key", field("boolean")}}, {"enabled"}), false);
-    add("project_action", "Save the show (.savshow), save to a new path, export a portable .savpack package, create a new show, open the built-in demo, or open an existing .savshow/.savpack file. Show-replacing actions (new_show, open_demo, open_project) require expected_revision from get_show and refuse to discard unsaved edits unless discard_unsaved is true. save_as and export_package refuse to overwrite an existing file unless overwrite is true. Blocked during playback and Show mode.",
+    add("project_action", "Save the show (.savshow), save to a new path (a new file name also becomes the show title), export a portable .savpack package, create a new show, open the built-in demo, or open an existing .savshow/.savpack file. Show-replacing actions (new_show, open_demo, open_project) require expected_revision from get_show and refuse to discard unsaved edits unless discard_unsaved is true. save_as and export_package refuse to overwrite an existing file unless overwrite is true. Blocked during playback and Show mode.",
         objectSchema({
             {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"save", "save_as", "export_package", "new_show", "open_demo", "open_project"}}}},
             {"path", field("string")}, {"discard_unsaved", field("boolean")}, {"overwrite", field("boolean")}, {"expected_revision", integer()}

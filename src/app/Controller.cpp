@@ -1300,18 +1300,26 @@ bool Controller::commitSave(Project candidate, QString target, bool allowOverwri
             if (QFileInfo::exists(targetAutosave) || QFileInfo(targetAutosave).isSymLink())
                 throw std::runtime_error("Destination recovery file (.autosave) already exists; pass overwrite: true to replace it");
         }
+        // A saved show takes the new file name as its title. A first save only names a show still called
+        // by the default, so a title chosen before saving is kept.
+        const QString oldTitle = project.title, newName = QFileInfo(target).completeBaseName();
+        if (!newName.isEmpty() && (previous.isEmpty() ? oldTitle == Project{}.title : newName != QFileInfo(previous).completeBaseName()))
+            candidate.title = newName;
+        const QString newTitle = candidate.title;
         writeProject(candidate, target, allowOverwrite);
         // The media this Save moved (extracted package files, generated audio), by asset and previous path.
         QMap<QString, QString> moved;
         for (const auto& a : candidate.assets)
             if (const auto before = project.assets.constFind(a.id); before != project.assets.cend() && before->path != a.path) moved.insert(a.id, before->path);
-        project.assets = std::move(candidate.assets); bindAudio(project); project.packageDirectory.reset(); path = target; dirty = false; ++projectRevision_;
+        project.assets = std::move(candidate.assets); bindAudio(project); project.packageDirectory.reset(); project.title = newTitle; path = target; dirty = false; ++projectRevision_;
         // Undo must not restore temporary package paths or unsaved generated media. Only those follow the
         // saved copy, and only where a snapshot still holds the pre-save asset (same path and offline
         // state): other snapshots keep their own media, such as an asset before a relink, or audio a
         // preparation reload left valid for that snapshot alone. Each snapshot is checked against its
         // OWN packageDirectory so a second save never deletes an extraction an Undo state still uses.
         for (auto* history : {&undo_, &redo_}) for (auto& snapshot : *history) {
+            // Undoing an unrelated edit must not bring back the title from before a Save as.
+            if (snapshot.title == oldTitle) snapshot.title = newTitle;
             Project candidate = snapshot; bool extracted = false;
             for (auto it = candidate.assets.begin(); it != candidate.assets.end(); ++it) {
                 const auto before = preSaveAssets.constFind(it.key());
