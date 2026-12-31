@@ -263,7 +263,7 @@ jobs:
             # Windows can drop a crashed test's buffered stdout; rerun the Qt suites into files (QtTest flushes per line).
             # -nocrashhandler lets the tests' terminate handler print an uncaught exception's message to stderr.
             $env:QT_QPA_PLATFORM = 'offscreen'
-            foreach ($suite in 'app', 'mcp', 'acp') {
+            foreach ($suite in 'app', 'mcp', 'acp', 'update') {
               & "build/Release/${suite}_tests.exe" -nocrashhandler -o "$suite-tests.txt,txt" 2> "$suite-stderr.txt"
               Write-Host "${suite}_tests exit code: $LASTEXITCODE"
               if (Test-Path "$suite-tests.txt") { Get-Content "$suite-tests.txt" | Select-String -NotMatch '^PASS' }
@@ -295,13 +295,33 @@ jobs:
           $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
           $process = Start-Process dist/bin/simpleavshow.exe -ArgumentList '--demo','--preview-time','6','--screenshot',"$pwd/artifacts/editor.png" -Wait -PassThru
           if ($process.ExitCode -ne 0 -or !(Test-Path artifacts/editor.png)) { throw 'Packaged app smoke test failed' }
-          Compress-Archive -Path dist/* -DestinationPath artifacts/SimpleAVShow-windows-x86_64.zip
+          # The portable ZIP adds a starter in its root, so nobody has to look for the program in bin.
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item dist/* portable/ -Recurse
+          Copy-Item build/Release/portable_launcher.exe portable/SimpleAVShow.exe
+          Start-Process portable/SimpleAVShow.exe -ArgumentList '--demo','--screenshot',"$pwd/artifacts/portable.png"
+          for ($i = 0; $i -lt 60 -and !(Test-Path artifacts/portable.png); $i++) { Start-Sleep 1 }
+          if (!(Test-Path artifacts/portable.png)) { throw 'Portable starter smoke test failed' }
+          # The app may still be shutting down and holding its files.
+          Get-Process simpleavshow -ErrorAction SilentlyContinue | Wait-Process -Timeout 30
+          Compress-Archive -Path portable/* -DestinationPath artifacts/SimpleAVShow-windows-x86_64-portable.zip
+      - name: Build and test the installer
+        if: needs.changes.outputs.package == 'true'
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(SimpleAVShow VERSION ([0-9.]+)').Groups[1].Value
+          # Inno Setup 6 is part of the windows-2022 runner image.
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Qp "/DAppVersion=$version" "/DSourceDir=$pwd/dist" "/O$pwd/artifacts" packaging/simpleavshow.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & packaging/test_installer.ps1 -Setup artifacts/SimpleAVShow-windows-x86_64-setup.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: needs.changes.outputs.package == 'true'
         with:
           retention-days: 1
           name: windows-x86_64-release
-          path: artifacts/SimpleAVShow-windows-x86_64.zip
+          path: |
+            artifacts/SimpleAVShow-windows-x86_64-setup.exe
+            artifacts/SimpleAVShow-windows-x86_64-portable.zip
           if-no-files-found: error
   ci:
     name: CI
@@ -376,7 +396,7 @@ jobs:
           merge-multiple: true
       - name: Add the source archive and checksums
         run: |
-          for package in SimpleAVShow-macos-arm64.zip SimpleAVShow-windows-x86_64.zip SimpleAVShow-linux-x86_64.AppImage; do
+          for package in SimpleAVShow-macos-arm64.zip SimpleAVShow-windows-x86_64-setup.exe SimpleAVShow-windows-x86_64-portable.zip SimpleAVShow-linux-x86_64.AppImage; do
             if [[ ! -s "release/$package" ]]; then echo "Missing release package $package." >&2; exit 1; fi
           done
           # GPL: every release carries the complete source of the tagged commit.

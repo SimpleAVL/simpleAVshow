@@ -82,7 +82,7 @@ if(SAV_BUILD_APP)
     src/app/Project.cpp src/app/ProjectPackage.cpp src/app/Controller.cpp
     src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
     src/app/MidiMessageEditor.cpp src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
-    src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp
+    src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp src/app/UpdateChecker.cpp
     src/media/Media.cpp src/media/AudioSources.cpp src/media/AudioDevice.cpp src/media/MidiOutput.cpp
   )
   target_include_directories(sav_desktop PUBLIC src ${RTMIDI_HEADER_DIR} PRIVATE ${FFMPEG_INCLUDE_DIR})
@@ -123,6 +123,9 @@ if(SAV_BUILD_APP)
   target_compile_definitions(simpleavshow PRIVATE SAV_VERSION="${PROJECT_VERSION}")
   if(WIN32)
     target_link_libraries(simpleavshow PRIVATE winmm)
+    # The portable ZIP carries this as SimpleAVShow.exe in its root. Static CRT: the bundled runtime is in bin.
+    add_executable(portable_launcher WIN32 packaging/portable_launcher.cpp packaging/simpleavshow.rc)
+    set_target_properties(portable_launcher PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   endif()
   find_package(Qt6 REQUIRED COMPONENTS Test)
   add_executable(app_tests tests/app_tests.cpp)
@@ -159,6 +162,10 @@ if(SAV_BUILD_APP)
   target_link_libraries(remote_tests PRIVATE sav_desktop Qt6::Test)
   add_test(NAME remote COMMAND remote_tests)
   set_tests_properties(remote PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(update_tests tests/update_tests.cpp)
+  target_link_libraries(update_tests PRIVATE sav_desktop Qt6::Test)
+  add_test(NAME update COMMAND update_tests)
+  set_tests_properties(update PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME app COMMAND app_tests)
   set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   # Keep the generated Info.plist in sync with --version and release tags.

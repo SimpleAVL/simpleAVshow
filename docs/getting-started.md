@@ -12,13 +12,28 @@ Download the package for your platform from the [Downloads section of the README
 
 | Platform | Steps |
 | --- | --- |
-| **Windows 11 (x64)** | Extract the entire ZIP archive into a folder, then run `bin/simpleavshow.exe`. Do not move the `.exe` out of its folder on its own. |
+| **Windows 11 (x64)** | Run `SimpleAVShow-windows-x86_64-setup.exe` and follow the wizard, then start SimpleAVShow from the Start menu. It installs for your Windows account without administrator rights, and double-clicking a `.savshow` or `.savpack` file opens it. |
+| **Windows 11 (x64), portable** | For a USB stick or a computer where nothing may be installed: extract the entire `SimpleAVShow-windows-x86_64-portable.zip` into a folder, then run `SimpleAVShow.exe` in it. Keep the `.exe` together with the other extracted files. |
 | **macOS 15+ (Apple Silicon)** | Extract the ZIP and drag `simpleavshow.app` into **Applications**. Intel Macs are not supported. |
 | **Linux (x64)** | Make the AppImage executable (`chmod +x`) and run it. Built for Ubuntu 24.04 (glibc 2.39+). If FUSE is unavailable, launch with `APPIMAGE_EXTRACT_AND_RUN=1`. |
 
-> **Note:** Packages are unsigned (macOS builds use ad-hoc signing without notarization), so Windows or macOS may show a standard downloaded-app prompt on first launch. Check the `README.txt` included in your package if needed. To build from source instead, see [CONTRIBUTING.md](https://github.com/SimpleAVL/simpleAVshow/blob/main/CONTRIBUTING.md).
+> **Note:** Packages are unsigned (macOS builds use ad-hoc signing without notarization), so Windows or macOS may show a standard downloaded-app prompt on first launch (on Windows, choose **More info → Run anyway**). Check the `README.txt` included in your package if needed. To build from source instead, see [CONTRIBUTING.md](https://github.com/SimpleAVL/simpleAVshow/blob/main/CONTRIBUTING.md).
 
 When SimpleAVShow opens, it starts with a fresh, empty project. If an untitled autosave was left behind from an earlier session, it offers to recover it. To open an existing `.savshow` project or `.savpack` package, use **File → Open…** or drop the file straight onto the window. **File → Open recent** lists the last 10 shows and packages you opened or saved.
+
+### Updates
+
+When a new version is out, **Update to …** appears in the top bar. Click it to read what changed, then choose:
+
+- **Install and restart** *(installed on Windows)*: downloads the update, checks it, closes SimpleAVShow (asking about unsaved changes as usual), and opens the new version.
+- **Open download page** *(portable ZIP, macOS, Linux)*: opens the release in your browser. Replace your old copy with the new download.
+- **Skip this version** hides the notice until the next release; **Later** keeps it.
+
+Shows and settings stay in place. Do not update right before a performance: rehearse with the new version first.
+
+SimpleAVShow asks GitHub for the latest version shortly after it starts and then once a day. The request contains nothing about you or your shows. While a show is running or in **Show mode**, it neither checks nor shows the notice. Without an internet connection nothing happens. To turn this off, clear **Help → Check for updates automatically**; **Help → Check for updates…** still checks on demand.
+
+To remove the installed Windows app, use **Settings → Apps → Installed apps**. Your shows, settings and autosaves stay; the audio cache is deleted.
 
 ---
 

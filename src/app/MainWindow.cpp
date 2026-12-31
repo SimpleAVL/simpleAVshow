@@ -4,11 +4,13 @@
 #include "app/Theme.h"
 #include "media/AudioSources.h"
 #include <limits>
+#include <utility>
 #include <QApplication>
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QCollator>
 #include <QComboBox>
 #include <QDialog>
@@ -37,6 +39,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QClipboard>
@@ -53,6 +56,7 @@
 #include <QStatusBar>
 #include <QTableWidget>
 #include <QTabWidget>
+#include <QTextBrowser>
 #include <QTextEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -124,7 +128,7 @@ public:
 };
 }
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), remote_(c_, this) {
+MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(parent), mcp_(c_, this), remote_(c_, this), updates_(this, releases) {
     connect(&mcp_, &McpServer::aboutToEdit, this, &MainWindow::commitInspector);
     // Play never takes focus from the inspector, so commit what is typed there before playback locks editing.
     connect(&c_, &Controller::aboutToPlay, this, &MainWindow::commitInspector);
@@ -317,6 +321,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
         });
     });
     auto* help = menuBar()->addMenu("Help");
+    updateAction_ = help->addAction("Check for updates…", this, [this] {
+        manualUpdateCheck_ = true; statusBar()->showMessage("Checking for updates…"); updates_.check();
+    });
+    updateAction_->setObjectName("checkUpdatesAction");
+    auto* automaticUpdates = help->addAction("Check for updates automatically"); automaticUpdates->setObjectName("automaticUpdatesAction");
+    automaticUpdates->setCheckable(true); automaticUpdates->setChecked(UpdateChecker::automatic());
+    connect(automaticUpdates, &QAction::toggled, this, [](bool on) { UpdateChecker::setAutomatic(on); });
+    help->addSeparator();
     help->addAction("About SimpleAVShow", this, [this] {
         QMessageBox::about(this, "About SimpleAVShow", QString(
             "<b>SimpleAVShow %1</b><p>Copyright © 2026 the SimpleAVShow contributors.</p>"
@@ -345,6 +357,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), mcp_(c_, this), r
     projectLabel_->setToolTip("Project settings: title, picture size, frame rate and duration");
     connect(projectLabel_, &QLabel::linkActivated, this, &MainWindow::projectSettings);
     bar->addWidget(projectLabel_); bar->addStretch();
+    updateButton_ = button(QString(), bar); updateButton_->setObjectName("updateButton"); theme::setRole(updateButton_, "ghost");
+    updateButton_->setIcon(theme::dot(theme::accent)); updateButton_->hide();
+    connect(updateButton_, &QPushButton::clicked, this, &MainWindow::showUpdate);
+    connect(&updates_, &UpdateChecker::changed, this, &MainWindow::refreshUpdate);
+    connect(&updates_, &UpdateChecker::checked, this, &MainWindow::updateChecked);
     outputsButton_ = button("Outputs", bar); outputsButton_->setObjectName("outputSettingsButton"); theme::setRole(outputsButton_, "ghost");
     connect(outputsButton_, &QPushButton::clicked, this, &MainWindow::outputSettings);
     remoteButton_ = button("Remote", bar);
@@ -842,6 +859,7 @@ void setDot(QPushButton* button, const QColor& color) {
 void setState(QPushButton* button, const QString& state, const QString& tip) { button->setAccessibleName(state); button->setToolTip(state + "\n" + tip); }
 }
 void MainWindow::updatePlayback() {
+    refreshUpdate();
     const QString agentState = !mcp_.running() ? "Agent · off" : !mcp_.editingEnabled() ? "Agent · read only" : c_.canEdit(false) ? "Agent · editing" : "Agent · locked";
     setDot(agentButton_, !mcp_.running() ? QColor() : !mcp_.editingEnabled() ? theme::accent : c_.canEdit(false) ? theme::success : theme::warning);
     setState(agentButton_, agentState, "Connect an agent to help build this show through MCP");
@@ -1985,13 +2003,13 @@ bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bo
     if (confirmedRev) *confirmedRev = before;
     return true;
 }
+bool MainWindow::isLive() const {
+    const State state = c_.effectiveState();
+    return c_.showMode || c_.playInFlight() || state == State::Playing || state == State::Held || c_.transport.asyncVoices() > 0;
+}
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (c_.busy) { c_.report("Wait for media preparation to finish before closing"); event->ignore(); return; }
     commitInspector(); // Closing must not decide about unsaved changes before typed text is applied.
-    auto isLive = [this] {
-        const State state = c_.effectiveState();
-        return c_.showMode || c_.playInFlight() || state == State::Playing || state == State::Held || c_.transport.asyncVoices() > 0;
-    };
     bool confirmedLiveStop = false;
     // Quitting mid-performance must be deliberate; Cancel is the default so Space or Enter keeps the show running.
     if (isLive()) {
@@ -2144,6 +2162,72 @@ void MainWindow::agentSettings() {
     refresh(); dialog.exec();
 }
 
+// The update button is the only unprompted notice. A live show hides it: nothing may distract, and a dialog would take Space.
+void MainWindow::refreshUpdate() {
+    const bool live = isLive();
+    updateAction_->setEnabled(!live);
+    const auto& release = updates_.available();
+    updateButton_->setVisible(release && !updates_.skipped() && !live);
+    if (!release) return;
+    const QString version = release->label, label = "Update to " + version;
+    if (updateButton_->text() == label) return;
+    updateButton_->setText(label); setState(updateButton_, label, "SimpleAVShow " + version + " is available. Click to see what is new.");
+}
+void MainWindow::updateChecked(const QString& error) {
+    if (!std::exchange(manualUpdateCheck_, false)) return; // An automatic check that fails (offline show computer) stays silent.
+    if (isLive()) return; // The show may have started while GitHub was answering.
+    const auto& release = updates_.available();
+    const QString result = !error.isEmpty() ? error : release ? "SimpleAVShow " + release->label + " is available."
+        : "SimpleAVShow " + QCoreApplication::applicationVersion() + " is up to date.";
+    statusBar()->showMessage(result);
+    if (QApplication::activeModalWidget()) return; // Another dialog was opened meanwhile; the status bar is enough.
+    if (error.isEmpty() && release) { showUpdate(); return; }
+    QMessageBox box(error.isEmpty() ? QMessageBox::Information : QMessageBox::Warning, "Check for updates", result, QMessageBox::Ok, this);
+    closeWhenLive(box); box.exec();
+}
+void MainWindow::closeWhenLive(QDialog& dialog) {
+    auto yield = [this, &dialog] { if (isLive()) dialog.reject(); };
+    connect(&c_, &Controller::changed, &dialog, yield); connect(&c_, &Controller::tick, &dialog, yield);
+}
+void MainWindow::showUpdate() {
+    if (!updates_.available() || isLive()) return;
+    const Release release = *updates_.available(); const bool install = updates_.canInstall();
+    QDialog dialog(this); dialog.setObjectName("updateDialog"); dialog.setWindowTitle("Update SimpleAVShow"); dialog.resize(620, 480);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* heading = new QLabel(QString("<b>SimpleAVShow %1 is available.</b> You have %2.").arg(release.label, QCoreApplication::applicationVersion().toHtmlEscaped()));
+    layout->addWidget(heading);
+    auto* notes = new QTextBrowser; notes->setOpenExternalLinks(true); notes->setMarkdown(release.notes); notes->setAccessibleName("What is new"); layout->addWidget(notes, 1);
+    const QString advice = QString(install ? "SimpleAVShow closes, updates itself and opens again. Your shows and settings stay as they are."
+        : "The download page has the new version for this computer. Your shows and settings stay as they are.") + " Rehearse with the new version before a performance.";
+    auto* status = new QLabel(advice); status->setObjectName("updateStatus"); status->setWordWrap(true); layout->addWidget(status);
+    auto* progress = new QProgressBar; progress->setTextVisible(false); progress->setFixedHeight(6); progress->hide(); layout->addWidget(progress);
+    auto* row = new QHBoxLayout; layout->addLayout(row);
+    auto* skip = button("Skip this version", row); skip->setObjectName("skipUpdateButton"); row->addStretch();
+    auto* later = button("Later", row);
+    auto* go = button(install ? "Install and restart" : "Open download page", row); go->setObjectName("installUpdateButton"); theme::setRole(go, "primary"); go->setDefault(true);
+    connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(skip, &QPushButton::clicked, &dialog, [&] { updates_.skip(); dialog.reject(); });
+    QString installer;
+    connect(go, &QPushButton::clicked, &dialog, [&] {
+        if (!install) { QDesktopServices::openUrl(release.page); dialog.accept(); return; }
+        go->setEnabled(false); skip->setEnabled(false); later->setText("Cancel"); progress->setRange(0, 0); progress->show(); status->setText("Downloading the update…");
+        updates_.download();
+    });
+    connect(&updates_, &UpdateChecker::progress, &dialog, [&](qint64 received, qint64 total) {
+        if (total > 0) { progress->setRange(0, 1000); progress->setValue(static_cast<int>(received * 1000 / total)); }
+    });
+    connect(&updates_, &UpdateChecker::downloaded, &dialog, [&](const QString& path, const QString& error) {
+        if (error.isEmpty()) { installer = path; dialog.accept(); return; }
+        go->setEnabled(true); skip->setEnabled(true); later->setText("Later"); progress->hide(); status->setText(error);
+    });
+    closeWhenLive(dialog);
+    dialog.exec();
+    updates_.cancelDownload();
+    if (installer.isEmpty()) return;
+    // Closing asks about unsaved changes and a running show as usual; main starts the installer once the app is shut down.
+    if (!close()) { c_.report("The update was not installed. Choose it again when you are ready."); return; }
+    pendingInstaller_ = installer; QCoreApplication::exit();
+}
 void MainWindow::remoteSettings() {
     QDialog dialog(this); dialog.setObjectName("remoteControlDialog"); dialog.setWindowTitle("Phone remote"); dialog.resize(580, 380);
     auto* layout = new QVBoxLayout(&dialog);
