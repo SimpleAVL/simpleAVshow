@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 #include <limits>
 #include <stdexcept>
@@ -105,9 +106,11 @@ void retimeLinked(Project& p, const std::string& id, Frame start, Frame duration
     retime(*it, start, duration, offset);
     if (!link.empty()) for (auto& c : p.show.clips) if (c.link == link && c.id != id) retime(c, c.start + dStart, c.duration + dDuration, c.offset + dOffset);
 }
-void setLinkedLoop(Project& p, const std::string& id, bool loop) {
-    const auto ids = linkedClips(p, id);
-    for (auto& c : p.show.clips) if (std::find(ids.begin(), ids.end(), c.id) != ids.end()) c.loop = loop;
+void setLinkedLoop(Project& p, const Clip& settings) {
+    const auto ids = linkedClips(p, settings.id);
+    for (auto& c : p.show.clips) if (std::find(ids.begin(), ids.end(), c.id) != ids.end()) {
+        c.loop = settings.loop; c.crossfade = settings.crossfade; c.crossfadeLength = settings.crossfadeLength;
+    }
 }
 Frame ownSourceLength(const Project& p, const Clip& clip) {
     if (!p.show.tracks[clip.track].visual) return clip.audio ? clip.audio->length() : 0;
@@ -338,7 +341,21 @@ Project demoProject() {
     bindAudio(p); return p;
 }
 void bindAudio(Project& p) {
-    for (auto& clip : p.show.clips) clip.audio = p.assets.value(QString::fromStdString(clip.assetId)).audio;
+    // Container and decoded audio durations can differ. Use the shorter span
+    // for a linked crossfade so the picture and sound never drift on repeats.
+    std::map<std::string, Frame> spans;
+    for (auto& clip : p.show.clips) {
+        clip.audio = p.assets.value(QString::fromStdString(clip.assetId)).audio;
+        clip.linkedLoopSpan = 0;
+        // Binding also runs before validation of imported clips and edits.
+        if (!clip.loop || clip.link.empty() || clip.offset < 0 || clip.track < 0 || static_cast<std::size_t>(clip.track) >= p.show.tracks.size()) continue;
+        const Frame length = ownSourceLength(p, clip);
+        if (length <= clip.offset) continue;
+        auto [it, inserted] = spans.try_emplace(clip.link, length - clip.offset);
+        if (!inserted) it->second = std::min(it->second, length - clip.offset);
+    }
+    if (!spans.empty()) for (auto& clip : p.show.clips)
+        if (const auto it = spans.find(clip.link); it != spans.end()) clip.linkedLoopSpan = it->second;
 }
 QString httpRequestError(const HttpRequest& request) {
     if (request.simpleAUHost && !tune::isCanonicalAction(request))
@@ -402,6 +419,7 @@ void validate(const Project& p) {
         if (c.id.empty() || !ids.insert(c.id).second) fail("Duplicate or missing clip ID");
         if (c.track < 0 || static_cast<std::size_t>(c.track) >= p.show.tracks.size() || c.start < 0 || c.start > p.show.duration || c.duration <= 0 ||
             c.duration > p.show.duration - c.start || c.offset < 0 || c.offset > maxFrame) fail("Clip is outside the project or its track");
+        if (c.crossfadeLength <= 0 || c.crossfadeLength > maxFrame) fail("Invalid loop crossfade length");
         if (!c.assetId.empty() && !p.assets.contains(QString::fromStdString(c.assetId))) fail("Clip references a missing asset");
         const bool visualTrack = p.show.tracks[c.track].visual;
         const auto asset = p.assets.constFind(QString::fromStdString(c.assetId));
@@ -545,7 +563,8 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
         QJsonObject clip{
             {"id", QString::fromStdString(c.id)}, {"asset", QString::fromStdString(c.assetId)}, {"text", QString::fromStdString(c.text)}, {"track", c.track},
             {"start", static_cast<double>(c.start)}, {"duration", static_cast<double>(c.duration)}, {"offset", static_cast<double>(c.offset)},
-            {"loop", c.loop}, {"gain", c.gain}, {"pan", c.pan}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"opacity", c.opacity},
+            {"loop", c.loop}, {"crossfade", c.crossfade}, {"crossfadeLength", static_cast<double>(c.crossfadeLength)},
+            {"gain", c.gain}, {"pan", c.pan}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"opacity", c.opacity},
             {"volume", curveJson(c.volume)}, {"balance", curveJson(c.balance)}, {"positionX", curveJson(c.positionX)},
             {"positionY", curveJson(c.positionY)}, {"size", curveJson(c.size)}, {"alpha", curveJson(c.alpha)}};
         if (!c.link.empty()) clip.insert("link", QString::fromStdString(c.link));
@@ -824,6 +843,8 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
         c.id = readString(o, "id").toStdString(); c.assetId = readString(o, "asset").toStdString(); c.text = readString(o, "text").toStdString(); c.track = readInt(o, "track", -1);
         c.link = readString(o, "link").toStdString();
         c.start = readFrame(o, "start"); c.duration = readFrame(o, "duration"); c.offset = readFrame(o, "offset"); c.loop = readBool(o, "loop");
+        c.crossfade = readBool(o, "crossfade");
+        if (o.contains("crossfadeLength")) c.crossfadeLength = readFrame(o, "crossfadeLength");
         c.gain = readNumber(o, "gain", 1); c.pan = readNumber(o, "pan", 0); c.x = readNumber(o, "x", 0); c.y = readNumber(o, "y", 0);
         c.scale = readNumber(o, "scale", 1); c.opacity = readNumber(o, "opacity", 1);
         c.volume = readCurve(o["volume"]); c.balance = readCurve(o["balance"]); c.positionX = readCurve(o["positionX"]);

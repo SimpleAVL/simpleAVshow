@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QProcess>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QStandardPaths>
@@ -155,12 +156,40 @@ private slots:
         for (const auto& clip : c.project.show.clips) { QCOMPARE(clip.start, frames(2)); QCOMPARE(clip.duration, frames(8)); QCOMPARE(clip.offset, frames(2)); }
         QCOMPARE(c.project.show.clips.front().alpha.points.front().value, .5);
         QCOMPARE(c.project.show.clips.front().alpha.points.back().time, frames(2));
+        QVERIFY(!edits(server, {operation("clip", "picture", {{"loop", true}, {"crossfade", true}, {"crossfadeLength", frameJson(.75)}})})["isError"].toBool());
+        QVERIFY(!edits(server, {operation("clip", "partner", {{"crossfadeLength", frameJson(.25)}})})["isError"].toBool());
+        for (const auto& clip : c.project.show.clips) { QVERIFY(clip.loop && clip.crossfade); QCOMPARE(clip.crossfadeLength, frames(.25)); }
+        QVERIFY(edits(server, {operation("clip", "picture", {{"crossfadeLength", -1}})})["isError"].toBool());
+        c.undo(); for (const auto& clip : c.project.show.clips) QCOMPARE(clip.crossfadeLength, frames(.75));
         QVERIFY(!edits(server, {QJsonObject{{"type", "delete_clip"}, {"id", "picture"}}})["isError"].toBool());
         QVERIFY(c.project.show.clips.empty()); c.undo(); QCOMPARE(c.project.show.clips.size(), size_t(2));
         c.replace(demoProject());
         const auto original = c.project.assets.first().audio;
         QVERIFY(!edits(server, {operation("marker", "extra", {{"time", 0}})})["isError"].toBool());
         QCOMPARE(c.project.assets.size(), 3); QCOMPARE(c.project.assets.first().audio, original);
+    }
+    void crossfadedVideoPreviewWithAndWithoutText() {
+        const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg"); if (ffmpeg.isEmpty()) QSKIP("ffmpeg fixture generation unavailable");
+        QTemporaryDir dir; const auto path = dir.filePath("fade.mkv");
+        QProcess process; process.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=160x90:r=24:d=2",
+            "-vf", "drawbox=color=blue:t=fill:enable='gte(t,1)'", "-c:v", "ffv1", path});
+        QVERIFY(process.waitForFinished(15000)); QCOMPARE(process.exitCode(), 0);
+        const auto asset = loadMedia(path);
+        Controller c; McpServer server(c); QVERIFY(server.start(0));
+        Project p = newProject(); p.assets.insert(asset.id, asset);
+        Clip clip; clip.id = "picture"; clip.assetId = asset.id.toStdString(); clip.track = 1; clip.loop = clip.crossfade = true;
+        p.show.clips.push_back(clip);
+        for (bool withText : {false, true}) {
+            if (withText) { Clip title; title.id = "caption"; title.text = "Title"; p.show.clips.push_back(title); }
+            c.replace(p);
+            const auto response = call(server, "render_preview", {{"time", frameJson(1.75)}, {"width", 320}});
+            QVERIFY(!response["isError"].toBool());
+            const auto data = response["content"].toArray().first().toObject()["data"].toString();
+            const auto image = QImage::fromData(QByteArray::fromBase64(data.toLatin1()), "PNG");
+            QVERIFY(!image.isNull());
+            const auto pixel = image.pixelColor(75, 45);
+            QVERIFY(std::abs(pixel.red() - 127) < 5 && std::abs(pixel.blue() - 127) < 5 && pixel.green() < 5);
+        }
     }
     void asynchronousImportAndCommit() {
         Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);

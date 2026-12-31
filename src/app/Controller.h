@@ -19,6 +19,14 @@
 #include <mutex>
 
 namespace sav {
+// A clip can need two decoded frames at once. Live output and offline previews
+// blend them before applying the clip's opacity and picture transforms.
+struct VideoSample {
+    double time = 0, headTime = 0, mix = 0;
+    QImage blend(const QImage& outgoing, const QImage& incoming) const;
+};
+VideoSample videoSampleAt(const Clip& clip, const MediaAsset& asset, Frame local, Frame asyncSource = Transport::dormantSource);
+
 class Controller : public QObject {
     Q_OBJECT
 public:
@@ -157,7 +165,8 @@ private:
     QSet<QString> missingSeen_; // Files seen missing since the open video readers started; kept through Stop All.
     void promoteVideoWarning();
     // Closes a video reader on a thread of its own: its worker may be blocked reading a share.
-    static void closeVideo(std::unique_ptr<VideoReader> reader);
+    struct ClipVideoReader;
+    static void closeVideo(std::unique_ptr<ClipVideoReader> reader);
     bool wasLive_ = false; // A live show was running at the last tick.
     std::map<std::string, QImage> clipFrames_; // Each video clip's last picture.
     std::map<std::string, QString> videoProblems_; // The warning each failed video clip reported.
@@ -170,7 +179,7 @@ private:
     bool wasHeld_ = false; // Held since the last media check, without leaving the hold.
     QString armProblem_;
     Frame pendingPosition_ = 0;
-    std::map<std::string, std::unique_ptr<VideoReader>> videos_;
+    std::map<std::string, std::unique_ptr<ClipVideoReader>> videos_;
     std::shared_ptr<const Show> armed_;
     HttpOutput http_{transport};
     std::thread midiThread_;

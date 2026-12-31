@@ -117,10 +117,21 @@ Select any clip to inspect its timing and appearance on the right.
 | **Length** | How long the clip lasts on the timeline. |
 | **Source in** | Where inside the source file playback begins. |
 | **Loop source** | Repeats from **Source in** to the end of the source file until the clip finishes. |
+| **Crossfade** | Blends the end of looping audio or video with the start of the next pass. Set the overlap in seconds. |
 | **Gain / Pan** *(audio)* | Base volume and pan when no automation curve is active for that property. |
 | **X / Y** *(picture)* | Offset from frame center in frame widths/heights (`+X` moves right, `+Y` moves down; `0.5` is half a screen). |
 | **Scale** *(picture)* | Size multiplier (`1` fits the source cleanly inside the project frame). |
 | **Opacity** *(picture)* | `0` is completely transparent; `1` is fully visible. |
+
+### Crossfade a loop
+
+Select an audio or video clip and enable **Loop source**. Check **Crossfade** and enter the overlap in seconds. Press **Enter** or leave the field to apply it. Extend **Length** past the source end to preview a full repeat.
+
+![Loop source and Crossfade enabled for the ambient bed with a half-second overlap](screenshots/13-loop-crossfade.png)
+
+For example, with 8 seconds of material after **Source in** and a 0.5-second crossfade, the next pass starts at 7.5 seconds. When the first pass ends, the next one is already half a second in. Each repeat takes 7.5 seconds. The clip's **Length**, automation and cue times stay where you set them.
+
+Crossfade starts off. The default overlap is 0.5 seconds, limited to half the available material after **Source in**. Linked picture and sound share the setting and use the shorter source for the repeat. Uncheck **Crossfade** to restore the full repeat period and keep the length for later.
 
 ### Entering timecode
 

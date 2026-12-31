@@ -440,15 +440,16 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.setPen(track.muted ? theme::muted : theme::text); QFont font = p.font(); font.setPixelSize(12); font.setWeight(QFont::DemiBold); p.setFont(font);
         p.drawText(rect.adjusted(9, 5, -10, -3), Qt::AlignTop | Qt::AlignLeft, (clip.loop ? "↻  " : "") + name + (clip.link.empty() ? "" : "  · linked"));
         if (clip.audio) {
+            const auto range = clip.sourceRange(clip.audio->length());
             p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 150), 1));
             const int base = static_cast<int>(std::max(static_cast<double>(header), rect.left() + 6));
             const int left = base + std::max(0, (area.left() - base - 1) / 3) * 3;
             const int right = static_cast<int>(std::min({static_cast<double>(viewport()->width()), rect.right() - 6, area.right() + 3.}));
             for (int x = left; x < right; x += 3) {
-                Frame sample = clip.offset + frames((x - rect.left()) / zoom_);
-                if (clip.loop && clip.audio->length() > clip.offset) sample = clip.offset + (sample - clip.offset) % (clip.audio->length() - clip.offset);
-                float amplitude = 0;
-                amplitude = clip.audio->peakAt(sample);
+                const Frame sample = range.wrap(clip.offset + frames((x - rect.left()) / zoom_));
+                float amplitude = clip.audio->peakAt(sample);
+                if (sample >= range.fadeStart())
+                    amplitude = std::lerp(amplitude, clip.audio->peakAt(range.head(sample)), static_cast<float>(range.mix(sample)));
                 const double height = std::min(10., 1.5 + amplitude * 18.);
                 p.drawLine(QPointF(x, rect.bottom() - 14 - height), QPointF(x, rect.bottom() - 14 + height));
             }

@@ -1,8 +1,8 @@
 #include "core/AudioBuffer.h"
 
 namespace sav {
-AudioBuffer::AudioBuffer(std::shared_ptr<const AudioData> data, Frame offset, bool loop, Frame initial)
-    : data_(std::move(data)), offset_(offset), loop_(loop), requested_(initial / blockFrames * blockFrames) {}
+AudioBuffer::AudioBuffer(std::shared_ptr<const AudioData> data, SourceRange range, Frame initial)
+    : data_(std::move(data)), range_(range), requested_(initial / blockFrames * blockFrames) {}
 
 void AudioBuffer::release(int& held, int other) noexcept {
     if (held >= 0 && held != other) slots_[held].state.store(Ready, std::memory_order_release);
@@ -38,6 +38,20 @@ bool AudioBuffer::read(int& held, int other, Frame frame, float& left, float& ri
 }
 
 void AudioBuffer::prebuffer() { strict_ = true; service(); strict_ = false; }
+// Every visit to a tail frame uses the same blend. Prepare it before publishing
+// the slot, so a voice (including a release tail) still reads just one block.
+void AudioBuffer::fillBlock(Frame block, float* stereo) const {
+    const Frame end = std::min(block + blockFrames, range_.end);
+    data_->storage->read(block, stereo, static_cast<std::size_t>(end - block));
+    const Frame first = std::max(block, range_.fadeStart());
+    if (first >= end) return;
+    std::array<float, blockFrames * 2> incoming;
+    data_->storage->read(range_.head(first), incoming.data(), static_cast<std::size_t>(end - first));
+    for (Frame source = first; source < end; ++source) {
+        float* sample = stereo + (source - block) * 2;
+        range_.blend(source, sample[0], sample[1], incoming.data() + (source - first) * 2);
+    }
+}
 bool AudioBuffer::service() {
     if (failed()) return true;
     const auto now = std::chrono::steady_clock::now();
@@ -47,9 +61,9 @@ bool AudioBuffer::service() {
     wanted.fill(-1);
     Frame next = first;
     for (std::size_t i = 0; i < slotCount; ++i) {
-        if (next >= data_->length()) {
-            if (!loop_) break;
-            next = offset_ / blockFrames * blockFrames;
+        if (next >= range_.end) {
+            if (!range_.loop || range_.restart() >= range_.end) break;
+            next = range_.restart() / blockFrames * blockFrames;
         }
         wanted[i] = next; next += blockFrames;
     }
@@ -67,7 +81,7 @@ bool AudioBuffer::service() {
             if (!slot.state.compare_exchange_strong(state, Writing, std::memory_order_acquire)) continue;
             try {
                 slot.samples.fill(0);
-                data_->storage->read(block, slot.samples.data(), static_cast<std::size_t>(std::min(blockFrames, data_->length() - block)));
+                fillBlock(block, slot.samples.data());
                 slot.first = block;
                 slot.state.store(Ready, std::memory_order_release);
                 failing_ = false;

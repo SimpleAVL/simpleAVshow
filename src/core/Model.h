@@ -92,18 +92,54 @@ struct Track {
     // Zero-based physical channels; -1 disconnects this leg.
     int left = 0, right = 1;
 };
+// Half-open source interval. The first pass starts at Source in. Later passes
+// skip the head already played under the tail, even after a seek many loops in.
+struct SourceRange {
+    Frame start = 0, end = 0;
+    bool loop = false;
+    Frame crossfade = 0;
+    bool operator==(const SourceRange&) const = default;
+    Frame restart() const noexcept { return start + crossfade; }
+    Frame wrap(Frame source) const noexcept {
+        if (source < end) return source;
+        if (!loop || end <= restart()) return -1;
+        return restart() + (source - end) % (end - restart());
+    }
+    Frame fadeStart() const noexcept { return end - crossfade; }
+    Frame head(Frame source) const noexcept { return start + (source - fadeStart()); }
+    // Called only inside the overlap. Complementary weights keep identical
+    // material at its original level and avoid a gain spike at the seam.
+    double mix(Frame source) const noexcept {
+        if (crossfade == 1) return .5; // Only one sample available for both sides.
+        return static_cast<double>(source - fadeStart()) / crossfade;
+    }
+    void blend(Frame source, float& left, float& right, const float* incoming) const noexcept {
+        const auto weight = static_cast<float>(mix(source));
+        left = std::lerp(left, incoming[0], weight);
+        right = std::lerp(right, incoming[1], weight);
+    }
+};
 struct Clip {
     std::string id, assetId, text;
     // Clips sharing a non-empty link (a video and its audio) move, trim, split, and delete together.
     std::string link;
     int track = 0;
     Frame start = 0, duration = sampleRate * 10, offset = 0;
-    bool loop = false;
+    bool loop = false, crossfade = false;
+    Frame crossfadeLength = sampleRate / 2;
     double gain = 1., pan = 0., x = 0., y = 0., scale = 1., opacity = 1.;
     Envelope volume, balance, positionX, positionY, size, alpha;
     std::shared_ptr<const AudioData> audio;
     // Runtime only, set when arming picture clips: a video's source length, which clocks an async picture clip.
     Frame videoLength = 0;
+    // Runtime only. Linked picture and sound can have slightly different media lengths.
+    Frame linkedLoopSpan = 0;
+    SourceRange sourceRange(Frame length) const noexcept {
+        if (!loop || !crossfade || length <= offset) return {offset, length, loop, 0};
+        if (linkedLoopSpan > 0) length = std::min(length, offset + linkedLoopSpan);
+        // The incoming head and outgoing tail must not themselves overlap.
+        return {offset, length, true, std::clamp(crossfadeLength, Frame{0}, (length - offset) / 2)};
+    }
     Frame end() const noexcept { return start + duration; }
     bool contains(Frame time) const noexcept { return time >= start && time < end(); }
 };

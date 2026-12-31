@@ -73,10 +73,10 @@ private:
     QStackedWidget* inspector_ = nullptr;
     QScrollArea* inspectorScroll_ = nullptr;
     QLineEdit *trackName_ = nullptr, *markerName_ = nullptr;
-    QDoubleSpinBox *trackGain_ = nullptr, *trackPan_ = nullptr, *clipStart_ = nullptr, *clipDuration_ = nullptr, *clipOffset_ = nullptr,
+    QDoubleSpinBox *trackGain_ = nullptr, *trackPan_ = nullptr, *clipStart_ = nullptr, *clipDuration_ = nullptr, *clipOffset_ = nullptr, *clipCrossfadeLength_ = nullptr,
         *clipGain_ = nullptr, *clipPan_ = nullptr, *clipX_ = nullptr, *clipY_ = nullptr, *clipScale_ = nullptr, *clipOpacity_ = nullptr, *markerTime_ = nullptr;
     QSpinBox *trackLeft_ = nullptr, *trackRight_ = nullptr;
-    QCheckBox *trackMute_ = nullptr, *trackAsync_ = nullptr, *clipLoop_ = nullptr, *markerHold_ = nullptr;
+    QCheckBox *trackMute_ = nullptr, *trackAsync_ = nullptr, *clipLoop_ = nullptr, *clipCrossfade_ = nullptr, *markerHold_ = nullptr;
     QComboBox *curveProperty_ = nullptr, *cueTiming_ = nullptr, *trackRouting_ = nullptr;
     unsigned routingChannels_ = 0;
     MidiMessageEditor* midiEditor_ = nullptr;

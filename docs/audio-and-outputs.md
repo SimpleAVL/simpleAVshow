@@ -99,7 +99,7 @@ Here is how the two compare across every transport action:
 
 - **Half-open intervals:** A clip is active from its **Start** up to (but not including) its **End**.
 - **Starting mid-clip:** Seeking into an inactive async clip while paused does not start it automatically; pressing **Play** starts it at `Source in + (playhead − Start)`.
-- **Loops vs. one-shots during long holds:** A looping async clip keeps cycling cleanly from **Source in** to source end for as long as the hold lasts. A non-looping one-shot can finish naturally during a long hold and stays finished when you **Continue** (for video, it holds its final frame until show time leaves the clip).
+- A looping async clip keeps cycling through a hold or pause, including any [loop crossfade](editing-a-show.md#crossfade-a-loop). Its automation stays at the held show time. A one-shot can finish during a hold and stays finished when you **Continue**. Video holds its final frame until show time leaves the clip.
 - **Fading out after a hold:** Because automation follows show time, an async ambient bed can loop for five minutes at a hold while staying at full volume, then fade smoothly to zero the instant you press **Continue**. Use the **After hold** helper in the inspector to build this in one click.
 
 ### Async video specifics
