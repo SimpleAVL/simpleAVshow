@@ -49,27 +49,32 @@ QImage VideoSample::blend(const QImage& outgoing, const QImage& incoming) const 
     return result;
 }
 
-// Keep two independent, bounded lookaheads for a dissolve of any duration.
-// The outgoing reader prerolls the first frame *after* the overlap.
+// The incoming reader is already decoding past the overlap. Let it carry
+// on at the wrap instead of seeking back into a potentially long GOP.
 struct Controller::ClipVideoReader {
-    VideoReader main;
-    std::unique_ptr<VideoReader> head;
-    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize maximum) : main(asset.path, maximum) {
+    std::unique_ptr<VideoReader> main, head;
+    VideoSample previous;
+    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize maximum) {
         const auto range = clip.sourceRange(frames(asset.duration));
-        if (range.loop) main.setLoop(seconds(range.restart()), seconds(range.end));
-        main.imageAt(seconds(range.start));
-        if (range.crossfade > 0) {
-            head = std::make_unique<VideoReader>(asset.path, maximum);
-            head->setLoop(seconds(range.start), seconds(range.restart()));
-            head->imageAt(seconds(range.start));
-        }
+        const auto open = [&] {
+            auto reader = std::make_unique<VideoReader>(asset.path, maximum);
+            if (range.loop) reader->setLoop(seconds(range.start), seconds(range.end));
+            reader->imageAt(seconds(range.start));
+            return reader;
+        };
+        main = open();
+        if (range.crossfade > 0) head = open();
     }
     QImage imageAt(const VideoSample& sample) {
-        const auto outgoing = main.imageAt(sample.time);
-        return head ? sample.blend(outgoing, head->imageAt(sample.headTime)) : outgoing;
+        if (!head) return main->imageAt(sample.time);
+        // A wrap lands near the incoming cursor. A small backward scrub
+        // stays near the outgoing one and should keep its cached frames.
+        if (std::abs(sample.time - previous.headTime) < std::abs(sample.time - previous.time)) main.swap(head);
+        previous = sample;
+        return sample.blend(main->imageAt(sample.time), head->imageAt(sample.headTime));
     }
     QString error() const {
-        const auto error = main.error();
+        const auto error = main->error();
         return error.isEmpty() && head ? head->error() : error;
     }
 };

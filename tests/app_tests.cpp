@@ -1378,6 +1378,47 @@ private slots:
         QCOMPARE(c.transport.asyncSource(0), frames(1.5));
         QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), yellow), 3000);
     }
+    void longGopVideoContinuesFromTheIncomingReader() {
+        const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg"); if (ffmpeg.isEmpty()) QSKIP("ffmpeg fixture generation unavailable");
+        QTemporaryDir dir; const auto path = dir.filePath("long-gop.mp4");
+        // Only the first frame is a keyframe. The first frame after each
+        // dissolve changes color so a stale composition cannot pass.
+        QProcess process; process.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=30:d=8",
+            "-vf", "drawbox=color=yellow:t=fill:enable='gte(t,2)',drawbox=color=blue:t=fill:enable='gte(t,4)'",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "300", "-sc_threshold", "0", path});
+        QVERIFY(process.waitForFinished(15000));
+        const auto errors = process.readAllStandardError();
+        if (errors.contains("Unknown encoder")) QSKIP("libx264 unavailable");
+        QVERIFY2(process.exitCode() == 0, errors.constData());
+        Project p = newProject(); p.width = 320; p.height = 240; p.fps = 30;
+        const auto asset = loadMedia(path); p.assets.insert(asset.id, asset);
+        Clip clip; clip.id = "pic"; clip.assetId = asset.id.toStdString(); clip.duration = frames(20);
+        clip.loop = clip.crossfade = true;
+        for (const int overlap : {2, 4}) {
+            clip.crossfadeLength = frames(overlap); p.show.clips = {clip};
+            Controller c; c.replace(p);
+            for (int pass = 0; pass < 2; ++pass) {
+                const Frame wrap = frames(8 + pass * (8 - overlap));
+                QVERIFY(c.seek(wrap - frames(.085)));
+                const auto beforeWrap = [&] {
+                    const auto color = c.compose().pixelColor(160, 120);
+                    return color.red() > 200 && (overlap == 2 ? color.green() < 30 : color.green() > 200);
+                };
+                QTRY_VERIFY_WITH_TIMEOUT(beforeWrap(), 3000);
+                QTest::qWait(100); // Let the incoming reader finish its lookahead.
+                const unsigned late = c.lateFrames;
+                // A tiny backwards scrub within the same frame is not a wrap.
+                QVERIFY(c.seek(wrap - frames(.09))); QVERIFY(beforeWrap()); QCOMPARE(c.lateFrames, late);
+                QVERIFY(c.transport.command({Action::Play}));
+                c.transport.render(nullptr, static_cast<unsigned>(frames(.09)), 0);
+                QCOMPARE(c.position(), wrap);
+                const auto color = c.compose().pixelColor(160, 120);
+                QCOMPARE(c.lateFrames, late);
+                if (overlap == 2) QVERIFY(color.green() > 200 && color.blue() < 30);
+                else QVERIFY(color.blue() > 200 && color.red() < 30);
+            }
+        }
+    }
     void asyncPictureLayersNeedAsyncLinkedSound() {
         Project p = newProject(); p.show.tracks[1].async = true;
         MediaAsset video; video.id = "video"; video.name = "Clip.mov"; video.video = true; video.duration = 4; video.path = "/nonexistent/clip.mov";
