@@ -54,37 +54,50 @@ QImage VideoSample::blend(const QImage& outgoing, const QImage& incoming) const 
 struct Controller::ClipVideoReader {
     std::unique_ptr<VideoReader> main, head, standby;
     VideoSample previous;
-    const double start;
-    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize maximum, bool async) : start(seconds(clip.offset)) {
-        const auto range = clip.sourceRange(frames(asset.duration));
-        const auto open = [&] {
-            auto reader = std::make_unique<VideoReader>(asset.path, maximum);
-            if (range.loop) reader->setLoop(start, seconds(range.end));
-            reader->imageAt(start);
-            return reader;
-        };
+    const QString path;
+    const QSize maximum;
+    const SourceRange range;
+    bool needsHead = false, needsStandby = false;
+
+    std::unique_ptr<VideoReader> open() const {
+        auto reader = std::make_unique<VideoReader>(path, maximum);
+        if (range.loop) reader->setLoop(seconds(range.start), seconds(range.end));
+        reader->imageAt(seconds(range.start));
+        return reader;
+    }
+
+    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize bounds, bool async)
+        : path(asset.path), maximum(bounds), range(clip.sourceRange(frames(asset.duration))) {
         main = open();
         const Frame period = range.end - range.restart();
-        if (range.crossfade == 0 || (!async && clip.duration <= period)) return;
-        head = open();
+        needsHead = range.crossfade > 0 && (async || clip.duration > period);
+        if (!needsHead) return;
         // A trimmed loop may need to decode from a keyframe as far back as
-        // zero. If that exceeds the preroll plus the gap between dissolves,
-        // give the retiring reader an extra pass to prepare Source in.
-        const double preroll = VideoReader::prerollSeconds(asset.fps);
+        // zero. Give the first picture priority when the first pass leaves
+        // time to prepare the incoming reader after entry.
+        const double start = seconds(range.start), preroll = VideoReader::prerollSeconds(asset.fps);
+        if (start == 0 || seconds(period) <= start + preroll) head = open();
+        // If the gap between dissolves is too short to prepare Source in,
+        // give the retiring reader an extra pass.
         const double gap = seconds(period - range.crossfade);
-        if ((async || clip.duration > 2 * period) && seconds(range.end - range.start) > preroll && start > gap + preroll)
-            standby = open();
+        needsStandby = (async || clip.duration > 2 * period) && seconds(range.end - range.start) > preroll && start > gap + preroll;
     }
     QImage imageAt(const VideoSample& sample) {
-        if (!head) return main->imageAt(sample.time);
+        if (!needsHead) return main->imageAt(sample.time);
         // A wrap lands near the incoming cursor. A small backward scrub
         // stays near the outgoing one and should keep its cached frames.
-        if (std::abs(sample.time - previous.headTime) < std::abs(sample.time - previous.time)) {
+        if (head && std::abs(sample.time - previous.headTime) < std::abs(sample.time - previous.time)) {
             main.swap(head);
-            if (standby) { head.swap(standby); standby->imageAt(start); }
+            if (standby) { head.swap(standby); standby->imageAt(seconds(range.start)); }
         }
         previous = sample;
-        return sample.blend(main->imageAt(sample.time), head->imageAt(sample.headTime));
+        const auto picture = main->imageAt(sample.time);
+        // A seek straight into a dissolve needs both pictures immediately.
+        if (!head && (!picture.isNull() || sample.mix > 0)) head = open();
+        if (!head) return picture;
+        const auto incoming = head->imageAt(sample.headTime);
+        if (needsStandby && !standby && !picture.isNull() && !incoming.isNull()) standby = open();
+        return sample.blend(picture, incoming);
     }
     QString error() const {
         for (const auto* reader : {main.get(), head.get(), standby.get()}) {
@@ -1054,9 +1067,15 @@ QImage Controller::compose() {
             const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
             if (asset == project.assets.cend() || !asset->video) continue;
             if (clip.contains(position)) needed.insert(clip.id);
-            else if (clip.start > position && clip.start <= position + frames(1) && (!upcoming || clip.start < upcoming->start)) upcoming = &clip;
+            else if (clip.start > position && (!upcoming || clip.start < upcoming->start)) upcoming = &clip;
         }
-        if (upcoming) needed.insert(upcoming->id);
+        if (upcoming) {
+            // Seeking to a trimmed loop may require decoding a long GOP.
+            // Give only the closest clip on the layer up to one extra second.
+            const Frame lead = upcoming->loop && upcoming->crossfade
+                ? std::clamp(upcoming->offset, Frame{sampleRate}, Frame{2 * sampleRate}) : sampleRate;
+            if (upcoming->start - position <= lead) needed.insert(upcoming->id);
+        }
     }
     for (auto it = videos_.begin(); it != videos_.end();) {
         if (!needed.contains(it->first)) { videoErrors_.erase(it->first); closeVideo(std::move(it->second)); it = videos_.erase(it); }

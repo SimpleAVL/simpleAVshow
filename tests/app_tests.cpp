@@ -1540,6 +1540,32 @@ private slots:
                 QCOMPARE(c.lateFrames, late);
             }
         }
+        // A mid-show entry prioritizes the first picture. A short first
+        // pass also needs the incoming reader early, but never the standby.
+        clip.start = frames(5);
+        for (const int offset : {2, 4}) {
+            clip.offset = frames(offset); clip.crossfadeLength = frames((8 - offset) / 2);
+            p.show.clips = {clip};
+            Controller c; c.replace(p); QVERIFY(c.seek(frames(2)));
+            QVERIFY(c.transport.command({Action::Play}));
+            c.transport.render(nullptr, sampleRate, 0); QCOMPARE(c.position(), frames(3));
+            c.compose(); // The trimmed loop gets two seconds of entry preroll.
+            QTest::qWait(300);
+#ifndef Q_OS_WIN
+            const auto canonical = QFileInfo(path).canonicalFilePath();
+            QCOMPARE(descriptorsOn(canonical), offset == 2 ? 1 : 2);
+#endif
+            c.transport.render(nullptr, 2 * sampleRate, 0); QCOMPARE(c.position(), frames(5));
+            QVERIFY(closeTo(c.compose().pixelColor(160, 120), offset == 2 ? Qt::yellow : Qt::blue));
+            QCOMPARE(c.lateFrames, 0u);
+#ifndef Q_OS_WIN
+            // Advance playback while the remaining readers start.
+            QTRY_VERIFY_WITH_TIMEOUT(([&] {
+                c.transport.render(nullptr, sampleRate / 30, 0); c.compose();
+                return descriptorsOn(canonical) == 3;
+            }()), 3000);
+#endif
+        }
     }
     void asyncPictureLayersNeedAsyncLinkedSound() {
         Project p = newProject(); p.show.tracks[1].async = true;
