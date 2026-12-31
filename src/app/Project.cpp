@@ -340,7 +340,7 @@ Project newProject() {
     return p;
 }
 Project demoProject() {
-    Project p = newProject(); p.title = "The opening scene"; p.show.duration = frames(70);
+    Project p = newProject(); p.show.duration = frames(70);
     MediaAsset image; image.id = "demo-backdrop"; image.name = "Stage backdrop (generated)"; image.image = true;
     image.duration = 70; image.width = 1920; image.height = 1080;
     image.still = QImage(1920, 1080, QImage::Format_RGB32);
@@ -729,7 +729,7 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
         if (!a.binId.isEmpty()) entry.insert("bin", a.binId);
         assets.append(entry);
     }
-    QJsonObject root{{"format", "simpleavshow"}, {"version", 1}, {"layerOrder", "topFirst"}, {"title", p.title}, {"width", p.width}, {"height", p.height}, {"fps", p.fps},
+    QJsonObject root{{"format", "simpleavshow"}, {"version", 1}, {"layerOrder", "topFirst"}, {"width", p.width}, {"height", p.height}, {"fps", p.fps},
         {"duration", static_cast<double>(p.show.duration)}, {"tracks", tracks}, {"clips", clips}, {"markers", markers}, {"assets", assets}};
     if (!p.bins.isEmpty()) {
         QJsonArray bins;
@@ -751,7 +751,13 @@ QString canonicalManifestDirectory(const QString& filePath) {
     return fi.absolutePath();
 }
 }
-void writeProject(const Project& p, const QString& path, bool allowOverwrite) {
+QString showName(const QString& path) {
+    const QString file = QFileInfo(path).fileName(); QString name = file;
+    if (name.endsWith(".autosave", Qt::CaseInsensitive)) name.chop(9);
+    if (name.endsWith(".savshow", Qt::CaseInsensitive) || name.endsWith(".savpack", Qt::CaseInsensitive)) name.chop(8);
+    return name.isEmpty() ? file : name;
+}
+void writeProject(const Project& p, const QString& path, bool allowOverwrite, const QString& name) {
     constexpr qint64 compactThresholdBytes = 32 * 1024 * 1024;
     validate(p);
     for (const auto& a : p.assets)
@@ -777,6 +783,7 @@ void writeProject(const Project& p, const QString& path, bool allowOverwrite) {
     }
     auto root = projectJson(p, canonicalManifestDirectory(resolvedPath));
     root.insert("pathBase", "canonical");
+    root.insert("title", name.isEmpty() ? showName(path) : name);
     QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (bytes.size() > compactThresholdBytes) bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
     if (!allowOverwrite && (QFileInfo::exists(path) || QFileInfo(path).isSymLink()))
@@ -886,7 +893,7 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
     const auto root = doc.object();
     if (root["format"] != "simpleavshow" || root["version"].toInt() != 1) throw std::runtime_error("Unsupported project version");
     for (const char* name : {"tracks", "clips", "markers", "assets"}) if (!root[name].isArray()) throw std::runtime_error("Missing project array");
-    Project p; p.title = readString(root, "title"); p.width = readInt(root, "width", 0); p.height = readInt(root, "height", 0); p.fps = readNumber(root, "fps", 0);
+    Project p; p.width = readInt(root, "width", 0); p.height = readInt(root, "height", 0); p.fps = readNumber(root, "fps", 0);
     p.show.duration = readFrame(root, "duration");
     if (root.contains("bins") && !root["bins"].isArray()) invalidField("bins");
     for (const auto value : root["bins"].toArray()) {

@@ -15,7 +15,6 @@ struct MediaBin {
     bool operator==(const MediaBin&) const = default;
 };
 struct Project {
-    QString title = "Untitled show";
     int width = 1920, height = 1080;
     double fps = 24;
     // Shared by undo snapshots so extracted sources remain available until their last user closes.
@@ -29,6 +28,7 @@ struct Project {
 QString newId();
 Project newProject();
 Project demoProject();
+inline const QString demoName = "The opening scene";
 // Empty for a complete, sendable request. Shared by the inspector, test sends and project validation.
 QString httpRequestError(const HttpRequest& request);
 void validate(const Project& project);
@@ -43,7 +43,11 @@ void loadProjectMedia(Project& project, const std::function<bool()>& isCancelled
 Project readProject(const QString& path, const std::function<bool()>& isCancelled = {});
 // Shared manifest representation; an empty directory keeps absolute source paths.
 QJsonObject projectJson(const Project& project, const QString& directory = {});
-void writeProject(const Project& project, const QString& path, bool allowOverwrite = true);
+// A show is named after its file: the file name without the show, package or autosave extension.
+QString showName(const QString& path);
+// The manifest still carries the name as its title, by default taken from path, because versions up to 1.5
+// need one to open the show. Reading ignores it.
+void writeProject(const Project& project, const QString& path, bool allowOverwrite = true, const QString& name = {});
 bool isProjectPackage(const QString& path);
 Project readProjectPackage(const QString& path, const std::function<bool()>& isCancelled = {});
 void writeProjectPackage(const Project& project, const QString& path,

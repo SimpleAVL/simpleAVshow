@@ -57,7 +57,10 @@ public:
     void redo();
     std::size_t undoCount() const { return undo_.size(); }
     std::size_t redoCount() const { return redo_.size(); }
-    void replace(Project next, QString projectPath = {}, bool markDirty = false, QString readyMessage = {});
+    // unsavedName names a show without a file of its own, such as an opened package or the demo.
+    void replace(Project next, QString projectPath = {}, bool markDirty = false, QString readyMessage = {}, QString unsavedName = {});
+    // The name shown for the show: its file name, or a stand-in until it is saved.
+    QString showName() const;
     bool toggle();
     bool play(CommandSource source = CommandSource::Operator);
     bool pause(CommandSource source = CommandSource::Operator);
@@ -148,6 +151,7 @@ private:
     bool configured_ = false;
     QString midiName_;
     QString recoveredAutosavePath_;
+    QString unsavedName_;
     QString midiProblem_; // The playback problem MIDI last reported; a reconnect clears only that.
     // The last arm failed: nothing is armed, and Play arms at pendingPosition_ (updated by seeks).
     // armProblem_ is the playback problem it reported; a later successful arm clears only that.

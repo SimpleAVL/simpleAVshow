@@ -26,7 +26,7 @@ Before locking down Show mode, run at least one full technical rehearsal on the 
 
 Work through this quick list right before house opens:
 
-- [ ] **Right show file:** Confirm you have the latest version, expected final duration, and **no unsaved changes** (no dot beside the title).
+- [ ] **Right show file:** Confirm you have the latest version, expected final duration, and **no unsaved changes** (no dot beside the show name).
 - [ ] **All media online:** No **Offline** items in Media and no unresolved warnings below **Program**.
 - [ ] **Audio verified:** Correct driver (ASIO on Windows), interface, open channel count, buffer size, routing, and headroom. Confirm **Guide** and **Click** cannot reach audience speakers.
 - [ ] **Playback reliability set:** In **Outputs**, set **Audio sources** to **Prepared cache** on the show machine and choose what **If audio is late** should do (see [Playback reliability](audio-and-outputs.md#playback-reliability)).

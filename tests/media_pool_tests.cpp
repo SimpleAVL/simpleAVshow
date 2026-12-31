@@ -542,7 +542,7 @@ private slots:
         play->click(); QTRY_VERIFY(monitor->position() > 0);
         // Force arm() through the stream-reopen path on a driver that normally resumes.
         c.device.pause();
-        QVERIFY(c.edit([](Project& next) { next.title = "Reopen"; }));
+        QVERIFY(c.edit([](Project& next) { next.fps = 30; }));
         QVERIFY(c.device.running()); QVERIFY(!monitor->active());
         window.findChild<QPushButton*>("sourceMonitorButton")->click();
         play->click(); QTRY_VERIFY(monitor->position() > frames(.05));

@@ -292,8 +292,8 @@ private slots:
     }
     void autosaveRecoveryReplacesTheShowAndIsRemovedOnSave() {
         QTemporaryDir dir; const auto show = dir.filePath("show.savshow");
-        Project saved = newProject(); saved.title = "Saved"; writeProject(saved, show);
-        Project edited = saved; edited.title = "Autosaved"; writeProject(edited, show + ".autosave");
+        Project saved = newProject(); saved.width = 1000; writeProject(saved, show);
+        Project edited = saved; edited.width = 1200; writeProject(edited, show + ".autosave");
         QFile sidecar(show + ".autosave"); QVERIFY(sidecar.open(QIODevice::ReadWrite));
         QVERIFY(sidecar.setFileTime(QFileInfo(show).lastModified().addSecs(60), QFileDevice::FileModificationTime)); sidecar.close();
         MainWindow window; auto& c = window.controller(); bool asked = false;
@@ -302,35 +302,43 @@ private slots:
             asked = true; for (auto* button : box->buttons()) if (button->text() == "Recover autosave") button->click();
         });
         window.openPath(show); QTRY_VERIFY_WITH_TIMEOUT(!c.busy, 15000);
-        QVERIFY(asked); QCOMPARE(c.project.title, QString("Autosaved")); QCOMPARE(c.path, show); QVERIFY(c.dirty);
+        QVERIFY(asked); QCOMPARE(c.project.width, 1200); QCOMPARE(c.path, show); QVERIFY(c.dirty);
         c.save(c.path); QVERIFY(!c.dirty); QVERIFY(!QFileInfo::exists(show + ".autosave"));
-        QCOMPARE(readProject(show).title, QString("Autosaved"));
+        QCOMPARE(readProject(show).width, 1200);
         // Opening a sidecar directly also targets its show.
         writeProject(saved, show + ".autosave"); window.openPath(show + ".autosave"); QTRY_VERIFY_WITH_TIMEOUT(!c.busy, 15000);
-        QCOMPARE(c.path, show); QVERIFY(c.dirty); QCOMPARE(c.project.title, QString("Saved"));
+        QCOMPARE(c.path, show); QVERIFY(c.dirty); QCOMPARE(c.project.width, 1000);
         QCOMPARE(c.autosavePath(), show + ".autosave");
         c.path.clear(); QVERIFY(c.autosavePath().endsWith("/Untitled.savshow.autosave"));
     }
-    void savingUnderANewNameUpdatesTheTitle() {
-        QTemporaryDir dir; const QString first = dir.filePath("Act 1.final.savshow"), second = dir.filePath("Act 2.savshow");
-        Controller c; c.replace(newProject()); QVERIFY(c.save(first));
-        QCOMPARE(c.project.title, QString("Act 1.final")); QCOMPARE(readProject(first).title, QString("Act 1.final"));
-        // Saving to the same file, or under the same name elsewhere, keeps a title set in Project settings.
-        QVERIFY(c.edit([](Project& p) { p.title = "My musical"; })); QVERIFY(c.save(first));
-        QVERIFY(QDir(dir.path()).mkpath("copy")); QVERIFY(c.save(dir.filePath("copy/Act 1.final.savshow")));
-        QCOMPARE(c.project.title, QString("My musical"));
-        QVERIFY(c.edit([](Project& p) { p.fps = 25; })); QVERIFY(c.save(second));
-        QCOMPARE(c.project.title, QString("Act 2")); QCOMPARE(readProject(second).title, QString("Act 2"));
-        QCOMPARE(readProject(first).title, QString("My musical"));
-        // Undoing an edit made before the save keeps the new title.
-        c.undo(); QVERIFY(c.project.fps != 25); QCOMPARE(c.project.title, QString("Act 2"));
-        // Undoing the title edit itself still restores the title from before it, and redo follows a new name too.
-        c.undo(); QCOMPARE(c.project.title, QString("Act 1.final")); c.redo(); QCOMPARE(c.project.title, QString("Act 2"));
-        QVERIFY(c.save(dir.filePath("Act 3.savshow"))); c.redo(); QCOMPARE(c.project.fps, 25.0); QCOMPARE(c.project.title, QString("Act 3"));
-        // A failed save leaves the title alone, and a first save keeps a chosen title.
-        QVERIFY(!c.save(dir.filePath("missing/Act 4.savshow"))); QCOMPARE(c.project.title, QString("Act 3"));
-        Project named = newProject(); named.title = "Chosen"; c.replace(named); QVERIFY(c.save(dir.filePath("file.savshow")));
-        QCOMPARE(c.project.title, QString("Chosen"));
+    void showIsNamedAfterItsFile() {
+        QCOMPARE(showName("/a/Act 1.final.savshow"), QString("Act 1.final")); QCOMPARE(showName("/a/Act 1.savshow.autosave"), QString("Act 1"));
+        QCOMPARE(showName("/a/Tour.SAVPACK"), QString("Tour")); QCOMPARE(showName("/a/.savshow"), QString(".savshow"));
+        const auto storedTitle = [](const QString& path) {
+            QFile file(path); return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object()["title"].toString() : QString();
+        };
+        QTemporaryDir dir; const QString first = dir.filePath("Act 1.savshow"), second = dir.filePath("Act 2.savshow");
+        MainWindow window; auto& c = window.controller(); QCOMPARE(c.showName(), QString("Untitled show"));
+        QVERIFY(c.edit([](Project& p) { p.fps = 25; })); QVERIFY(c.save(first)); QCOMPARE(c.showName(), QString("Act 1"));
+        QVERIFY(c.save(second)); QCOMPARE(c.showName(), QString("Act 2")); QVERIFY(window.windowTitle().startsWith("Act 2 "));
+        // Versions up to 1.5 need a title in the file.
+        QCOMPARE(storedTitle(first), QString("Act 1")); QCOMPARE(storedTitle(second), QString("Act 2"));
+        // Undo and a failed save leave the name alone.
+        c.undo(); QCOMPARE(c.showName(), QString("Act 2"));
+        QVERIFY(!c.save(dir.filePath("missing/Act 3.savshow"))); QCOMPARE(c.showName(), QString("Act 2")); c.dirty = false;
+        // A file renamed outside the app, or without a title, opens under its file name.
+        const QString renamed = dir.filePath("Renamed.savshow"); QVERIFY(QFile::rename(first, renamed));
+        window.openPath(renamed); QTRY_VERIFY_WITH_TIMEOUT(!c.busy, 15000); QCOMPARE(c.showName(), QString("Renamed"));
+        auto root = projectJson(newProject()); QVERIFY(!root.contains("title")); parseProject(QJsonDocument(root).toJson(), dir.path());
+        // A package has no show file yet, so it goes by its own name until it is saved.
+        const QString package = dir.filePath("Tour.savpack"); writeProjectPackage(newProject(), package);
+        window.openPath(package); QTRY_VERIFY_WITH_TIMEOUT(!c.busy, 15000);
+        QVERIFY(c.path.isEmpty()); QCOMPARE(c.showName(), QString("Tour")); c.dirty = false;
+        c.replace(newProject()); QCOMPARE(c.showName(), QString("Untitled show"));
+        c.replace(newProject(), dir.filePath("Tour 100%4K.savshow"));
+        const auto labels = window.findChildren<QLabel*>();
+        QVERIFY(std::any_of(labels.cbegin(), labels.cend(), [](const QLabel* label) {
+            return label->text().contains("Tour 100%4K<") && label->text().contains("1920 × 1080 · 24 fps"); }));
     }
     void readoutShowsNextCueAndTimeLeft() {
         MainWindow window; auto project = newProject(); project.show.duration = frames(90);
@@ -422,7 +430,7 @@ private slots:
         c.undo(); QCOMPARE(c.project.show.duration, frames(21) + 1); QCOMPARE(c.project.show.clips.size(), std::size_t{2});
         c.redo(); QCOMPARE(c.project.show.duration, frames(26)); QCOMPARE(c.project.show.clips.size(), std::size_t{3});
         // A duration that is not positive is still refused, rather than silently fitted to the content.
-        QVERIFY(!c.edit([](Project& p) { p.title = "Zero"; p.show.duration = 0; })); QCOMPARE(c.project.show.duration, frames(26));
+        QVERIFY(!c.edit([](Project& p) { p.width = 1000; p.show.duration = 0; })); QCOMPARE(c.project.show.duration, frames(26));
         // Shortening the show keeps everything inside it; removing content leaves the length alone.
         QVERIFY(c.edit([](Project& p) { p.show.duration = frames(1); })); QCOMPARE(c.project.show.duration, frames(26));
         QVERIFY(c.edit([](Project& p) { p.show.clips.clear(); })); QCOMPARE(c.project.show.duration, frames(26));
@@ -1016,7 +1024,7 @@ private slots:
         Controller c; c.replace(demoProject()); c.save(dir.filePath("opening.savshow"));
         QVERIFY2(!c.path.isEmpty(), qPrintable(c.status));
         const Project loaded = readProject(c.path);
-        QCOMPARE(loaded.title, c.project.title); QCOMPARE(loaded.show.clips.size(), c.project.show.clips.size());
+        QCOMPARE(loaded.show.clips.size(), c.project.show.clips.size());
         QCOMPARE(loaded.assets.size(), c.project.assets.size()); QCOMPARE(loaded.width, 1920); QCOMPARE(loaded.fps, 24.);
         for (const auto& a : loaded.assets) {
             QVERIFY(QFileInfo::exists(a.path)); QCOMPARE(a.name, c.project.assets[a.id].name);
@@ -1055,7 +1063,7 @@ private slots:
         const auto entries = zipEntries(package);
         QCOMPARE(entries.size(), c.project.assets.size()); // Manifest + unique media (one alias).
         const auto root = QJsonDocument::fromJson(entries["project.savshow"]).object();
-        QCOMPARE(root["version"].toInt(), 1);
+        QCOMPARE(root["version"].toInt(), 1); QCOMPARE(root["title"].toString(), QString::fromUtf8("Première 一"));
         for (const auto& value : root["assets"].toArray()) {
             const auto asset = value.toObject(); const auto source = asset["path"].toString();
             QVERIFY(source.startsWith("media/")); QVERIFY(!source.contains("..")); QVERIFY(entries.contains(source));
@@ -1066,7 +1074,7 @@ private slots:
         const auto moved = destination.filePath("moved.SAVPACK"); QVERIFY(QFile::rename(package, moved));
         auto loaded = readProject(moved);
         QCOMPARE(loaded.assets.size(), expected.assets.size()); QCOMPARE(loaded.show.clips.size(), expected.show.clips.size());
-        QCOMPARE(loaded.show.markers.size(), expected.show.markers.size()); QCOMPARE(loaded.title, expected.title);
+        QCOMPARE(loaded.show.markers.size(), expected.show.markers.size());
         QVERIFY(loaded.packageDirectory);
         for (const auto& asset : loaded.assets) {
             QVERIFY(QFileInfo::exists(asset.path)); QCOMPARE(asset.name, expected.assets[asset.id].name);
@@ -1084,10 +1092,10 @@ private slots:
         for (const auto& asset : generated.assets) QVERIFY(asset.path.isEmpty());
         MainWindow window; window.openPath(package); QTRY_VERIFY_WITH_TIMEOUT(!window.controller().busy, 15000);
         auto& c = window.controller();
-        QCOMPARE(c.project.title, generated.title); QVERIFY(c.path.isEmpty()); QVERIFY(c.dirty);
+        QCOMPARE(c.showName(), QString("demo")); QVERIFY(c.path.isEmpty()); QVERIFY(c.dirty);
         QVERIFY(c.project.packageDirectory);
         const auto temporary = c.project.packageDirectory->path();
-        QVERIFY(c.edit([](Project& p) { p.title = "An edited copy"; }));
+        QVERIFY(c.edit([](Project& p) { p.width = 1000; }));
         c.save(dir.filePath("edited.savshow")); QVERIFY2(!c.dirty, qPrintable(c.status));
         QVERIFY(!c.project.packageDirectory);
         for (const auto& asset : c.project.assets) {
@@ -1095,14 +1103,14 @@ private slots:
         }
         // Undo history follows the saved media, so the extraction is released and undo never restores its paths.
         QVERIFY(!QFileInfo::exists(temporary));
-        c.undo(); QVERIFY(!c.project.packageDirectory); QCOMPARE(c.project.title, generated.title);
+        c.undo(); QVERIFY(!c.project.packageDirectory); QCOMPARE(c.project.width, generated.width);
         for (const auto& asset : c.project.assets) QVERIFY(asset.path.startsWith(dir.filePath("edited.media") + "/"));
         const auto autosave = dir.filePath("undone.savshow"); writeProject(c.project, autosave);
-        QCOMPARE(readProject(autosave).title, generated.title);
-        c.redo(); QCOMPARE(c.project.title, QString("An edited copy"));
+        QCOMPARE(readProject(autosave).width, generated.width);
+        c.redo(); QCOMPARE(c.project.width, 1000);
         c.replace(newProject());
-        const auto restored = readProject(dir.filePath("edited.savshow")); QCOMPARE(restored.title, QString("An edited copy"));
-        const auto original = readProject(package); QCOMPARE(original.title, generated.title);
+        const auto restored = readProject(dir.filePath("edited.savshow")); QCOMPARE(restored.width, 1000);
+        const auto original = readProject(package); QCOMPARE(original.width, generated.width);
         for (const Project* p : {&original, &restored}) {
             QVERIFY(p->show.clips[2].crossfade); QCOMPARE(p->show.clips[2].crossfadeLength, Frame{12345});
         }
@@ -1483,7 +1491,7 @@ private slots:
             const auto bytes = zipBytes({{"project.savshow", json}}, true, compressed);
             const auto path = dir.filePath("zip64.savpack"); QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly));
             QCOMPARE(file.write(bytes), bytes.size()); file.close();
-            const auto loaded = readProject(path); QCOMPARE(loaded.title, QString("Untitled show")); QVERIFY(loaded.assets.isEmpty());
+            const auto loaded = readProject(path); QVERIFY(loaded.assets.isEmpty());
         }
     }
     void packagedVideoAndEmbeddedAudioSurviveSaveAs() {
@@ -1719,11 +1727,11 @@ private slots:
         QVERIFY(!validMidi({0xf0, 1})); QVERIFY(!validMidi({0xf0, 0x90, 0xf7})); QVERIFY(!validMidi({0x90, 128, 1}));
     }
     void editingIsTransactionalAndUndoWorks() {
-        Controller c; const QString original = c.project.title;
-        QVERIFY(c.edit([](Project& p) { p.title = "Act two"; })); QCOMPARE(c.project.title, "Act two");
-        QVERIFY(!c.edit([](Project& p) { p.width = -1; })); QCOMPARE(c.project.width, 1920); QCOMPARE(c.project.title, "Act two");
-        c.undo(); QCOMPARE(c.project.title, original); c.redo(); QCOMPARE(c.project.title, "Act two");
-        c.setShowMode(true); QVERIFY(!c.edit([](Project& p) { p.title = "Accidental edit"; })); QCOMPARE(c.project.title, "Act two");
+        Controller c; const double original = c.project.fps;
+        QVERIFY(c.edit([](Project& p) { p.fps = 30; })); QCOMPARE(c.project.fps, 30.);
+        QVERIFY(!c.edit([](Project& p) { p.width = -1; })); QCOMPARE(c.project.width, 1920); QCOMPARE(c.project.fps, 30.);
+        c.undo(); QCOMPARE(c.project.fps, original); c.redo(); QCOMPARE(c.project.fps, 30.);
+        c.setShowMode(true); QVERIFY(!c.edit([](Project& p) { p.fps = 50; })); QCOMPARE(c.project.fps, 30.);
         c.seek(frames(3)); QCOMPARE(c.position(), Frame{0}); c.setShowMode(false); c.seek(frames(3)); QCOMPARE(c.position(), frames(3));
     }
     void guiPlacesTextCueAndLocksEdits() {
@@ -2684,7 +2692,7 @@ private slots:
         auto relinked = loadMedia(outside); relinked.id = asset.id; relinked.name = asset.name;
         QVERIFY(c.edit([&](Project& p) { p.assets.insert(relinked.id, relinked); }));
         c.save(dir.filePath("one.savshow")); QVERIFY2(!c.dirty, qPrintable(c.status));
-        QVERIFY(c.edit([](Project& p) { p.title = "Second save"; }));
+        QVERIFY(c.edit([](Project& p) { p.fps = 30; }));
         c.save(dir.filePath("two.savshow")); QVERIFY2(!c.dirty, qPrintable(c.status));
         c.undo(); c.undo();
         QCOMPARE(c.project.assets[asset.id].path, extracted); QVERIFY(QFileInfo::exists(extracted));
@@ -3263,9 +3271,9 @@ private slots:
         enter(Timeline::TimeEdit::CloseGap, {}, true);
         QCOMPARE(c.project.show.clips[0].start, Frame{0}); QCOMPARE(c.project.show.markers[0].time, Frame{0});
         c.undo(); QCOMPARE(c.project.show.clips[0].start, frames(6));
-        QTimer::singleShot(0, &timeline, [&] { c.edit([](Project& next) { next.title = "Changed"; }); });
+        QTimer::singleShot(0, &timeline, [&] { c.edit([](Project& next) { next.fps = 30; }); });
         timeline.editTime(Timeline::TimeEdit::Insert, 0);
-        QCOMPARE(c.project.title, QString("Changed")); QCOMPARE(c.project.show.clips[0].start, frames(6));
+        QCOMPARE(c.project.fps, 30.); QCOMPARE(c.project.show.clips[0].start, frames(6));
         c.dirty = false;
     }
     void timelineDragsAndTrimsPastTheEnd() {

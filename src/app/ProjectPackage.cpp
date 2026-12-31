@@ -218,7 +218,7 @@ void writeProjectPackage(const Project& project, const QString& path,
         asset.path = stagingDir.filePath(names.value(canonical));
     }
     const auto manifest = stagingDir.filePath("project.savshow");
-    writeProject(candidate, manifest);
+    writeProject(candidate, manifest, true, showName(finalTargetPath.isEmpty() ? path : finalTargetPath));
     if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
     QSaveFile output(path);
     if (!output.open(QIODevice::WriteOnly)) throw std::runtime_error(output.errorString().toStdString());

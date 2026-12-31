@@ -32,7 +32,7 @@ int run(QApplication& app, const QCommandLineParser& parser, QString& installer)
         QDir::setCurrent(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
 #endif
     sav::MainWindow window;
-    if (parser.isSet("demo")) window.controller().replace(sav::demoProject(), {}, true);
+    if (parser.isSet("demo")) window.controller().replace(sav::demoProject(), {}, true, {}, sav::demoName);
     if (!parser.positionalArguments().isEmpty()) window.openPath(parser.positionalArguments().front());
     if (parser.isSet("preview-time")) {
         bool ok; double time = parser.value("preview-time").toDouble(&ok);

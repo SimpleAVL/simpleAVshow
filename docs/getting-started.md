@@ -43,7 +43,7 @@ To remove the installed Windows app, use **Settings → Apps → Installed apps*
 
 | Area | What it does |
 | --- | --- |
-| **Top bar** | Shows the project title (click it to open **Project settings…**), resolution, and frame rate, plus buttons for **Outputs**, **Remote**, **Agent**, **Agent chat**, and **Show mode**. Status dots pair with tooltips and screen-reader labels to report connection and lock states. A dot beside the title (and an `*` in the window title) means you have unsaved changes. |
+| **Top bar** | Shows the show name, resolution, and frame rate (click those to open **Project settings…**), plus buttons for **Outputs**, **Remote**, **Agent**, **Agent chat**, and **Show mode**. Status dots pair with tooltips and screen-reader labels to report connection and lock states. A dot beside the name (and an `*` in the window title) means you have unsaved changes. |
 | **Media tab** *(upper left)* | Browse thumbnails and waveforms, [organize bins](editing-a-show.md#organize-media-in-bins), and search or filter by type and usage. Click an item to preview it. Drag it to a track or double-click to place it. |
 | **Cues tab** *(upper left)* | Lists holds, MIDI messages and HTTP actions in show-time order. Click a [cue](cues-and-midi.md) to select it or double-click to jump there in edit mode. |
 | **Program** *(center)* | Live preview of the composed audience picture. Click **Open show output** to put it fullscreen on the audience display (the button switches to **Close show output** and its screen icon turns green while open); click the display menu (**▾**) to pick another display or open output settings. |
@@ -86,9 +86,9 @@ Let's put together a short scene with a picture, sound, a title, and a stage hol
 
 Choose **File → New show**, then open **Project → Project settings…**.
 
-![Project settings dialog showing title, resolution, frame rate, and duration](screenshots/02-project-settings.png)
+![Project settings dialog showing resolution, frame rate, and duration](screenshots/02-project-settings.png)
 
-Set your **Title**, **Width**, **Height**, **Frames / second**, and **Duration (s)**, then click **OK**. A new show starts at 1920 × 1080, 24 fps, and 60 seconds.
+Set your **Width**, **Height**, **Frames / second**, and **Duration (s)**, then click **OK**. A new show starts at 1920 × 1080, 24 fps, and 60 seconds. It is called **Untitled show** until you save it; after that, the show is named after its file.
 
 - **Pick resolution and frame rate early**, before doing frame-accurate timing.
 - **Duration is entered in seconds** here, even though the transport and clip/cue inspectors display `HH:MM:SS:FF` timecode.

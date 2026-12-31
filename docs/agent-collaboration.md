@@ -95,7 +95,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 | `relink_media` | Searches a local folder recursively by file name to relink offline assets in one undo step. |
 | `configure_outputs` | Configures audio driver/device/channels/buffer, MIDI output port, audience display, or sends a single test MIDI message (stopped, outside Show mode). |
 | `configure_remote` | Starts/stops the phone remote, sets its port, or rotates its secret key (outside Show mode). |
-| `project_action` | Saves `.savshow`, saves as (a new filename also becomes the show title), exports `.savpack`, creates a new show, opens the demo, or opens an existing show/package (refuses to overwrite existing files on `save_as`/`export_package` unless `overwrite: true`, and refuses to discard unsaved edits unless `discard_unsaved: true`). |
+| `project_action` | Saves `.savshow`, saves as (the show is named after its file), exports `.savpack`, creates a new show, opens the demo, or opens an existing show/package (refuses to overwrite existing files on `save_as`/`export_package` unless `overwrite: true`, and refuses to discard unsaved edits unless `discard_unsaved: true`). |
 | `transport_control` | Rehearsal playback control (`play`, `pause`, `continue`, `stop_all`, `seek`); strictly blocked in Show mode. |
 
 ### Key conventions for agent callers

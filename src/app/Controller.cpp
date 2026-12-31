@@ -318,7 +318,7 @@ bool Controller::edit(const std::function<void(Project&)>& mutation) {
         project = std::move(next); dirty = true; ++projectRevision_; ++historyEpoch_; arm(); emit changed(); return true;
     } catch (const std::exception& e) { report(QString::fromUtf8(e.what())); return false; }
 }
-void Controller::replace(Project next, QString projectPath, bool markDirty, QString readyMessage) {
+void Controller::replace(Project next, QString projectPath, bool markDirty, QString readyMessage, QString unsavedName) {
     validate(next);
     // Drop the previous show's audition before arming can resume the shared stream.
     emit returnToProgram();
@@ -327,7 +327,7 @@ void Controller::replace(Project next, QString projectPath, bool markDirty, QStr
     // transport's streamed decoders, and are destroyed at the end of this function.
     videos_.clear(); missingSeen_.clear(); clipFrames_.clear(); recovering_.clear(); videoProblems_.clear(); lastPicture_ = {};
     auto retired = std::move(project); auto retiredUndo = std::move(undo_), retiredRedo = std::move(redo_);
-    project = std::move(next); path = std::move(projectPath); dirty = markDirty; playbackProblem.clear();
+    project = std::move(next); path = std::move(projectPath); unsavedName_ = std::move(unsavedName); dirty = markDirty; playbackProblem.clear();
     recoveredAutosavePath_.clear();
     undo_.clear(); redo_.clear(); ++projectRevision_; ++historyEpoch_; ++showEpoch_;
     if (arm(0)) {
@@ -335,6 +335,10 @@ void Controller::replace(Project next, QString projectPath, bool markDirty, QStr
         report(readyMessage.isEmpty() ? "Project ready. Space plays or pauses; Stop All stops async audio and video." : readyMessage.trimmed());
     }
     emit changed();
+}
+QString Controller::showName() const {
+    if (!path.isEmpty()) return sav::showName(path);
+    return unsavedName_.isEmpty() ? QString("Untitled show") : unsavedName_;
 }
 void Controller::undo() {
     if (!canEdit() || undo_.empty()) return;
@@ -1300,26 +1304,18 @@ bool Controller::commitSave(Project candidate, QString target, bool allowOverwri
             if (QFileInfo::exists(targetAutosave) || QFileInfo(targetAutosave).isSymLink())
                 throw std::runtime_error("Destination recovery file (.autosave) already exists; pass overwrite: true to replace it");
         }
-        // A saved show takes the new file name as its title. A first save only names a show still called
-        // by the default, so a title chosen before saving is kept.
-        const QString oldTitle = project.title, newName = QFileInfo(target).completeBaseName();
-        if (!newName.isEmpty() && (previous.isEmpty() ? oldTitle == Project{}.title : newName != QFileInfo(previous).completeBaseName()))
-            candidate.title = newName;
-        const QString newTitle = candidate.title;
         writeProject(candidate, target, allowOverwrite);
         // The media this Save moved (extracted package files, generated audio), by asset and previous path.
         QMap<QString, QString> moved;
         for (const auto& a : candidate.assets)
             if (const auto before = project.assets.constFind(a.id); before != project.assets.cend() && before->path != a.path) moved.insert(a.id, before->path);
-        project.assets = std::move(candidate.assets); bindAudio(project); project.packageDirectory.reset(); project.title = newTitle; path = target; dirty = false; ++projectRevision_;
+        project.assets = std::move(candidate.assets); bindAudio(project); project.packageDirectory.reset(); path = target; dirty = false; ++projectRevision_;
         // Undo must not restore temporary package paths or unsaved generated media. Only those follow the
         // saved copy, and only where a snapshot still holds the pre-save asset (same path and offline
         // state): other snapshots keep their own media, such as an asset before a relink, or audio a
         // preparation reload left valid for that snapshot alone. Each snapshot is checked against its
         // OWN packageDirectory so a second save never deletes an extraction an Undo state still uses.
         for (auto* history : {&undo_, &redo_}) for (auto& snapshot : *history) {
-            // Undoing an unrelated edit must not bring back the title from before a Save as.
-            if (snapshot.title == oldTitle) snapshot.title = newTitle;
             Project candidate = snapshot; bool extracted = false;
             for (auto it = candidate.assets.begin(); it != candidate.assets.end(); ++it) {
                 const auto before = preSaveAssets.constFind(it.key());

@@ -230,7 +230,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
         if (!c_.canEdit() || !checkDiscard(&confirmedRev, false, &shouldDiscardAutosave)) return;
         if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open demonstration cancelled because the show changed."); return; }
         if (shouldDiscardAutosave) c_.discardAutosave();
-        c_.replace(demoProject(), {}, true);
+        c_.replace(demoProject(), {}, true, {}, demoName);
     });
     file->addSeparator(); file->addAction("Import media…", QKeySequence("Ctrl+I"), this, &MainWindow::importMedia);
     file->addAction("Relink missing media…", this, [this] { relinkMedia(); });
@@ -337,7 +337,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     // state with a colored dot; the tooltip carries the detail.
     auto* top = new QWidget; auto* bar = new QHBoxLayout(top); bar->setContentsMargins(16, 7, 12, 7); bar->setSpacing(4);
     projectLabel_ = new QLabel; projectLabel_->setObjectName("projectTitle"); projectLabel_->setTextFormat(Qt::RichText);
-    projectLabel_->setToolTip("Project settings: title, picture size, frame rate and duration");
+    projectLabel_->setToolTip("Project settings: picture size, frame rate and duration");
     connect(projectLabel_, &QLabel::linkActivated, this, &MainWindow::projectSettings);
     bar->addWidget(projectLabel_); bar->addStretch();
     updateButton_ = button(QString(), bar); updateButton_->setObjectName("updateButton"); theme::setRole(updateButton_, "ghost");
@@ -709,10 +709,11 @@ void MainWindow::refresh() {
     }
     if (sorted.empty()) placeholder(cues_, "No cues yet\nAdd one with + Cue above the timeline");
     cues_->verticalScrollBar()->setValue(cueScroll);
+    // One arg() call, so a % in the file name is not taken for a placeholder.
     projectLabel_->setText(QString("<span style='font-weight:600; font-size:13px;'>%1</span>%2&nbsp;&nbsp;&nbsp;<a href='settings' style='color:%3; text-decoration:none;'>%4 × %5 · %6 fps</a>")
-        .arg(c_.project.title.toHtmlEscaped(), c_.dirty ? QString("&nbsp;<span style='color:%1;' title='Unsaved changes'>●</span>").arg(theme::css(theme::warning)) : QString(),
-             theme::css(theme::muted)).arg(c_.project.width).arg(c_.project.height).arg(c_.project.fps));
-    setWindowTitle(c_.project.title + (c_.dirty ? " *" : "") + " — SimpleAVShow");
+        .arg(c_.showName().toHtmlEscaped(), c_.dirty ? QString("&nbsp;<span style='color:%1;' title='Unsaved changes'>●</span>").arg(theme::css(theme::warning)) : QString(),
+             theme::css(theme::muted), QString::number(c_.project.width), QString::number(c_.project.height), QString::number(c_.project.fps)));
+    setWindowTitle(c_.showName() + (c_.dirty ? " *" : "") + " — SimpleAVShow");
     if (c_.path != recentRecorded_) { recentRecorded_ = c_.path; if (!c_.path.isEmpty()) addRecentProject(c_.path); }
     showButton_->setChecked(c_.showMode); theme::setRole(showButton_, c_.showMode ? "locked" : "ghost");
     showButton_->setIcon(theme::icon(theme::Icon::Lock, c_.showMode ? theme::warning : theme::secondary));
@@ -1302,17 +1303,17 @@ void MainWindow::projectSettings() {
     commitInspector(); // The dialog takes focus; commit typed text first so it does not count as a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     QDialog dialog(this); dialog.setWindowTitle("Project settings"); auto* layout = new QVBoxLayout(&dialog); auto* form = new QFormLayout;
-    auto* title = new QLineEdit(c_.project.title); auto* width = intSpin(320, 7680); width->setValue(c_.project.width); auto* height = intSpin(240, 4320); height->setValue(c_.project.height);
+    auto* width = intSpin(320, 7680); width->setValue(c_.project.width); auto* height = intSpin(240, 4320); height->setValue(c_.project.height);
     auto* fps = realSpin(1, 120, 1); fps->setValue(c_.project.fps); auto* duration = realSpin(.001, maxSeconds, 10); duration->setValue(seconds(c_.project.show.duration));
-    form->addRow("Title", title); form->addRow("Width", width); form->addRow("Height", height); form->addRow("Frames / second", fps); form->addRow("Duration (s)", duration);
+    form->addRow("Width", width); form->addRow("Height", height); form->addRow("Frames / second", fps); form->addRow("Duration (s)", duration);
     form->addRow(new QLabel("Audio engine: 48 kHz. Picture is fitted to the selected display.")); layout->addLayout(form);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel); layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept); connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() == QDialog::Accepted) {
         if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Project settings cancelled because the show changed."); return; }
-        const QString name = title->text(); const int w = width->value(), h = height->value(); const double rate = fps->value(); const Frame length = frames(duration->value());
+        const int w = width->value(), h = height->value(); const double rate = fps->value(); const Frame length = frames(duration->value());
         const bool fitted = length < contentEnd(c_.project.show);
-        if (c_.edit([=](Project& p) { p.title = name; p.width = w; p.height = h; p.fps = rate; p.show.duration = length; }) && fitted)
+        if (c_.edit([=](Project& p) { p.width = w; p.height = h; p.fps = rate; p.show.duration = length; }) && fitted)
             c_.report("Duration kept at the end of the last clip or cue; trim or move them to shorten the show");
     }
 }
@@ -1753,7 +1754,7 @@ void MainWindow::openPath(const QString& rawPath, bool discardPreviousAutosave) 
             readyMessage = target.isEmpty() ? "Recovered an unsaved show. Save it to keep it." : "Recovered autosave. Save to replace " + QFileInfo(target).fileName() + ".";
         else if (isProjectPackage(path))
             readyMessage = "Opened package. Save this show to keep an editable copy, or use Export package to share it.";
-        c_.replace(result.project, target, markDirty, readyMessage);
+        c_.replace(result.project, target, markDirty, readyMessage, isProjectPackage(path) ? showName(path) : QString());
         // Record every successful open, even when the path did not change (e.g. reopening after clearing the list).
         if (!target.isEmpty()) addRecentProject(target);
         else if (isProjectPackage(path)) addRecentProject(path);
