@@ -10,6 +10,10 @@
 #include <optional>
 
 namespace sav {
+struct MediaBin {
+    QString name, parentId;
+    bool operator==(const MediaBin&) const = default;
+};
 struct Project {
     QString title = "Untitled show";
     int width = 1920, height = 1080;
@@ -20,6 +24,7 @@ struct Project {
     std::shared_ptr<QTemporaryDir> packageDirectory;
     Show show;
     QMap<QString, MediaAsset> assets;
+    QMap<QString, MediaBin> bins;
 };
 QString newId();
 Project newProject();
@@ -28,6 +33,8 @@ Project demoProject();
 QString httpRequestError(const HttpRequest& request);
 void validate(const Project& project);
 void bindAudio(Project& project);
+// Dissolve one folder, moving its media and immediate subfolders into its parent.
+void removeMediaBin(Project& project, QString id);
 // Type-checks a manifest without touching media; asset paths resolve against directory.
 // Optional aliasDirectory preserves legacy origin/main symlink resolution for manifests without pathBase.
 Project parseProject(const QByteArray& json, const QString& directory, const QString& aliasDirectory = {});

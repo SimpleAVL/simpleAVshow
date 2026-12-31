@@ -81,6 +81,7 @@ if(SAV_BUILD_APP)
   add_library(sav_desktop
     src/app/Project.cpp src/app/ProjectPackage.cpp src/app/Controller.cpp
     src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
+    src/app/MediaPool.cpp src/app/MediaImages.cpp src/app/SourceMonitor.cpp
     src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp
     src/app/SimpleAUHost.cpp src/app/SimpleAUHostCredentials.cpp src/app/SimpleAUHostSettings.cpp
     src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
@@ -139,6 +140,10 @@ if(SAV_BUILD_APP)
   find_package(Qt6 REQUIRED COMPONENTS Test)
   add_executable(app_tests tests/app_tests.cpp)
   target_link_libraries(app_tests PRIVATE sav_desktop Qt6::Test LibArchive::LibArchive)
+  add_executable(media_pool_tests tests/media_pool_tests.cpp)
+  target_link_libraries(media_pool_tests PRIVATE sav_desktop Qt6::Test)
+  add_test(NAME media_pool COMMAND media_pool_tests)
+  set_tests_properties(media_pool PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(SAV_BUILD_DEMO_VALIDATION)
     add_executable(lighthouse_validation tools/demo/validate_lighthouse.cpp)
     target_link_libraries(lighthouse_validation PRIVATE sav_desktop)

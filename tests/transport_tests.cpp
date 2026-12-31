@@ -1,4 +1,5 @@
 #include "core/Transport.h"
+#include "core/PreviewOutput.h"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -66,6 +67,75 @@ void render(Transport& t, unsigned count, std::vector<float>& output, unsigned c
 int main() {
     int passed = 0;
     const std::vector<std::pair<const char*, std::function<void()>>> tests = {
+        {"source monitoring uses only the chosen outputs and cannot advance or mask a show", [] {
+            auto showData = show();
+            showData->markers.push_back({"wait", "Hold", 1, true, CueTiming::Arrival, {0xc0, 5}});
+            Transport program;
+            program.configure(showData);
+            auto source = show(false);
+            source->tracks.front().left = 2;
+            source->tracks.front().right = 3;
+            auto player = std::make_shared<Transport>();
+            player->configure(source);
+            play(*player);
+            PreviewOutput monitor;
+            monitor.set(player);
+            float out[8]{};
+            const auto renderBoth = [&] {
+                checkingCallback = true;
+                program.render(out, 2, 4);
+                monitor.render(program, out, 2, 4);
+                checkingCallback = false;
+                expect(callbackAllocations == 0, "source callback must never allocate");
+            };
+            renderBoth();
+            near(out[0], 0, "first pair silent"); near(out[1], 0, "first pair silent");
+            near(out[2], .1, "source on third output"); near(out[7], .2, "source on fourth output");
+            CueEvent event;
+            expect(program.position() == 0 && !program.takeMidi(event), "source never advances or fires the show");
+            play(program);
+            renderBoth();
+            expect(program.state() == State::Held && program.takeMidi(event), "program retains its hold");
+            near(out[0], .1, "program first output"); near(out[2], 0, "no source at a hold");
+            play(program);
+            renderBoth();
+            expect(program.state() == State::Playing && player->position() == 2, "source cannot advance over program");
+            program.command({Action::Pause});
+            renderBoth();
+            expect(program.asyncVoices() && player->position() == 2, "async program wins when paused too");
+            monitor.set({});
+            program.command({Action::StopAll});
+            renderBoth();
+            expect(player->position() == 2, "dismissing the preview prevents later playback");
+        }},
+        {"source readers retire safely during rapid selection changes", [] {
+            Transport program;
+            program.configure(show(false));
+            PreviewOutput monitor;
+            std::atomic<bool> stop{false};
+            std::atomic<int> callbacks{0};
+            std::thread device([&] {
+                float out[64]{};
+                while (!stop.load()) {
+                    monitor.render(program, out, 32, 2);
+                    ++callbacks;
+                }
+            });
+            while (!callbacks.load()) std::this_thread::yield();
+            const auto data = show(false);
+            for (int i = 0; i < 300; ++i) {
+                auto player = std::make_shared<Transport>();
+                player->configure(data);
+                play(*player);
+                monitor.set(std::move(player));
+                if (i % 3 == 0) monitor.set({});
+                monitor.collect();
+            }
+            monitor.set({});
+            stop.store(true);
+            device.join();
+            monitor.collect();
+        }},
         {"async clip beginning exactly at a hold starts on arrival", [] {
             auto p = show(); p->markers.push_back({"hold", "Hold", 0, true}); Transport t; t.configure(p); play(t);
             std::vector<float> out; render(t, 3, out); expect(t.state() == State::Held && t.position() == 0, "held at zero"); near(out[0], .1, "first sample plays at arrival"); near(out[4], .3, "ambient continues at zero-time hold");

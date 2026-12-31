@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QTemporaryFile>
 #include <QUrl>
 #include <QUuid>
@@ -367,6 +368,38 @@ void bindAudio(Project& p) {
     if (!spans.empty()) for (auto& clip : p.show.clips)
         if (const auto it = spans.find(clip.link); it != spans.end()) clip.linkedLoopSpan = it->second;
 }
+void removeMediaBin(Project& p, QString id) {
+    if (!p.bins.contains(id)) throw std::runtime_error("Media bin no longer exists");
+    const auto parent = p.bins.take(id).parentId;
+    for (auto& bin : p.bins) if (bin.parentId == id) bin.parentId = parent;
+    for (auto& asset : p.assets) if (asset.binId == id) asset.binId = parent;
+}
+namespace {
+void validateBins(const Project& p) {
+    QSet<QPair<QString, QString>> names;
+    QSet<QString> resolved;
+    for (auto it = p.bins.cbegin(); it != p.bins.cend(); ++it) {
+        const QString name = it->name.trimmed();
+        if (it.key().isEmpty() || name.isEmpty() || name.contains('\n') || name.contains('\r'))
+            throw std::runtime_error("A media bin needs an ID and a single-line name");
+        const auto key = qMakePair(it->parentId, name.toCaseFolded());
+        if (names.contains(key)) throw std::runtime_error("Two bins here would have the same name. Rename one first.");
+        names.insert(key);
+        // Walk each link at most once, even in a deeply nested manifest.
+        QSet<QString> path;
+        for (auto id = it.key(); !id.isEmpty() && !resolved.contains(id); ) {
+            if (path.contains(id)) throw std::runtime_error("A media bin cannot contain itself");
+            path.insert(id);
+            const auto bin = p.bins.constFind(id);
+            if (bin == p.bins.cend()) throw std::runtime_error("Missing parent media bin");
+            id = bin->parentId;
+        }
+        resolved.unite(path);
+    }
+    for (const auto& a : p.assets) if (!a.binId.isEmpty() && !p.bins.contains(a.binId))
+        throw std::runtime_error("Media references a missing bin");
+}
+}
 QString httpRequestError(const HttpRequest& request) {
     if (request.simpleAUHost && !tune::isCanonicalAction(request))
         return "Only a built-in SimpleAUHost Tune action can use the configured connection.";
@@ -403,6 +436,7 @@ QString httpRequestError(const HttpRequest& request) {
     return {};
 }
 void validate(const Project& p) {
+    validateBins(p);
     auto fail = [](const char* message) { throw std::runtime_error(message); };
     if (p.width < 320 || p.width > 7680 || p.height < 240 || p.height > 4320 ||
         !std::isfinite(p.fps) || p.fps < 1 || p.fps > 120) fail("Invalid project picture settings");
@@ -534,7 +568,7 @@ MediaAsset loadAsset(const MediaAsset& entry, const std::function<bool()>& isCan
     if (isCancelled && isCancelled()) throw std::runtime_error("Project load cancelled");
     try {
         auto a = loadMedia(entry.path, isCancelled);
-        a.id = entry.id; if (!entry.name.isEmpty()) a.name = entry.name;
+        a.id = entry.id; a.binId = entry.binId; if (!entry.name.isEmpty()) a.name = entry.name;
         return a;
     } catch (const std::exception& e) {
         if (isCancelled && isCancelled()) throw;
@@ -666,10 +700,18 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
                 }
             }
         }
-        assets.append(QJsonObject{{"id", a.id}, {"name", a.name}, {"path", assetPath}});
+        QJsonObject entry{{"id", a.id}, {"name", a.name}, {"path", assetPath}};
+        if (!a.binId.isEmpty()) entry.insert("bin", a.binId);
+        assets.append(entry);
     }
     QJsonObject root{{"format", "simpleavshow"}, {"version", 1}, {"layerOrder", "topFirst"}, {"title", p.title}, {"width", p.width}, {"height", p.height}, {"fps", p.fps},
         {"duration", static_cast<double>(p.show.duration)}, {"tracks", tracks}, {"clips", clips}, {"markers", markers}, {"assets", assets}};
+    if (!p.bins.isEmpty()) {
+        QJsonArray bins;
+        for (auto it = p.bins.cbegin(); it != p.bins.cend(); ++it)
+            bins.append(QJsonObject{{"id", it.key()}, {"name", it->name}, {"parent", it->parentId}});
+        root.insert("bins", bins);
+    }
     return root;
 }
 namespace {
@@ -821,6 +863,13 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
     for (const char* name : {"tracks", "clips", "markers", "assets"}) if (!root[name].isArray()) throw std::runtime_error("Missing project array");
     Project p; p.title = readString(root, "title"); p.width = readInt(root, "width", 0); p.height = readInt(root, "height", 0); p.fps = readNumber(root, "fps", 0);
     p.show.duration = readFrame(root, "duration");
+    if (root.contains("bins") && !root["bins"].isArray()) invalidField("bins");
+    for (const auto value : root["bins"].toArray()) {
+        const auto o = readObject(value);
+        const auto id = readString(o, "id");
+        if (id.isEmpty() || p.bins.contains(id)) throw std::runtime_error("Duplicate or missing media bin ID");
+        p.bins.insert(id, MediaBin{readString(o, "name").trimmed(), readString(o, "parent")});
+    }
     const QDir canonicalDir(directory);
     const QDir aliasDir(aliasDirectory);
     // Manifests saved with pathBase == "canonical" always resolve against their canonical manifest
@@ -829,6 +878,7 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
     const bool useLegacyAliasFirst = !aliasDirectory.isEmpty() && root["pathBase"].toString() != "canonical";
     for (auto value : root["assets"].toArray()) {
         const auto o = readObject(value); MediaAsset a; a.id = readString(o, "id"); a.name = readString(o, "name");
+        a.binId = readString(o, "bin");
         if (a.id.isEmpty() || p.assets.contains(a.id)) throw std::runtime_error("Duplicate or missing asset ID");
         const auto source = readString(o, "path"); if (source.isEmpty()) invalidField("path");
         QString resolved;
@@ -843,6 +893,7 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
         }
         a.path = resolved; p.assets.insert(a.id, std::move(a));
     }
+    validateBins(p);
     for (auto value : root["tracks"].toArray()) {
         const auto o = readObject(value);
         p.show.tracks.push_back({readString(o, "id").toStdString(), readString(o, "name").toStdString(), readBool(o, "visual"), readBool(o, "async"),

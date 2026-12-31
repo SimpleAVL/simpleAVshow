@@ -4,16 +4,19 @@ Developer notes for the [user manual](../docs/README.md) screenshots in `docs/sc
 
 The original set was recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100. Dialog, control and timeline images use their own dimensions. The three cue images were captured on 27 December 2026 with the same setup. Images 05 and 13 were captured on 31 December 2026 for loop crossfades. No audio playback, MIDI or HTTP sends were used for those captures.
 
+The full editor views and the Source monitor were captured on 31 December 2026 with the same setup. The Source view uses a temporary copy of the bundled Lighthouse demo. Its bins exist only in the example capture.
+
 Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio list comes from the capture host. These images illustrate controls and state, not validation of physical routing or fullscreen display behavior. Menus, fonts, decimal separators, device names, and shortcut labels can differ on another platform.
 
 | File | State illustrated |
 | --- | --- |
 | [01-editor-overview.png](../docs/screenshots/01-editor-overview.png) | Built-in demo at 6 s, Fit enabled, Media and track inspector visible. |
+| [01-source-monitor.png](../docs/screenshots/01-source-monitor.png) | Upper Media and Source panes from The Last Lighthouse. Group the numbered channels, performer feeds and sound effects into bins. Select `signal.mp4` at 63% with the show playhead at 7 s. |
 | [02-project-settings.png](../docs/screenshots/02-project-settings.png) | Demo project settings: 1920 × 1080, 24 fps, 70 s. |
 | [03-track-routing.png](../docs/screenshots/03-track-routing.png) | Guide selected and routed through the mono-output-3 preset; right leg Off. This is an example edit, not the default route. |
 | [04-picture-and-text.png](../docs/screenshots/04-picture-and-text.png) | Demo title clip selected, timing/text/picture properties visible. |
 | [05-audio-automation.png](../docs/screenshots/05-audio-automation.png) | Unmodified demo at 6 s, ambience selected, Fit enabled, inspector scrolled to Volume with Time, Value, Shape, and Bend visible. |
-| [06-midi-cue.png](../docs/screenshots/06-midi-cue.png) | First demo hold edited to send Program 5 on channel 1 and set SimpleAUHost to F♯ minor after Continue. Select Cues, Fit at 6 s, and expand the upper pane to about 640 pixels high. The stock demo has neither output configured. |
+| [06-midi-cue.png](../docs/screenshots/06-midi-cue.png) | First demo hold edited to send Program 5 on channel 1 and set SimpleAUHost to F♯ minor after Continue. Select Cues, Fit at 6 s, and expand the upper pane to about 610 pixels high. The stock demo has neither output configured. |
 | [06-http-json.png](../docs/screenshots/06-http-json.png) | Native HTTP group from the same inspector with a custom POST to `https://lighting.example/cue`. Enter scene 4 and fadeMs 600. |
 | [06-simpleauhost.png](../docs/screenshots/06-simpleauhost.png) | Open **Host…** from the preset shown in 06-midi-cue. Apply the documentation address `192.0.2.34` with a masked dummy token for this session. Leave **Remember token** off and skip **Test connection**. |
 | [07-outputs.png](../docs/screenshots/07-outputs.png) | Updated 27 December 2026. Resize Outputs to 700 × 1170, expand driver/latency controls and show the default local SimpleAUHost connection without a token. |

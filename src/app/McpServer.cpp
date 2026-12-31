@@ -320,7 +320,7 @@ QJsonObject toolResult(QJsonObject value, bool error = false) {
         {"structuredContent", value}, {"isError", error}};
 }
 QJsonObject assetInfo(const MediaAsset& a) {
-    return {{"id", a.id}, {"name", a.name}, {"path", a.path}, {"image", a.image}, {"video", a.video},
+    return {{"id", a.id}, {"name", a.name}, {"path", a.path}, {"bin", a.binId}, {"image", a.image}, {"video", a.video},
         {"audio", bool(a.audio)}, {"offline", a.offline}, {"problem", a.problem}, {"duration_seconds", a.duration},
         {"width", a.width}, {"height", a.height}, {"fps", a.fps}};
 }
@@ -1233,11 +1233,11 @@ void McpServer::relinkMediaAsync(const QJsonObject& a, std::shared_ptr<std::atom
     if (!dirInfo.isAbsolute() || !dirInfo.exists() || !dirInfo.isDir())
         fail("Directory must be an existing absolute local folder");
 
-    struct OfflineItem { QString id, name, originalPath, baseName; };
+    struct OfflineItem { QString id, name, originalPath, baseName, binId; };
     std::vector<OfflineItem> offlineItems;
     for (const auto& asset : c_.project.assets) {
         if (asset.offline)
-            offlineItems.push_back({asset.id, asset.name, asset.path, QFileInfo(asset.path).fileName().toLower()});
+            offlineItems.push_back({asset.id, asset.name, asset.path, QFileInfo(asset.path).fileName().toLower(), asset.binId});
     }
     if (offlineItems.empty()) {
         auto result = snapshot();
@@ -1383,7 +1383,7 @@ void McpServer::relinkMediaAsync(const QJsonObject& a, std::shared_ptr<std::atom
                 auto isCancelled = [cancelled, editCancelled]() { return cancelled->load() || editCancelled->load(); };
                 auto asset = loadMedia(chosen, isCancelled);
                 if (isCancelled()) return out;
-                asset.id = item.id; asset.name = item.name;
+                asset.id = item.id; asset.name = item.name; asset.binId = item.binId;
                 out.loaded.push_back(std::move(asset));
             } catch (const std::exception& e) {
                 out.errors.append(QFileInfo(chosen).fileName() + ": " + QString::fromUtf8(e.what()));

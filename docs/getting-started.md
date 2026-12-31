@@ -44,9 +44,10 @@ To remove the installed Windows app, use **Settings → Apps → Installed apps*
 | Area | What it does |
 | --- | --- |
 | **Top bar** | Shows the project title (click it to open **Project settings…**), resolution, and frame rate, plus buttons for **Outputs**, **Remote**, **Agent**, **Agent chat**, and **Show mode**. Status dots pair with tooltips and screen-reader labels to report connection and lock states. A dot beside the title (and an `*` in the window title) means you have unsaved changes. |
-| **Media tab** *(upper left)* | Lists every media file imported into the project, with search, sorting, type/status filters, and clip usage counts. Importing a file adds it here without placing it on the timeline yet. |
+| **Media tab** *(upper left)* | Browse thumbnails and waveforms, [organize bins](editing-a-show.md#organize-media-in-bins), and search or filter by type and usage. Click an item to preview it. Drag it to a track or double-click to place it. |
 | **Cues tab** *(upper left)* | Lists holds, MIDI messages and HTTP actions in show-time order. Click a [cue](cues-and-midi.md) to select it or double-click to jump there in edit mode. |
 | **Program** *(center)* | Live preview of the composed audience picture. Click **Open show output** to put it fullscreen on the audience display (the button switches to **Close show output** and its screen icon turns green while open); click the display menu (**▾**) to pick another display or open output settings. |
+| **Source** *(center)* | [Preview the selected file](editing-a-show.md#preview-a-source) with its own Play, Stop, and seek controls. Click **Program** to return to the timeline picture. **Space** still controls the show. |
 | **Inspector** *(right)* | Settings for whatever you have selected—a track, a clip, or a cue. The header names the selection type and label in its track color. Fields apply as soon as you leave them. Scroll down to reach automation and lower controls. |
 | **Timeline toolbar** | **+ Cue**, **+ Text**, **+ Track**, the **Snap** and **Follow** toggles (highlighted while on), the zoom slider, and the **Zoom to fit** button at the far right. |
 | **Timeline** *(lower pane)* | Track headers on the left, clips and cue flags in the middle, time ruler across the top, and the playhead line. Scroll horizontally for time and vertically for tracks. |
@@ -70,7 +71,7 @@ The fastest way to see how holds and async ambience feel is to play the built-in
 7. Click **Stop All** when you're done. (If you switched into Show mode, leave it before editing.)
 
 Two details worth noticing in the demo:
-- **The Click track is silent on purpose.** Both of its outputs start set to **Off** so click tracks never leak into audience speakers until you route them.
+- **The Click track is silent on the timeline.** Both of its outputs start set to **Off**. If you preview its original audio in **Source**, check the preview output first.
 - **Demo media is generated in memory** and only turns into real PNG and WAV files (stored in a sibling `.media` folder) if you save the project.
 
 If **Play** fails, check the banner under **Program** and the status bar, then see [Connect an audio output](audio-and-outputs.md#connect-an-audio-output) or [Troubleshooting](reference-and-troubleshooting.md#troubleshooting). Remember that if a previously used audio device is unplugged, SimpleAVShow blocks playback on purpose instead of silently switching to your laptop speakers.

@@ -11,6 +11,7 @@
 namespace sav {
 struct MediaAsset {
     QString id, path, name;
+    QString binId; // Empty at the root of the show's Media tab. Independent of the source path.
     bool image = false, video = false;
     // Missing or unreadable when the show opened; clips keep their place until the source is relinked.
     bool offline = false;

@@ -17,6 +17,8 @@ class QDialog; class QStackedWidget; class QGroupBox; class QScrollArea; class Q
 
 namespace sav {
 class AgentChatPanel;
+class MediaPool;
+class SourceMonitor;
 class MidiMessageEditor;
 class HttpCueEditor;
 class MainWindow : public QMainWindow {
@@ -50,14 +52,14 @@ private:
     bool manualUpdateCheck_ = false;
     Timeline* timeline_ = nullptr;
     ProgramView* preview_ = nullptr;
+    QStackedWidget* monitors_ = nullptr;
+    SourceMonitor* source_ = nullptr;
+    QPushButton *programButton_ = nullptr, *sourceButton_ = nullptr;
+    QLabel* sourceName_ = nullptr;
     ProgramView* output_ = nullptr;
     QWidget* outputWindow_ = nullptr;
-    QListWidget *library_ = nullptr, *cues_ = nullptr;
-    QLineEdit* mediaSearch_ = nullptr;
-    QComboBox *mediaSort_ = nullptr, *mediaFilter_ = nullptr;
-    QToolButton* mediaSortDir_ = nullptr;
-    QLabel* mediaEmpty_ = nullptr;
-    bool mediaSortDescending_ = false;
+    QListWidget* cues_ = nullptr;
+    MediaPool* mediaPool_ = nullptr;
     QLabel *clock_ = nullptr, *state_ = nullptr, *next_ = nullptr, *health_ = nullptr, *hint_ = nullptr, *projectLabel_ = nullptr;
     QPushButton *play_ = nullptr, *showButton_ = nullptr, *outputsButton_ = nullptr, *showOutputButton_ = nullptr, *showOutputMenuButton_ = nullptr, *agentButton_ = nullptr, *agentChatButton_ = nullptr, *remoteButton_ = nullptr, *updateButton_ = nullptr;
     QAction* outputsAction_ = nullptr;
@@ -104,7 +106,7 @@ private:
     QString outputScreen_, outputScreenManufacturer_, outputScreenModel_, outputScreenSerial_;
     void buildInspector();
     void refresh();
-    void refreshLibrary(bool revealSelection = false);
+    void showSource(const QString& id = {});
     void updatePlayback();
     void updateRoutingPresets();
     void updateInspector();
