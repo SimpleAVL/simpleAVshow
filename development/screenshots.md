@@ -4,7 +4,7 @@ Developer notes for the [user manual](../docs/README.md) screenshots in `docs/sc
 
 The original set was recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100. Dialog, control and timeline images use their own dimensions. The three cue images were captured on 27 December 2026 with the same setup. Images 05 and 13 were captured on 31 December 2026 for loop crossfades. No audio playback, MIDI or HTTP sends were used for those captures.
 
-The full editor views and the Source monitor were captured on 31 December 2026 with the same setup. The Source view uses a temporary copy of the bundled Lighthouse demo. Its bins exist only in the example capture.
+The full editor views, the Source monitor, and image 12 (with track reorder handles) were captured on 31 December 2026 with the same setup. The Source view uses a temporary copy of the bundled Lighthouse demo. Its bins exist only in the example capture.
 
 Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio list comes from the capture host. These images illustrate controls and state, not validation of physical routing or fullscreen display behavior. Menus, fonts, decimal separators, device names, and shortcut labels can differ on another platform.
 

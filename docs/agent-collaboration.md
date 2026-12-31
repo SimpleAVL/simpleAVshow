@@ -60,7 +60,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 
 ### What the agent can and cannot do
 
-- **Can always read and advise (even during playback or Show mode):** Project settings, tracks, clips, automation curves, cues, media metadata, preflight checks, app/hardware environment (audio/MIDI/displays/remote), MIDI encoding, and the entire built-in user manual. *(Outside Show mode, read-only `render_preview` also renders PNG preview frames at any timeline position.)*
+- **Can always read and advise (even during playback or Show mode):** Project settings, tracks, clips, automation curves, cues, media metadata and bins, preflight checks, app/hardware environment (audio/MIDI/displays/remote), MIDI encoding, and the entire built-in user manual. *(Outside Show mode, read-only `render_preview` also renders PNG preview frames at any timeline position.)*
 - **Can edit and operate when editing is enabled (and Show mode is off):** Update project settings; add, patch, reorder, split, or delete tracks, clips, automation curves, cues, and unused assets; undo/redo; seek and select items on the timeline; browse, import, and relink local media; configure audio/MIDI/audience display outputs and the phone remote; save/export/open shows; and run rehearsal playback (`play`, `pause`, `continue`, `stop_all`, `seek`). *(New audio tracks created by an agent start disconnected—check their routing before rehearsal.)*
 - **Operator-only live guardrail:** **Show mode** stays strictly operator-only. An agent can never enter or leave Show mode, and all mutations, hardware/file changes, and transport controls are automatically blocked while Show mode is active.
 
@@ -79,7 +79,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 
 | Tool | Purpose |
 | --- | --- |
-| `get_show` | Returns the full project snapshot, library metadata, operator state, and current `revision`. *(Also available as MCP resource `simpleavshow://show`.)* |
+| `get_show` | Returns the full project snapshot (including media `bins` and each asset's `bin` ID), library metadata, operator state, and current `revision`. *(Also available as MCP resource `simpleavshow://show`.)* |
 | `get_preflight` | Runs Show-mode readiness checks and reports missing media, disconnected audio tracks containing clips, unused assets, next cue, and show summary. Safe during playback and Show mode. |
 | `render_preview` | Renders the composed program picture at any timeline frame (`time`, defaulting to the current playhead) as a PNG image plus active clip/marker metadata, without moving the playhead (paused during Show mode to protect live program output). |
 | `get_environment` | Reports app version, OS, audio/MIDI settings and available devices (probed only while stopped), health counters, connected displays, phone remote status, undo/redo depth, and selection. *(Also exposed as `simpleavshow://environment`.)* |

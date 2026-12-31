@@ -50,7 +50,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Up / Down** *(Media list focused)* | Select an item and preview it in **Source**. |
 | **Enter** *(Media list focused)* | Open the selected bin, view a still, or play and pause the selected source. |
 | **Ctrl+Shift+A** | Show or hide the built-in **Agent chat** panel (`Project → Agent chat`). |
-| **Escape** *(in Filter media…)* | Clear the media search text. |
+| **Escape** *(in Filter media…)* | Clear the media search text, or move focus to the Media list when empty. |
 | **Tab / Shift+Tab** | Move keyboard focus across controls. |
 | **Ctrl+W / Command+W** *(program window focused)* | Hide the fullscreen audience display window. |
 
@@ -62,8 +62,9 @@ You can also open **Help → Keyboard and playback rules** inside the app for a 
 
 SimpleAVShow is designed so core rehearsal and live-show states remain clear without relying on color or a mouse alone:
 
-- **Keyboard focus and screen readers:** Interactive buttons accept keyboard focus via **Tab / Shift+Tab**, and icon-only controls (**Import media**, **Zoom to fit**, **Choose the audience display**, and the sort-direction toggle) expose descriptive accessible names. The timeline draws a clear focus outline and announces the selected track, clip, or cue to assistive technologies as you navigate with arrow keys.
-- **Safe focus boundaries:** **Space** and **Delete** / **Backspace** never trigger live playback or delete timeline items while focus is inside text fields, spin boxes, tables, or the **Agent chat** panel. In **Show mode**, the **Filter media…** box is locked so **Space** stays available for playback, and double-**Escape** always triggers **Stop All** even if focus is inside Agent chat.
+- **Keyboard focus and screen readers:** Interactive buttons accept keyboard focus via **Tab / Shift+Tab**, and icon-only controls—including **Import media**, **Go up one bin**, **New bin…**, **Move media or manage bins** (`•••`), the sort-direction toggle, **Play / Pause source**, **Stop source and rewind**, **Source position**, **Source audio output**, **Loop crossfade length in seconds**, **Zoom to fit**, and **Choose the audience display**—expose descriptive accessible names and tooltips. The timeline draws a clear focus outline and announces the selected track, clip, or cue to assistive technologies as you navigate with arrow keys.
+- **Keyboard alternatives to pointer gestures:** Reorder tracks without dragging using **Alt+Up / Alt+Down** (Option+Up / Option+Down on macOS) or **Project → Move track up / Move track down**. Organize media bins without right-clicking via the **•••** (**Move media or manage bins**) button. Browse and preview media with **Up / Down** and **Enter** in the Media list.
+- **Safe focus boundaries:** **Space** and **Delete** / **Backspace** never trigger live playback or delete timeline items while focus is inside text fields, spin boxes, tables, or the **Agent chat** panel. Focusing the **Media** list or **Source** viewer also protects the timeline selection from **Delete** / **Backspace**. In **Show mode**, the **Filter media…** box is locked so **Space** stays available for playback, and double-**Escape** always triggers **Stop All** even if focus is inside Agent chat.
 - **Non-color state cues:** Top-bar status dots pair with text states in tooltips and accessible labels (such as *Outputs · audio connected*, *Remote · 1 connected*, or *Agent · read only*). **Show mode** combines its amber highlight with a lock icon (and reads **Show mode on** on the phone remote), **Open show output** switches its label to **Close show output** when active, unsaved changes add `*` to the window title alongside the header dot, and health faults display named labels alongside their highlight color.
 
 ---
@@ -91,6 +92,7 @@ You can launch SimpleAVShow directly from a terminal, shortcut, or script:
 | **Project frame rate** | `1–120` fps (default `24`). |
 | **Project duration** | Positive seconds in Project settings (no fixed 24-hour cap; extends automatically to contain all clips and cues). |
 | **Clip and cue times** | Display `HH:MM:SS:FF`. Enter timecode, seconds (`12.5`), `MM:SS`, or `MM:SS:FF`. |
+| **Loop crossfade** | `0.001 s` up to half the remaining source after **Source in** (default `0.5 s`; linked pairs use the shorter source). |
 | **Ripple duration** | Defaults to seconds. Insert and Remove also accept `MM:SS`, `MM:SS:FF`, or `HH:MM:SS:FF`. Close gap shows the calculated duration in seconds. |
 | **Automation time** | Nonnegative seconds relative to clip **Start**; no duplicate times. |
 | **Automation shape & bend** | `Linear`, `Hold`, `Curve`, or `S-curve` per segment; bend `−1…+1` (`0` = straight). |
@@ -139,13 +141,14 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | --- | --- |
 | **Play does nothing or shows a warning** | Check the banner under **Program** and the status bar: wait for media preparation, relink missing timeline media, select a MIDI destination if cues need one, or check audio device/routing. |
 | **A source preview has no sound** | Check the output pair beside the [Source controls](editing-a-show.md#preview-a-source). Select a connected pair instead of **Muted**. If you see a device warning, reconnect the remembered device or choose another one in **Outputs**, then retry. |
+| **Source preview won't open** | Click **Stop All** and leave **Show mode** first. Selecting multiple items in **Media** closes the Source monitor—select a single file to preview it. |
 | **Remembered audio device is missing** | SimpleAVShow won't silently fall back to built-in speakers. Reconnect your interface, click **Refresh devices**, and retry **Play**—or **Stop All**, leave Show mode, and explicitly choose another device in **Outputs**. |
 | **"A track needs more output channels"** | Open enough channels in **Outputs**, reroute the track to an open channel, or mute the unused track. |
 | **No sound from Guide or Click** | Both tracks start with outputs **Off**. Route them to physical outputs, open enough channels in Outputs, check mute/gain/clip timing, and verify your cabling. |
 | **Stereo audio loses one side on a mono feed** | With one connected leg, stereo sums automatically as `(L + R) / 2`. Check that the other leg is truly **Off**, and check whether your stereo file has phase-inverted channels canceling out. |
 | **Audio or video keeps playing after Pause or at a hold** | Normal behavior for **async** tracks (**Keep playing through pauses / holds**). Check the `async playing` indicator and click **Stop All** to silence everything. |
 | **Health readout counts audio waits or gaps** | A source was not read in time. Choose **Prepared cache** audio sources in **Outputs**, use fast local storage, and reduce simultaneous long sources. **Freeze** counts waits; **Gap** counts gaps. |
-| **Audio crackles or video stutters** | Increase the audio buffer size in Outputs, reduce overlapping layers/voices, run media from fast local storage, and inspect the health counters on the actual show PC. |
+| **Audio crackles or video stutters** | Increase the audio buffer size in Outputs, reduce overlapping layers/voices, run media from fast local storage, and inspect the health counters on the actual show PC. For looping video with **Crossfade** enabled (especially trimmed high-resolution files), leave enough room between dissolves and rehearse on the show machine. |
 | **Audio source changed or unreadable** | Restore any disconnected drive/file and retry **Play**. If the file was modified on disk or its cache was damaged, reopen the show to reload/rebuild and rehearse again. |
 
 ### Editing, timeline & automation
@@ -160,6 +163,7 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | **Split is rejected** | Put the playhead strictly *inside* the clip. Looping clips (and clips linked to a looping partner) cannot be split. |
 | **Can't overlap two picture clips** | Picture clips can't overlap on the same track. Add another picture layer and animate the upper layer's opacity to crossfade. |
 | **Left-trimming a linked looping clip stops at source start** | Both clips in a linked video/audio pair must have **Loop source** enabled to extend past the start of the source (older projects may have only one clip looping). Select the non-looping partner and enable **Loop source**. |
+| **Crossfade isn't shown or caps at a smaller number** | **Crossfade** only appears for audio and video clips with **Loop source** checked. Its maximum overlap is half the remaining material after **Source in** (or the shorter source in a linked pair). |
 | **An insertion would run past the source** | Split the non-looping clip at the insertion point first, insert less time or enable **Loop source** if the material should repeat. |
 | **After hold does nothing** | The selected clip must contain a hold cue at or after the current playhead position. |
 | **Changing clip Gain or Opacity has no effect** | A non-empty automation curve overrides the clip's base value. Edit the curve, or remove all its points and click **Apply curve**. |

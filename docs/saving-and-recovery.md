@@ -65,7 +65,7 @@ Open a `.savpack` via **File → Open…** or by dragging it onto the editor win
 > **Important:** An opened `.savpack` runs from a **temporary folder** and **does not autosave** until you perform your first normal **File → Save** (which creates a permanent `.savshow` + `.media/` folder on disk). Always save a permanent copy right after opening a package on the show machine.
 
 After opening on a new computer:
-- **Review HTTP destinations.** Custom URLs and JSON bodies are stored as plain text in the project, backups and packages. Keep credentials out of them. Check each receiver on the show computer, especially local addresses such as `127.0.0.1`. Older builds that predate HTTP cues may drop these requests on save.
+- **Review HTTP destinations and version compatibility:** Custom URLs and JSON bodies are stored as plain text in the project, backups, and packages. Keep credentials out of them. Check each receiver on the show computer, especially local addresses such as `127.0.0.1`. Older versions can drop newer fields when re-saving a show (versions before 1.3.0 can drop HTTP cues; versions before 1.4.0 can drop media bins and loop crossfades).
 - **Check SimpleAUHost on the new computer.** Presets travel with the show. Configure the [host URL and token](cues-and-midi.md#control-simpleauhost) in **Outputs** on each computer. The default is the local Mac.
 - **Re-select hardware in Outputs:** Track routing travels inside the package, but audio driver/interface, MIDI destination, and audience display are per-computer settings. Reconfigure and physically verify all three.
 - **Check titles:** Text renders with the new computer's system Arial font, so review framing and line wraps in **Program**.

@@ -15,7 +15,7 @@ Automated tests confirm software logic, not how your specific audio interface, A
 
 ## 2. Holds, pauses, async media, and Stop All
 
-- [ ] **Long hold + post-hold fade:** Hold a looping async ambient bed for **five minutes**, then press **Continue** into an **After hold** fade. Confirm the loop stays smooth throughout the hold and begins fading only after **Continue**.
+- [ ] **Long hold + post-hold fade:** Hold a looping async ambient bed for **five minutes**, then press **Continue** into an **After hold** fade. Confirm the loop (including any enabled **Crossfade**) stays smooth throughout the hold and begins fading only after **Continue**.
 - [ ] **Async one-shot:** Repeat with a short non-looping async clip that finishes during the hold; verify it stays finished after **Continue**.
 - [ ] **Async pause & seek:** Pause inside an active async clip, seek *inside* its interval (source phase should stay unbroken), then seek *outside* or directly to its end (voice should stop cleanly).
 - [ ] **Stop All everywhere:** Trigger **Stop All** from Playing, Holding, and Paused states. Confirm every internal audio and video voice stops immediately, and verify your plan for silencing external MIDI gear separately.
@@ -23,11 +23,11 @@ Automated tests confirm software logic, not how your specific audio interface, A
 ## 3. MIDI, HTTP and audience picture
 
 - [ ] **Real MIDI delivery:** Select your real MIDI port/bridge and verify every message type your show uses (Note On/Off, CC, Program Change—checking `1–128` vs. `0–127` numbering—Pitch Bend, and SysEx). Confirm automatic reconnection on **Play**, and confirm unplugging the port raises an error without falling back to another port.
-- [ ] **HTTP receivers.** Rehearse a [combined cue](cues-and-midi.md) and check both devices. For SimpleAUHost, verify **Test connection** on the show network after restarting the app, then confirm the applied key and listen to a tuned track. Check that an unreachable HTTP destination reports an error while audio and MIDI continue.
+- [ ] **HTTP receivers:** Rehearse a [combined cue](cues-and-midi.md) and check both devices. For SimpleAUHost, verify **Test connection** on the show network after restarting the app, then confirm the applied key and listen to a tuned track. Check that an unreachable HTTP destination reports an error while audio and MIDI continue.
 - [ ] **Cue timing rules:** Confirm arrival and hold-resume messages each fire exactly once, seeking sends nothing, backward seeks rearm cues cleanly, and same-time or `00:00:00:00` holds behave as expected.
 - [ ] **Audience display:** Open fullscreen program output on the real projector/monitor. Compare framing against **Program**, confirm the picture freezes cleanly at holds, and verify resuming playback.
 - [ ] **Physical sync offset:** Measure actual A/V and MIDI timing offset with a camera or capture setup, since driver, projector, and MIDI bridge latency are not automatically compensated.
-- [ ] **Real-media stress test:** Rehearse your heaviest layered video section (for example, four simultaneous 1080p24 layers in your final codecs) for a full run while watching CPU, memory, **video waits**, and **underruns**.
+- [ ] **Real-media stress test:** Rehearse your heaviest layered video section (for example, four simultaneous 1080p24 layers and any high-resolution or trimmed video **Crossfade** loops in your final codecs) for a full run while watching CPU, memory, **video waits**, and **underruns**.
 
 ## 4. Show mode, files, and fault recovery
 
