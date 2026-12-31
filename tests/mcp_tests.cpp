@@ -168,6 +168,28 @@ private slots:
         QVERIFY(!edits(server, {operation("marker", "extra", {{"time", 0}})})["isError"].toBool());
         QCOMPARE(c.project.assets.size(), 3); QCOMPARE(c.project.assets.first().audio, original);
     }
+    void joiningALinkInheritsItsLoopSettings() {
+        Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
+        auto p = demoProject(); p.show.clips.clear(); c.replace(p);
+        const auto add = [&](QString id, int track, QJsonObject fields) {
+            fields["asset"] = "demo-ambience"; fields["track"] = track; fields["duration"] = frameJson(25);
+            return operation("clip", id, fields);
+        };
+        QVERIFY(!edits(server, {
+            add("first", 2, {{"link", "av"}, {"loop", true}, {"crossfade", true}, {"crossfadeLength", frameJson(1.25)}}),
+            add("second", 3, {{"link", "av"}, {"loop", true}})})["isError"].toBool());
+        const auto& clips = c.project.show.clips;
+        QVERIFY(clips[1].crossfade); QCOMPARE(clips[1].crossfadeLength, frames(1.25));
+        // A combined unlink and edit must not change the partner being left.
+        QVERIFY(!edits(server, {operation("clip", "second", {{"link", ""}, {"loop", false}, {"crossfade", false}})})["isError"].toBool());
+        QVERIFY(clips[0].loop && clips[0].crossfade); QVERIFY(!clips[1].loop && !clips[1].crossfade);
+        QVERIFY(!edits(server, {operation("clip", "second", {{"link", "av"}})})["isError"].toBool());
+        QVERIFY(clips[1].loop && clips[1].crossfade); QCOMPARE(clips[1].crossfadeLength, frames(1.25));
+        // Explicit settings on a new member override the shared values.
+        QVERIFY(!edits(server, {add("third", 4, {{"link", "av"}, {"crossfadeLength", frameJson(.375)}})})["isError"].toBool());
+        for (const auto& clip : clips) { QVERIFY(clip.loop && clip.crossfade); QCOMPARE(clip.crossfadeLength, frames(.375)); }
+        c.undo(); QCOMPARE(clips.size(), size_t(2)); QCOMPARE(clips.front().crossfadeLength, frames(1.25));
+    }
     void crossfadedVideoPreviewWithAndWithoutText() {
         const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg"); if (ffmpeg.isEmpty()) QSKIP("ffmpeg fixture generation unavailable");
         QTemporaryDir dir; const auto path = dir.filePath("fade.mkv");

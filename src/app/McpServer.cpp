@@ -373,7 +373,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             continue;
         }
         if (!op["fields"].isObject()) fail("Missing operation fields");
-        const auto patch = op["fields"].toObject();
+        auto patch = op["fields"].toObject();
         if (kind == "split_clip") {
             knownFields(patch, splitFields());
             const auto t = patch["time"];
@@ -418,6 +418,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
         else fail("Unknown operation type: " + kind);
         knownFields(patch, allowed);
         auto root = projectJson(p);
+        int joiningClip = -1;
         if (kind == "project") {
             if (op.contains("id")) fail("Project operation does not accept an ID");
             for (auto it = patch.begin(); it != patch.end(); ++it) root.insert(it.key(), it.value());
@@ -425,6 +426,21 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             const QString collection = kind == "track" ? "tracks" : kind == "clip" ? "clips" : "markers";
             auto entries = root[collection].toArray(); int index = -1;
             for (int i = 0; i < entries.size(); ++i) if (entries[i].toObject()["id"] == id) { index = i; break; }
+            if (kind == "clip" && patch.value("link").isString()) {
+                const QString link = patch.value("link").toString();
+                if (index < 0 || p.show.clips[index].link != link.toStdString()) {
+                    // A simultaneous edit must not retime or change the loop of the group being left.
+                    if (index >= 0) p.show.clips[index].link.clear();
+                    if (!link.isEmpty()) for (const auto& value : entries) {
+                        const auto partner = value.toObject();
+                        if (partner["link"] != link) continue;
+                        for (const char* key : {"loop", "crossfade", "crossfadeLength"})
+                            if (!patch.contains(key)) patch.insert(key, partner[key]);
+                        joiningClip = index < 0 ? static_cast<int>(entries.size()) : index;
+                        break;
+                    }
+                }
+            }
             const bool looping = patch.contains("loop") || patch.contains("crossfade") || patch.contains("crossfadeLength");
             const bool retiming = patch.contains("start") || patch.contains("duration") || patch.contains("offset");
             if (kind == "clip" && index >= 0 && (looping || retiming)) {
@@ -450,6 +466,8 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             root.insert(collection, entries);
         }
         p = parseCandidate(root, p);
+        // After joining, explicit overrides also apply to the destination group.
+        if (joiningClip >= 0) setLinkedLoop(p, p.show.clips[joiningClip]);
     }
 }
 }
