@@ -176,14 +176,15 @@ const element = (tag, name, text) => { const e = document.createElement(tag); e.
 
 // Rebuilt only when the list changes; render() then just updates the classes.
 function buildCues() {
-  const row = (id, kind, name, clock, midi, http) => {
+  const row = (id, kind, name, clock, midi, http, osc) => {
     const button = element('button', 'cue', '');
     button.dataset.cue = id;
     button.append(element('span', 'kind', kind), element('span', 'name', name));
-    if (midi || http) {
+    if (midi || http || osc) {
       const outputs = element('span', 'outputs', '');
       if (midi) outputs.append(element('span', 'output', 'MIDI'));
       if (http) outputs.append(element('span', 'output', 'HTTP'));
+      if (osc) outputs.append(element('span', 'output', 'OSC'));
       button.append(outputs);
     }
     button.append(element('span', 'time', clock));
@@ -191,8 +192,8 @@ function buildCues() {
     return button;
   };
   const note = element('div', 'note', ''); note.id = 'note';
-  $('cues').replaceChildren(note, row('', '⏮\uFE0E', 'Start of show', '', false, false),
-    ...cues.map(cue => row(cue.id, cue.hold ? 'Ⅱ' : '◆', cue.name, cue.clock, cue.midi, cue.http)));
+  $('cues').replaceChildren(note, row('', '⏮\uFE0E', 'Start of show', '', false, false, false),
+    ...cues.map(cue => row(cue.id, cue.hold ? 'Ⅱ' : '◆', cue.name, cue.clock, cue.midi, cue.http, cue.osc)));
   followed = ''; tickDuration = -1;
 }
 function buildTicks() {

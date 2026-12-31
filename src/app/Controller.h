@@ -1,6 +1,7 @@
 #pragma once
 #include "app/Project.h"
 #include "app/HttpOutput.h"
+#include "app/OscOutput.h"
 #include "media/AudioDevice.h"
 #include "media/MidiOutput.h"
 #include <QObject>
@@ -85,6 +86,9 @@ public:
     bool testHttp(const std::vector<HttpRequest>& requests);
     const tune::Connection& simpleAUHost() const { return http_.connection(); }
     bool configureSimpleAUHost(const tune::Connection& connection);
+    bool testOsc(const OscAction& action);
+    const osc::Console& grandMA3() const { return console_; }
+    bool configureGrandMA3(const osc::Console& console);
     // Offline sources and vanished videos used on the timeline.
     QStringList missingMedia(bool probeFilesystem = true) const;
     // The missing files the last background check found, among those the show still uses; no disk access.
@@ -136,6 +140,7 @@ public:
     unsigned lateFrames = 0;
 signals:
     void simpleAUHostChanged();
+    void grandMA3Changed();
     // Emitted when Play or Continue is requested from any source, before anything starts, so pending
     // inspector input (typed without Enter or leaving the field) is saved while editing is still allowed.
     void aboutToPlay();
@@ -190,6 +195,8 @@ private:
     std::map<std::string, std::unique_ptr<ClipVideoReader>> videos_;
     std::shared_ptr<const Show> armed_;
     HttpOutput http_{transport};
+    osc::Console console_ = osc::loadConsole();
+    OscOutput osc_{transport};
     std::thread midiThread_;
     std::atomic<bool> midiStop_{true}, showModeAtomic_{false}, testMidiInFlight_{false};
     std::atomic<std::uint64_t> testMidiGen_{1};

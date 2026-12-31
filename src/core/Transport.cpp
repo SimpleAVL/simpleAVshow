@@ -90,6 +90,7 @@ void Transport::disarm() noexcept {
     // Queued cues belong to the dropped show; a new epoch also tells consumers to discard any in flight.
     CueEvent event; while (midi_.pop(event)) {}
     while (http_.pop(event)) {}
+    while (osc_.pop(event)) {}
     epoch_.fetch_add(1);
 }
 void Transport::load(std::shared_ptr<const Show> show, Frame position) {
@@ -106,6 +107,9 @@ void Transport::load(std::shared_ptr<const Show> show, Frame position) {
     const auto httpCues = show_->httpCueCount();
     http_.reset(httpCues ? std::max<std::size_t>(1024, httpCues) : 0);
     httpOverflow_.store(false);
+    const auto oscCues = show_->oscCueCount();
+    osc_.reset(oscCues ? std::max<std::size_t>(1024, oscCues) : 0);
+    oscOverflow_.store(false);
     ranges_.assign(show_->clips.size(), {});
     voices_.assign(show_->clips.size(), {}); releases_.assign(show_->clips.size(), {});
     releasing_.clear(); releasing_.reserve(show_->clips.size());
@@ -167,6 +171,7 @@ void Transport::dispatch(int marker) noexcept {
     const CueEvent event{marker, position_, epoch_.load()};
     if (!cue.message.empty() && !midi_.push(event)) overflow_.store(true);
     if (!cue.http.empty() && !http_.push(event)) httpOverflow_.store(true);
+    if (cue.hasOsc() && !osc_.push(event)) oscOverflow_.store(true);
 }
 void Transport::apply(Command command) noexcept {
     ++applied_;

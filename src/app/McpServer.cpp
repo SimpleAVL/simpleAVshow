@@ -150,7 +150,7 @@ const std::vector<DocChapter>& docChapters() {
         {"getting-started", ":/docs/getting-started.md", "1. Getting started and interface tour"},
         {"editing-a-show", ":/docs/editing-a-show.md", "2. Editing a show, tracks, clips, text, and automation"},
         {"audio-and-outputs", ":/docs/audio-and-outputs.md", "3. Audio interfaces, routing, async media, and audience display"},
-        {"cues-and-midi", ":/docs/cues-and-midi.md", "4. Holds, timed cues, MIDI and HTTP output"},
+        {"cues-and-midi", ":/docs/cues-and-midi.md", "4. Holds, timed cues, MIDI, HTTP and OSC output"},
         {"running-a-show", ":/docs/running-a-show.md", "5. Running a show, Show mode, preflight, and fault recovery"},
         {"remote-control", ":/docs/remote-control.md", "6. Phone remote control"},
         {"saving-and-recovery", ":/docs/saving-and-recovery.md", "7. Saving .savshow, .savpack packages, autosave, and relinking"},
@@ -200,10 +200,21 @@ QJsonObject markerFields() {
         {"simpleAUHost", QJsonObject{{"type", "boolean"}, {"description", "Use the operator's SimpleAUHost connection for a canonical Tune preset. Use false for literal URLs."}}},
         {"url", field("string")}, {"body", QJsonObject{{"type", "string"}, {"description", "One JSON value as UTF-8 text"}}}
     }, {"method", "url", "body"});
+    const auto custom = objectSchema({
+        {"type", QJsonObject{{"const", "custom"}}}, {"host", QJsonObject{{"type", "string"}, {"description", "Receiver IP address"}}},
+        {"port", integer(1, 65535)}, {"address", field("string")},
+        {"arguments", QJsonObject{{"type", "string"}, {"description", "Space-separated integers, decimal floats, double-quoted strings and booleans. Empty for no arguments."}}}
+    }, {"type", "host", "port", "address", "arguments"});
+    const auto go = objectSchema({
+        {"type", QJsonObject{{"const", "grandMA3"}}}, {"cue", QJsonObject{{"type", "string"}, {"description", "Cue number from 0.001 to 999999.999"}}},
+        {"sequence", integer(1, 2147483647)}
+    }, {"type", "cue", "sequence"});
     return {{"name", field("string")}, {"time", integer()}, {"hold", field("boolean")},
         {"timing", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"arrival", "resume"}}}},
         {"http", QJsonObject{{"type", "array"}, {"items", request},
-            {"description", "Ordered HTTP(S) requests triggered alongside MIDI. Use [] to clear."}}},
+            {"description", "Ordered HTTP(S) requests. Use [] to clear."}}},
+        {"osc", QJsonObject{{"oneOf", QJsonArray{custom, go, field("null")}},
+            {"description", "One OSC/UDP message or a Goto cue on the operator's grandMA3 console. Use null to clear."}}},
         {"message", QJsonObject{{"type", "array"}, {"items", integer(0, 255)}}}};
 }
 QJsonObject projectFields() {
@@ -306,7 +317,7 @@ QJsonArray tools() {
             {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"save", "save_as", "export_package", "new_show", "open_demo", "open_project"}}}},
             {"path", field("string")}, {"discard_unsaved", field("boolean")}, {"overwrite", field("boolean")}, {"expected_revision", integer()}
         }, {"action"}), false);
-    add("transport_control", "Rehearse with play, pause, continue (resume a hold), stop_all, or seek to a frame. Playback can send the show's MIDI messages and external HTTP requests. Blocked in Show mode.",
+    add("transport_control", "Rehearse with play, pause, continue (resume a hold), stop_all, or seek to a frame. Playback can send MIDI, HTTP and OSC cues to external devices. Blocked in Show mode.",
         objectSchema({
             {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"play", "pause", "continue", "stop_all", "seek"}}}},
             {"time", integer()}

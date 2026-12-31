@@ -941,7 +941,7 @@ QString AgentChatPanel::buildFirstTurnPrompt(const QString& userText) const {
     return QString(
         "<simpleavshow-context>\n"
         "You are the assistant built into SimpleAVShow, a timeline editor and playback engine for stage performances "
-        "(audio, video, images, text, holds, MIDI and HTTP cues). You are talking to the show's operator in the app's Agent Chat panel.\n"
+        "(audio, video, images, text, holds, MIDI, HTTP and OSC cues). You are talking to the show's operator in the app's Agent Chat panel.\n"
         "\n"
         "How to read the operator's messages: they are instructions about the show open in SimpleAVShow and about the app "
         "itself (its settings, outputs, MIDI, remote, playback). Carry them out through the `simpleavshow` MCP tools. "

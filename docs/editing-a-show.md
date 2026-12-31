@@ -101,7 +101,7 @@ Timeline navigation tools on the toolbar:
 - The zoom slider and **Ctrl+mouse wheel** (**Command+mouse wheel** on macOS) magnify around the cursor; the **Zoom to fit** button next to it frames the whole show.
 - **Follow** *(on by default)* keeps the playhead in view during playback. Manually scrolling horizontally temporarily pauses Follow so it doesn't fight you.
 
-> **Note:** In edit mode, you can seek even while the show is playing—and seeking alone sends neither MIDI nor HTTP. Playback from a cue triggers its arrival actions. Switch to **Show mode** during a performance to prevent accidental timeline clicks.
+> **Note:** In edit mode, you can seek even while the show is playing—and seeking alone sends no cues. Playback from a cue triggers its arrival actions. Switch to **Show mode** during a performance to prevent accidental timeline clicks.
 
 ---
 
@@ -176,7 +176,7 @@ Keep in mind that the last number in a three- or four-part entry is a **frame co
 - **Single-line numbers and names** apply as soon as you press **Enter** or leave the field.
 - **Checkboxes and routing presets** apply immediately.
 - **Multiline text** applies when the text box loses focus: click the timeline or the **Program** preview (buttons do not take focus).
-- **[Cue edits](cues-and-midi.md)** save as you work. Choices such as **Hold**, MIDI **Action** and HTTP **Preset** apply immediately. Leave the field to commit typed values, including the JSON body. Play, Save and Export also store valid pending edits.
+- **[Cue edits](cues-and-midi.md)** save as you work. Choices such as **Hold**, MIDI **Action**, HTTP **Preset** and OSC **Action** apply immediately. Leave the field to commit typed values, including the JSON body. Play, Save and Export also store valid pending edits.
 - **Inspector automation table edits** require clicking **Apply curve** *(whereas dragging keyframes directly on the timeline applies as soon as you release the mouse)*.
 
 Moving a clip carries its automation along with it. Left-trimming keeps automation at its place in show time, so the curve value and segment shape at the new start stay seamless. This also applies to looping clips, whose source restarts from **Source in** at the new start. Note that edits and device changes rebuild playback state, so async source positions reset afterward.

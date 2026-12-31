@@ -83,6 +83,7 @@ if(SAV_BUILD_APP)
     src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
     src/app/MediaPool.cpp src/app/MediaImages.cpp src/app/SourceMonitor.cpp
     src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp
+    src/app/Osc.cpp src/app/OscOutput.cpp src/app/OscCueEditor.cpp
     src/app/SimpleAUHost.cpp src/app/SimpleAUHostCredentials.cpp src/app/SimpleAUHostSettings.cpp
     src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
     src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp src/app/UpdateChecker.cpp
@@ -184,6 +185,10 @@ if(SAV_BUILD_APP)
   target_link_libraries(http_cue_tests PRIVATE sav_desktop Qt6::Test)
   add_test(NAME http_cues COMMAND http_cue_tests)
   set_tests_properties(http_cues PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(osc_cue_tests tests/osc_cue_tests.cpp)
+  target_link_libraries(osc_cue_tests PRIVATE sav_desktop Qt6::Test)
+  add_test(NAME osc_cues COMMAND osc_cue_tests)
+  set_tests_properties(osc_cues PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME app COMMAND app_tests)
   set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   # Keep the generated Info.plist in sync with --version and release tags.

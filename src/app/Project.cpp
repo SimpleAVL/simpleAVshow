@@ -1,4 +1,5 @@
 #include "app/Project.h"
+#include "app/Osc.h"
 #include "app/SimpleAUHost.h"
 #include "media/AudioSources.h"
 #include "media/MidiOutput.h"
@@ -524,6 +525,10 @@ void validate(const Project& p) {
         if (m.time < 0 || m.time > p.show.duration || !validMidi(m.message)) fail("Invalid marker time or MIDI message");
         for (const auto& request : m.http)
             if (const auto error = httpRequestError(request); !error.isEmpty()) throw std::runtime_error(error.toStdString());
+        if (m.hasOsc()) {
+            const auto packet = osc::prepare(m.osc);
+            if (!packet.error.isEmpty()) throw std::runtime_error(packet.error.toStdString());
+        }
     }
 }
 namespace {
@@ -653,6 +658,12 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
                 requests.append(request);
             }
             marker.insert("http", requests);
+        }
+        if (const auto* go = std::get_if<GrandMA3Goto>(&m.osc)) {
+            marker.insert("osc", QJsonObject{{"type", "grandMA3"}, {"cue", QString::fromStdString(go->cue)}, {"sequence", go->sequence}});
+        } else if (const auto* msg = std::get_if<OscMessage>(&m.osc)) {
+            marker.insert("osc", QJsonObject{{"type", "custom"}, {"host", QString::fromStdString(msg->host)}, {"port", msg->port},
+                {"address", QString::fromStdString(msg->address)}, {"arguments", QString::fromStdString(msg->arguments)}});
         }
         markers.append(marker);
     }
@@ -978,6 +989,17 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
                 m.http.back().simpleAUHost = explicitTarget ? readBool(r, "simpleAUHost") : tune::isCanonicalAction(m.http.back());
                 if (const auto error = httpRequestError(m.http.back()); !error.isEmpty()) throw std::runtime_error(error.toStdString());
             }
+        }
+        if (o.contains("osc") && !o["osc"].isNull()) {
+            const auto action = readObject(o["osc"]);
+            const auto type = readString(action, "type");
+            if (type == "grandMA3" && action.size() == 3) {
+                m.osc = GrandMA3Goto{readString(action, "cue").toStdString(), readInt(action, "sequence", 0)};
+            } else if (type == "custom" && action.size() == 5 && action.contains("arguments")) {
+                m.osc = OscMessage{readString(action, "host").toStdString(), readInt(action, "port", 0),
+                    readString(action, "address").toStdString(), readString(action, "arguments").toStdString()};
+            } else invalidField("osc");
+            if (const auto packet = osc::prepare(m.osc); !packet.error.isEmpty()) throw std::runtime_error(packet.error.toStdString());
         }
         p.show.markers.push_back(std::move(m));
     }

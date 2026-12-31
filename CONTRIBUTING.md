@@ -11,7 +11,7 @@ Bug reports and feature requests go to [GitHub Issues](https://github.com/Simple
 | `src/core` | Qt-independent transport, mixing, and real-time queues. Runs in the audio callback. |
 | `src/media` | FFmpeg decoding, audio caches, RtAudio/RtMidi devices. |
 | `src/app` | Qt Widgets editor, project model, persistence, packages. |
-| `tests` | `transport_tests` (no native dependencies) plus the Qt Test suites for the editor, HTTP cues, MCP, ACP, phone remote and updates. |
+| `tests` | `transport_tests` (no native dependencies) plus the Qt Test suites for the editor, HTTP and OSC cues, MCP, ACP, phone remote and updates. |
 | `docs` | The user manual. CI copies this whole folder into every package, so keep it user-facing. |
 | `development` | Developer documentation: [architecture](development/architecture.md), [CI and releases](development/ci-and-releases.md), [screenshot maintenance](development/screenshots.md). |
 | `packaging` | Packaging scripts, the release README and notes, third-party license texts. |
@@ -84,13 +84,15 @@ cmake --build build-core
 ctest --test-dir build-core --output-on-failure
 ```
 
-They cover hold boundaries, async looping/finish, pause/resume, seeks, MIDI and HTTP timing, routing isolation, pan, clipping, Stop All, project end, large timeline scheduling, disk-buffer handoffs, cache failures, and callback allocation/I/O checks.
+They cover hold boundaries, async looping/finish, pause/resume, seeks, MIDI, HTTP and OSC timing, routing isolation, pan, clipping, Stop All, project end, large timeline scheduling, disk-buffer handoffs, cache failures, and callback allocation/I/O checks.
 
 The Qt suite (`app_tests`, built with the app) adds media decoding and caching, direct WAV streaming, video seeks, project and package round-trips, malformed input, undo/redo, Show-mode UI, device selection, and the MIDI cue editor. The FFmpeg CLI generates its fixtures; media tests skip when it is not on PATH.
 
 `media_pool_tests` exercises bin editing and persistence, thumbnails, source playback, seeking and isolation from the program picture and cues. Set `SAV_TEST_AUDIO_DEVICE=1` to include a silent source-to-show playback test on the default audio device. For the drag-and-drop test, run `QT_QPA_PLATFORM=minimal build/media_pool_tests dragToBinAndTimeline`. Qt's offscreen plugin skips the drag loop.
 
-`http_cue_tests` runs an isolated loopback receiver for JSON delivery, SimpleAUHost health checks, bearer token isolation, Tune ordering, cancellation and timeout checks. It also checks Outputs, the cue editor, persistence and, on macOS, simultaneous delivery to a temporary virtual MIDI port. It needs no running SimpleAUHost, real token or physical MIDI device.
+`http_cue_tests` runs an isolated loopback receiver for JSON delivery, SimpleAUHost health checks, bearer token isolation, Tune ordering, cancellation and timeout checks. It also checks Outputs, the cue editor, persistence and, on macOS, simultaneous HTTP, OSC and virtual MIDI delivery. It needs no running SimpleAUHost, real token or physical MIDI device.
+
+`osc_cue_tests` checks OSC wire bytes, grandMA3 commands and prefixes, UDP loopback delivery, seek and Stop All cancellation, invalid input, project and package round-trips, Outputs and inspector edits. It needs no console.
 
 On a Windows desktop with two extended displays, run the opt-in audience-display check using the native Qt platform plugin:
 

@@ -117,7 +117,7 @@ QJsonArray RemoteServer::cueList() const {
     QJsonArray result;
     for (const auto* m : sorted)
         result.append(QJsonObject{{"id", QString::fromStdString(m->id)}, {"name", QString::fromStdString(m->name)}, {"hold", m->hold},
-            {"midi", !m->message.empty()}, {"http", !m->http.empty()},
+            {"midi", !m->message.empty()}, {"http", !m->http.empty()}, {"osc", m->hasOsc()},
             {"clock", timecode(m->time, c_.project.fps)}, {"seconds", seconds(m->time)}});
     return result;
 }

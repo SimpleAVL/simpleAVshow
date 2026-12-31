@@ -2,7 +2,7 @@
 
 Developer notes for the [user manual](../docs/README.md) screenshots in `docs/screenshots/`.
 
-The original set was recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100. Dialog, control and timeline images use their own dimensions. The three cue images were captured on 27 December 2026 with the same setup. Images 05 and 13 were captured on 31 December 2026 for loop crossfades. No audio playback, MIDI or HTTP sends were used for those captures.
+The original set was recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100, except for the taller combined cue example. Dialog, control and timeline images use their own dimensions. The HTTP detail images were captured on 27 December 2026 with the same setup. Images 06 (combined cue, OSC and grandMA3) and 07 were captured on 31 December 2026. Images 05 and 13 were captured on 31 December 2026 for loop crossfades. These captures used no audio playback or MIDI, HTTP or OSC sends.
 
 Image 02 was recaptured on 31 December 2026 without the former Title field. The full editor views, the Source monitor, and image 12 (with track reorder handles) were captured on 31 December 2026 with the same setup. The Source view uses a temporary copy of the bundled Lighthouse demo. Its bins exist only in the example capture.
 
@@ -16,10 +16,13 @@ Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio lis
 | [03-track-routing.png](../docs/screenshots/03-track-routing.png) | Guide selected and routed through the mono-output-3 preset; right leg Off. This is an example edit, not the default route. |
 | [04-picture-and-text.png](../docs/screenshots/04-picture-and-text.png) | Demo title clip selected, timing/text/picture properties visible. |
 | [05-audio-automation.png](../docs/screenshots/05-audio-automation.png) | Unmodified demo at 6 s, ambience selected, Fit enabled, inspector scrolled to Volume with Time, Value, Shape, and Bend visible. |
-| [06-midi-cue.png](../docs/screenshots/06-midi-cue.png) | First demo hold edited to send Program 5 on channel 1 and set SimpleAUHost to F♯ minor after Continue. Select Cues, Fit at 6 s, and expand the upper pane to about 610 pixels high. The stock demo has neither output configured. |
+| [06-midi-cue.png](../docs/screenshots/06-midi-cue.png) | First demo hold edited to send Program 5 on channel 1, set SimpleAUHost to F♯ minor and trigger grandMA3 cue 4.5 in sequence 6 after Continue. At 1920 × 1240, select Cues, Fit at 6 s and expand the upper pane to 824 pixels high. The stock demo has no cue outputs configured. |
 | [06-http-json.png](../docs/screenshots/06-http-json.png) | Native HTTP group from the same inspector with a custom POST to `https://lighting.example/cue`. Enter scene 4 and fadeMs 600. |
 | [06-simpleauhost.png](../docs/screenshots/06-simpleauhost.png) | Open **Host…** from the preset shown in 06-midi-cue. Apply the documentation address `192.0.2.34` with a masked dummy token for this session. Leave **Remember token** off and skip **Test connection**. |
-| [07-outputs.png](../docs/screenshots/07-outputs.png) | Updated 27 December 2026. Resize Outputs to 700 × 1170, expand driver/latency controls and show the default local SimpleAUHost connection without a token. |
+| [06-grandma3.png](../docs/screenshots/06-grandma3.png) | In Outputs, set grandMA3 to `192.0.2.34`, UDP port `8000`, prefix `gma3` and apply. |
+| [06-osc-goto.png](../docs/screenshots/06-osc-goto.png) | Capture the OSC group on the first demo hold with the above console and cue settings. |
+| [06-osc-custom.png](../docs/screenshots/06-osc-custom.png) | Set Custom OSC to `192.0.2.35`, UDP port `9000`, address `/scene/go` and arguments `7 0.5 "Front wash"`. |
+| [07-outputs.png](../docs/screenshots/07-outputs.png) | Resize Outputs to 700 × 1400, expand driver/latency controls and show the default local SimpleAUHost and grandMA3 connections. |
 | [08-agent-collaboration.png](../docs/screenshots/08-agent-collaboration.png) | Agent collaboration dialog with the local MCP server and agent edits enabled; the bearer token is masked. |
 | [08-show-preflight.png](../docs/screenshots/08-show-preflight.png) | Unsaved example show with MIDI unconfigured and program output closed. |
 | [09-hold-playback.png](../docs/screenshots/09-hold-playback.png) | Unmodified demo rendered to its 12 s hold through the transport without a physical device; one async voice remains active. |

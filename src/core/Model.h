@@ -6,6 +6,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace sav {
@@ -144,12 +145,25 @@ struct Clip {
     bool contains(Frame time) const noexcept { return time >= start && time < end(); }
 };
 enum class CueTiming { Arrival, Resume };
-using MidiTiming = CueTiming; // Existing shows and integrations use the same timing for both outputs.
+using MidiTiming = CueTiming; // All outputs share the original MIDI timing.
 struct HttpRequest {
     std::string method, url, body; // JSON text, sent as UTF-8 without reformatting.
     bool simpleAUHost = false; // A built-in Tune action follows this computer's connection.
     bool operator==(const HttpRequest&) const = default;
 };
+struct OscMessage {
+    std::string host;
+    int port = 8000;
+    std::string address, arguments; // Keep the typed text: 1 and 1.0 have different OSC types.
+    bool operator==(const OscMessage&) const = default;
+};
+struct GrandMA3Goto {
+    std::string cue;
+    int sequence = 1;
+    bool operator==(const GrandMA3Goto&) const = default;
+};
+// Only the guided action uses this computer's console connection.
+using OscAction = std::variant<std::monostate, OscMessage, GrandMA3Goto>;
 struct Marker {
     std::string id, name;
     Frame time = 0;
@@ -157,6 +171,8 @@ struct Marker {
     CueTiming timing = CueTiming::Arrival;
     std::vector<unsigned char> message;
     std::vector<HttpRequest> http{}; // In order, e.g. stage a key, then apply it.
+    OscAction osc{};
+    bool hasOsc() const noexcept { return !std::holds_alternative<std::monostate>(osc); }
     bool operator==(const Marker&) const = default;
 };
 struct Show {
@@ -166,6 +182,9 @@ struct Show {
     Frame duration = sampleRate * 60;
     std::size_t httpCueCount() const {
         return std::count_if(markers.begin(), markers.end(), [](const Marker& m) { return !m.http.empty(); });
+    }
+    std::size_t oscCueCount() const {
+        return std::count_if(markers.begin(), markers.end(), [](const Marker& m) { return m.hasOsc(); });
     }
 };
 }

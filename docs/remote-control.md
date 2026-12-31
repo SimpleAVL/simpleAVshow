@@ -34,10 +34,10 @@ The phone remote lets you run playback from any phone or tablet browser on the s
 Use these while rehearsing, with Show mode off:
 
 - **Previous / Next** jump to the closest cue before or after the playhead. Each button names the cue it will jump to and sends that exact cue's ID, so a delayed or repeated tap can never overshoot to another cue.
-- **Cues** opens the full cue list with times. **Ⅱ** marks a hold and **◆** marks a timed cue. The **MIDI** and **HTTP** badges show which outputs the cue triggers. A cue can have both. The remote does not receive request URLs or bodies. Tap any cue to jump to it, or tap **Start of show** to rewind. The list highlights the upcoming cue and any active hold, and scrolls along with the show. On a tablet or a phone held sideways, it stays open beside the transport.
+- **Cues** opens the full cue list with times. **Ⅱ** marks a hold and **◆** marks a timed cue. The **MIDI**, **HTTP** and **OSC** badges show which outputs the cue triggers. The remote receives no request details, OSC addresses or arguments. Tap any cue to jump to it, or tap **Start of show** to rewind. The list highlights the upcoming cue and any active hold, and scrolls along with the show. On a tablet or a phone held sideways, it stays open beside the transport.
 - **Two taps while running:** While the show is playing, holding, or has async tracks running, a jump needs a second tap within three seconds (enforced on the server too). The first tap locks in the target cue so a cue passing in between cannot change where the second tap jumps. When stopped or paused, one tap is enough.
 
-A jump behaves like a seek in the editor. A stopped or paused show stays parked at the cue until you press **Play**. A playing show continues from there and sends any [MIDI and HTTP actions](cues-and-midi.md#choose-when-the-outputs-fire) set for arrival immediately.
+A jump behaves like a seek in the editor. A stopped or paused show stays parked at the cue until you press **Play**. A playing show continues from there and sends any [MIDI, HTTP and OSC actions](cues-and-midi.md#choose-when-the-outputs-fire) set for arrival immediately.
 
 In **Show mode**, the cue list still follows the show, but jumping is locked. To jump during a performance, turn Show mode off first, on the phone or the computer.
 

@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
         if (arg.startsWith("--mcp-proxy=")) return sav::runMcpProxy(argc, argv, arg.mid(QString("--mcp-proxy=").size()));
     }
 #ifdef Q_OS_WIN
-    // The MIDI and disk workers sleep 1 ms between polls; the default 15.6 ms tick would delay cues and read-ahead.
+    // The MIDI, OSC and disk workers sleep 1 ms between polls; the default 15.6 ms tick would delay cues and read-ahead.
     timeBeginPeriod(1);
     struct TimerPeriod { ~TimerPeriod() { timeEndPeriod(1); } } timerPeriod;
     // A card reader with no card (or a drive gone mid-show) must fail its file checks, not stop the show

@@ -107,8 +107,10 @@ You can launch SimpleAVShow directly from a terminal, shortcut, or script:
 | **MIDI notes / CC / velocity / pressure** | `0–127` *(Note On velocity `0` acts as note-off)*. |
 | **MIDI program numbers** | Displayed `1–128`; transmitted on the wire as `0–127`. |
 | **MIDI pitch bend** | `−8192…+8191` (`0` = centered). |
+| **OSC output** | One UDP message per cue. Use an IP address, port 1–65535 and a literal OSC path. Supported arguments are 32-bit integers, 32-bit floats, strings and booleans. |
+| **grandMA3 · Goto cue** | Cue 0.001–999999.999 and a positive integer sequence. The default destination is `127.0.0.1:8000` with no prefix. |
 
-Inspector spin boxes respect your operating system's decimal separator, whereas automation table cells always parse a period (`.`). Timecode counts frames of **show time**—it pauses during holds and does not track wall-clock elapsed time.
+Inspector spin boxes respect your operating system's decimal separator. Use a period (`.`) in automation table cells, OSC arguments and grandMA3 cue numbers. Timecode counts frames of **show time**—it pauses during holds and does not track wall-clock elapsed time.
 
 ---
 
@@ -156,7 +158,7 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| **Can't edit, save, or test MIDI or HTTP** | Click **Stop All**, leave **Show mode**, and wait for media preparation. Even a paused show with active async voices locks editing. |
+| **Can't edit, save, or test MIDI, HTTP or OSC** | Click **Stop All**, leave **Show mode**, and wait for media preparation. Even a paused show with active async voices locks editing. |
 | **Outputs button or Output settings… is greyed out** | Leave **Show mode** or wait for preparation. During edit-mode playback, Outputs opens read-only with a **Stop All to change connections** button inside. |
 | **Space types a space or triggers a control** | Focus is inside a text box, number field, dropdown, or table cell. Click the timeline, preview, or a transport button first. |
 | **Escape didn't stop playback in Show mode** | Show mode requires **Escape twice within 600 ms** (or one click on **Stop All**). |
@@ -169,12 +171,14 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | **After hold does nothing** | The selected clip must contain a hold cue at or after the current playhead position. |
 | **Changing clip Gain or Opacity has no effect** | A non-empty automation curve overrides the clip's base value. Edit the curve, or remove all its points and click **Apply curve**. |
 
-### Cues, MIDI and HTTP
+### Cues, MIDI, HTTP and OSC
 
 | Symptom | Likely cause & fix |
 | --- | --- |
 | **Test MIDI works, but the cue doesn't fire in the show** | Make sure the summary line shows no warning (an incomplete raw message is not saved into the cue), check **Send** timing (arrival vs. after hold), verify the port/channel, and play *across* the cue (seeking never sends MIDI). |
 | **Program number is off by one** | SimpleAVShow displays programs as **1–128** and transmits **0–127** on the wire. Check whether your synth or console numbers from 0 or 1. |
+| **Test OSC is disabled** | Stop playback, leave Show mode and fix the warning under the OSC fields. Use a decimal point in cue numbers. |
+| **OSC sends but nothing happens** | UDP gives no delivery confirmation. Verify the receiver's interface, IP, UDP port, firewall, OSC address and argument types. For a float of one, use `1.0`. On [grandMA3](cues-and-midi.md#trigger-grandma3), check **Enable Input**, **Receive Command**, the prefix and the target sequence and cue. |
 | **Test HTTP is disabled** | Leave Show mode and stop playback. Check the URL and JSON warning on each step. For a LAN preset, check for a missing token under **Host…**. |
 | **HTTP request fails or times out** | Check the status bar for the cue and request number. Verify the destination, method and body. Use the final URL directly. A redirect or error stops later requests in that cue. |
 | **SimpleAUHost is unreachable** | In **Setup → Companion** on the host Mac, check **Listening**, network access and the selected interface. Verify its IP and port in **Host…**. Check firewall and local network permissions, then use **Test connection**. See [Connect over a LAN](cues-and-midi.md#connect-over-a-lan). |
