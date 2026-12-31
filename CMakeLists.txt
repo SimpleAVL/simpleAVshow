@@ -81,7 +81,9 @@ if(SAV_BUILD_APP)
   add_library(sav_desktop
     src/app/Project.cpp src/app/ProjectPackage.cpp src/app/Controller.cpp
     src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
-    src/app/MidiMessageEditor.cpp src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
+    src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp
+    src/app/SimpleAUHost.cpp src/app/SimpleAUHostCredentials.cpp src/app/SimpleAUHostSettings.cpp
+    src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
     src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp src/app/UpdateChecker.cpp
     src/media/Media.cpp src/media/AudioSources.cpp src/media/AudioDevice.cpp src/media/MidiOutput.cpp
   )
@@ -98,10 +100,17 @@ if(SAV_BUILD_APP)
   )
   target_link_libraries(sav_desktop PUBLIC sav_core Qt6::Widgets Qt6::Concurrent Qt6::Network ${SAV_RTAUDIO} ${SAV_RTMIDI} PRIVATE ${SAV_FFMPEG} LibArchive::LibArchive)
   if(APPLE)
-    target_link_libraries(sav_desktop PRIVATE "-framework CoreMIDI" "-framework CoreFoundation")
+    target_link_libraries(sav_desktop PRIVATE "-framework CoreMIDI" "-framework CoreFoundation" "-framework Security")
   endif()
   if(WIN32)
-    target_link_libraries(sav_desktop PRIVATE winmm)
+    target_link_libraries(sav_desktop PRIVATE winmm advapi32)
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PkgConfig_FOUND)
+    pkg_check_modules(LIBSECRET QUIET IMPORTED_TARGET libsecret-1)
+    if(LIBSECRET_FOUND)
+      target_compile_definitions(sav_desktop PRIVATE SAV_LIBSECRET)
+      target_link_libraries(sav_desktop PRIVATE PkgConfig::LIBSECRET)
+    endif()
   endif()
   if(MSVC)
     target_compile_options(sav_desktop PUBLIC /utf-8)
@@ -166,10 +175,15 @@ if(SAV_BUILD_APP)
   target_link_libraries(update_tests PRIVATE sav_desktop Qt6::Test)
   add_test(NAME update COMMAND update_tests)
   set_tests_properties(update PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(http_cue_tests tests/http_cue_tests.cpp)
+  target_link_libraries(http_cue_tests PRIVATE sav_desktop Qt6::Test)
+  add_test(NAME http_cues COMMAND http_cue_tests)
+  set_tests_properties(http_cues PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME app COMMAND app_tests)
   set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   # Keep the generated Info.plist in sync with --version and release tags.
   set_target_properties(simpleavshow PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/simpleavshow-Info.plist.in"
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.simpleavshow.app"
     MACOSX_BUNDLE_BUNDLE_NAME "SimpleAVShow"
     MACOSX_BUNDLE_ICON_FILE "icon.icns"

@@ -1412,10 +1412,11 @@ private slots:
             opened = dialog->isVisible();
             auto* audio = dialog->findChild<QPushButton*>("connectAudioOutput");
             auto* midi = dialog->findChild<QPushButton*>("connectMidiOutput");
+            auto* host = dialog->findChild<QLineEdit*>("simpleAUHostUrl");
             auto* display = dialog->findChild<QPushButton*>("openProgramDisplay");
             auto* stop = dialog->findChild<QPushButton*>("stopForOutputSettings");
             auto* explanation = dialog->findChild<QLabel*>("outputConnectionStatus");
-            locked = audio && midi && display && stop && explanation && !audio->isEnabled() && !midi->isEnabled() &&
+            locked = audio && midi && host && display && stop && explanation && !audio->isEnabled() && !midi->isEnabled() && !host->isEnabled() &&
                 !midi->toolTip().isEmpty() && display->isEnabled() && stop->isVisible() && explanation->text().contains("stop marker");
             controller.transport.render(nullptr, 1, 0);
             playbackPreserved = controller.transport.state() == State::Held && controller.position() == 0 &&
@@ -1423,7 +1424,7 @@ private slots:
             if (stop) {
                 QTest::mouseClick(stop, Qt::LeftButton);
                 unlockedAfterStop = controller.transport.state() == State::Stopped && controller.transport.asyncVoices() == 0 &&
-                    midi && midi->isEnabled() && stop->isHidden();
+                    midi && midi->isEnabled() && host && host->isEnabled() && stop->isHidden();
             }
             dialog->reject();
         });

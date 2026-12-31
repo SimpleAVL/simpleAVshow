@@ -1,5 +1,6 @@
 #pragma once
 #include "app/Project.h"
+#include "app/HttpOutput.h"
 #include "media/AudioDevice.h"
 #include "media/MidiOutput.h"
 #include <QObject>
@@ -48,7 +49,7 @@ public:
     void redo();
     std::size_t undoCount() const { return undo_.size(); }
     std::size_t redoCount() const { return redo_.size(); }
-    void replace(Project next, QString projectPath = {}, bool markDirty = false);
+    void replace(Project next, QString projectPath = {}, bool markDirty = false, QString readyMessage = {});
     bool toggle();
     bool play(CommandSource source = CommandSource::Operator);
     bool pause(CommandSource source = CommandSource::Operator);
@@ -68,6 +69,9 @@ public:
                   std::shared_ptr<std::atomic<bool>> ownerCancelled = {});
     void cancelPendingTestMidi(const QString& owner = {});
     bool needsMidi() const;
+    bool testHttp(const std::vector<HttpRequest>& requests);
+    const tune::Connection& simpleAUHost() const { return http_.connection(); }
+    bool configureSimpleAUHost(const tune::Connection& connection);
     // Offline sources and vanished videos used on the timeline.
     QStringList missingMedia(bool probeFilesystem = true) const;
     // The missing files the last background check found, among those the show still uses; no disk access.
@@ -118,6 +122,7 @@ public:
     bool armFailed() const { return armFailed_; }
     unsigned lateFrames = 0;
 signals:
+    void simpleAUHostChanged();
     // Emitted when Play or Continue is requested from any source, before anything starts, so pending
     // inspector input (typed without Enter or leaving the field) is saved while editing is still allowed.
     void aboutToPlay();
@@ -167,6 +172,7 @@ private:
     Frame pendingPosition_ = 0;
     std::map<std::string, std::unique_ptr<VideoReader>> videos_;
     std::shared_ptr<const Show> armed_;
+    HttpOutput http_{transport};
     std::thread midiThread_;
     std::atomic<bool> midiStop_{true}, showModeAtomic_{false}, testMidiInFlight_{false};
     std::atomic<std::uint64_t> testMidiGen_{1};

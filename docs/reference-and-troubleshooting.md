@@ -147,7 +147,7 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| **Can't edit, save, or test MIDI** | Click **Stop All**, leave **Show mode**, and wait for media preparation. Even a paused show with active async voices locks editing. |
+| **Can't edit, save, or test MIDI or HTTP** | Click **Stop All**, leave **Show mode**, and wait for media preparation. Even a paused show with active async voices locks editing. |
 | **Outputs button or Output settings… is greyed out** | Leave **Show mode** or wait for preparation. During edit-mode playback, Outputs opens read-only with a **Stop All to change connections** button inside. |
 | **Space types a space or triggers a control** | Focus is inside a text box, number field, dropdown, or table cell. Click the timeline, preview, or a transport button first. |
 | **Escape didn't stop playback in Show mode** | Show mode requires **Escape twice within 600 ms** (or one click on **Stop All**). |
@@ -159,12 +159,17 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | **After hold does nothing** | The selected clip must contain a hold cue at or after the current playhead position. |
 | **Changing clip Gain or Opacity has no effect** | A non-empty automation curve overrides the clip's base value. Edit the curve, or remove all its points and click **Apply curve**. |
 
-### Cues & MIDI
+### Cues, MIDI and HTTP
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| **Send test works, but the cue doesn't fire in the show** | Make sure the summary line shows no warning (an incomplete raw message is not saved into the cue), check **Send** timing (arrival vs. after hold), verify the port/channel, and play *across* the cue (seeking never sends MIDI). |
+| **Test MIDI works, but the cue doesn't fire in the show** | Make sure the summary line shows no warning (an incomplete raw message is not saved into the cue), check **Send** timing (arrival vs. after hold), verify the port/channel, and play *across* the cue (seeking never sends MIDI). |
 | **Program number is off by one** | SimpleAVShow displays programs as **1–128** and transmits **0–127** on the wire. Check whether your synth or console numbers from 0 or 1. |
+| **Test HTTP is disabled** | Leave Show mode and stop playback. Check the URL and JSON warning on each step. For a LAN preset, check for a missing token under **Host…**. |
+| **HTTP request fails or times out** | Check the status bar for the cue and request number. Verify the destination, method and body. Use the final URL directly. A redirect or error stops later requests in that cue. |
+| **SimpleAUHost is unreachable** | In **Setup → Companion** on the host Mac, check **Listening**, network access and the selected interface. Verify its IP and port in **Host…**. Check firewall and local network permissions, then use **Test connection**. See [Connect over a LAN](cues-and-midi.md#connect-over-a-lan). |
+| **Access token missing or HTTP 401** | In **Host…**, paste the current token from **Setup → Companion**, click **Test connection**, then **Apply connection**. Changing the address clears the field. Tokens expire from memory on quit unless remembered. **Reset…** in SimpleAUHost invalidates old tokens. Use a built-in preset for authenticated calls. |
+| **SimpleAUHost accepts a cue but the key stays the same** | Select **Set key now**, or follow a staged change with **Apply staged key**. Check the audio engine, enabled track and tuner bypass state. **Test connection** only checks the host. **Test HTTP** sends the actual cue. See [SimpleAUHost presets](cues-and-midi.md#control-simpleauhost). |
 | **External synth note or light stays on after Stop All** | **Stop All** never sends external MIDI stop/panic commands. Send a matching Note Off / cleanup cue, or use your receiver's own panic button. |
 
 ### Picture & displays
@@ -174,7 +179,7 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | **Picture is black** | Check clip timing, whether the picture layer is hidden, opacity/automation curves, offline media, and which screen is chosen in Outputs. *(Letterbox/pillarbox black bars are normal when aspect ratios differ.)* |
 | **Fullscreen output covered the editor** | Focus the output window and press **Ctrl+W** (Windows/Linux) or **Command+W** (macOS) to hide it, then reopen it on a separate audience monitor. |
 | **Audience display disconnected** | Reconnect the cable. SimpleAVShow hides the window on disconnect and tries to reopen automatically if the same named display returns on a screen other than the editor—always verify physically. |
-| **Fatal video warning with frozen picture** | Audio and MIDI cues continue safely. After stopping, check the video file and reopen/reprepare the show. |
+| **Fatal video warning with frozen picture** | Audio and cues continue. After stopping, check the video file and reopen/reprepare the show. |
 
 ### Files, packages & recovery
 

@@ -66,7 +66,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 
 ### Built-in guardrails
 
-- **Atomic validation:** Every edit batch must leave the show completely valid—no overlapping pictures on one layer, valid track/asset IDs, and valid MIDI/automation data—or the entire batch is rejected cleanly.
+- **Atomic validation:** Every edit batch must leave the show completely valid—no overlapping pictures on one layer, valid track/asset IDs, and valid MIDI, HTTP and automation data—or the entire batch is rejected cleanly.
 - **Single-step undo for project edits:** Timeline, track, clip, cue, import, and relink edits can be reverted in one step via **Edit → Undo**. Note that file actions (`project_action` save/export/open/new) and hardware/remote settings (`configure_outputs`, `configure_remote`) affect disk or device state directly, and opening/replacing a project clears the current undo history.
 - **Your Stop All always wins:** Clicking **Stop All** also cancels any agent playback command that hasn't run yet, so an agent can't restart playback you just stopped. Disconnecting the chat, starting a **New** session, or entering Show mode does the same for that agent. Playback an agent already started keeps going until you stop it.
 - **Same locks as the operator:** Agent edits are blocked during Show mode, playback, active async voices, or busy operations. Background media preparation can run while you edit or rehearse, though committing the prepared assets still waits until the editor is unlocked.
@@ -87,7 +87,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 | `encode_midi` | Converts musical MIDI parameters (Note On/Off, CC, Program Change, Pressure, Pitch Bend, or hex/SysEx) into validated byte arrays for cues. |
 | `apply_edits` | Atomically applies up to 256 `project`, `track`, `clip` (including all 6 automation curves with `linear`/`hold`/`curve`/`scurve` shapes and bend), `marker`, `split_clip`, `move_track`, `delete_clip`, `delete_marker`, `delete_track`, or `delete_asset` operations. |
 | `history` | Steps backward (`undo`) or forward (`redo`) through the shared 32-step undo history. |
-| `seek_and_select` | Jumps the playhead and/or selects a track, clip, or marker in the timeline and inspector (never sends MIDI). |
+| `seek_and_select` | Jumps the playhead and/or selects a track, clip, or marker in the timeline and inspector (seeking alone sends neither MIDI nor HTTP). |
 | `list_media_files` | Lists supported audio, video, and image files in a local folder before importing. |
 | `import_media` | Starts background preparation for up to 64 absolute local file paths; returns a `job_id`. |
 | `get_import` | Polls an import job until `ready`, `failed`, or `cancelled`, returning prepared asset IDs and metadata. |
@@ -104,6 +104,30 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 - **Zero-based indices:** Track indices and physical audio output numbers are zero-based; `-1` disconnects an audio leg.
 - **Automation points:** Ordered `[clip_relative_frame, value]` pairs, optionally followed by segment shape and bend for the segment to the next point: `[96000, 1, "curve", 0.5]` (shapes: `"linear"`, `"hold"`, `"curve"`, `"scurve"`; bend `−1…1`, `0` = straight).
 - **Create vs. patch:** `track`, `clip`, and `marker` operations patch an existing ID (leaving omitted fields intact) or create a new entry if the ID doesn't exist yet. Creating a clip requires `track`, `duration`, and either `text` or an imported `asset` ID—asset file paths cannot be set through `apply_edits`.
+
+### MIDI and HTTP on one marker
+
+The `marker` operation accepts `fields.message` for MIDI bytes and `fields.http` for an ordered list of requests. Both use `fields.timing`. Omit a field to keep its current value or send `[]` to clear that output. Each request uses `POST`, `PUT` or `PATCH` and a full HTTP or HTTPS URL. The `body` is a string containing JSON so the exact text survives the edit.
+
+The following `fields` switch a keyboard to Program 5 and turn on SimpleAUHost Tune after Continue. Review the [cue configuration](cues-and-midi.md) before rehearsal. Playback can send external requests, and even read-only agents can see URLs and bodies in `get_show`.
+
+```json
+{
+  "hold": true,
+  "timing": "resume",
+  "message": [192, 4],
+  "http": [
+    {
+      "method": "POST",
+      "simpleAUHost": true,
+      "url": "http://127.0.0.1:52719/api/v1/actions/tune/enabled",
+      "body": "{\"enabled\":true}"
+    }
+  ]
+}
+```
+
+With `"simpleAUHost": true`, use the exact built-in Tune request, including the canonical localhost URL. At send time SimpleAVShow substitutes the operator's configured host and adds its token when present. The operator manages that connection in **Outputs**. The access token stays out of project data and tool responses. Set `"simpleAUHost": false` for a literal URL, especially when it matches a built-in action. For compatibility, omitting the field on an exact preset selects the configured host.
 
 ### Example `apply_edits` payload
 

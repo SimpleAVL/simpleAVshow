@@ -45,7 +45,8 @@
     color: var(--text); background: none; border: 0; border-bottom: 1px solid #263448; border-radius: 0; }
   .cue .kind { width: 18px; flex: none; text-align: center; color: var(--held); }
   .cue .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .cue .midi { flex: none; font-size: 10px; letter-spacing: 1px; color: var(--muted); border: 1px solid #34455d; border-radius: 4px; padding: 1px 4px; }
+  .cue .outputs { flex: none; display: grid; gap: 2px; text-align: center; }
+  .cue .output { font-size: 10px; letter-spacing: 1px; color: var(--muted); border: 1px solid #34455d; border-radius: 4px; padding: 1px 4px; }
   .cue .time { flex: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); }
   .cue.past .name { color: var(--muted); }
   .cue.next { background: #24354d; box-shadow: inset 3px 0 #7ea6eb; }
@@ -175,18 +176,23 @@ const element = (tag, name, text) => { const e = document.createElement(tag); e.
 
 // Rebuilt only when the list changes; render() then just updates the classes.
 function buildCues() {
-  const row = (id, kind, name, clock, midi) => {
+  const row = (id, kind, name, clock, midi, http) => {
     const button = element('button', 'cue', '');
     button.dataset.cue = id;
     button.append(element('span', 'kind', kind), element('span', 'name', name));
-    if (midi) button.append(element('span', 'midi', 'MIDI'));
+    if (midi || http) {
+      const outputs = element('span', 'outputs', '');
+      if (midi) outputs.append(element('span', 'output', 'MIDI'));
+      if (http) outputs.append(element('span', 'output', 'HTTP'));
+      button.append(outputs);
+    }
     button.append(element('span', 'time', clock));
     button.addEventListener('click', () => tap('cue:' + id, id ? { action: 'cue', cue: id } : { action: 'start' }, running()));
     return button;
   };
   const note = element('div', 'note', ''); note.id = 'note';
-  $('cues').replaceChildren(note, row('', '⏮\uFE0E', 'Start of show', '', false),
-    ...cues.map(cue => row(cue.id, cue.hold ? 'Ⅱ' : '◆', cue.name, cue.clock, cue.midi)));
+  $('cues').replaceChildren(note, row('', '⏮\uFE0E', 'Start of show', '', false, false),
+    ...cues.map(cue => row(cue.id, cue.hold ? 'Ⅱ' : '◆', cue.name, cue.clock, cue.midi, cue.http)));
   followed = ''; tickDuration = -1;
 }
 function buildTicks() {

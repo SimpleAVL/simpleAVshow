@@ -96,6 +96,26 @@ private slots:
         QVERIFY(c.transport.state() != State::Held && c.transport.state() != State::Playing);
         c.busy = true; QCOMPARE(server.command("stop"), false); c.busy = false;
     }
+    void cueListShowsBothOutputsWithoutSendingRequestDetails() {
+        Controller c; RemoteServer server(c);
+        auto p = newProject();
+        p.show.markers = {{"cue", "Ready", 0, true, CueTiming::Resume, {0xc0, 4}}};
+        c.replace(p);
+        const auto before = server.cues();
+        QCOMPARE(before["cues"].toArray().at(0).toObject()["http"].toBool(true), false);
+        QVERIFY(c.edit([](Project& next) {
+            next.show.markers[0].http = {{"POST", "https://receiver.example/cue", R"({"scene":"PrivateScene"})"}};
+        }));
+        const auto after = server.cues();
+        QVERIFY(before["revision"] != after["revision"]);
+        const auto cue = after["cues"].toArray().at(0).toObject();
+        QVERIFY(cue["midi"].toBool() && cue["http"].toBool());
+        const auto json = QJsonDocument(after).toJson();
+        QVERIFY(!json.contains("receiver.example") && !json.contains("PrivateScene"));
+        QVERIFY(c.edit([](Project& next) { next.show.markers[0].message.clear(); }));
+        const auto httpOnly = server.cues()["cues"].toArray().at(0).toObject();
+        QVERIFY(!httpOnly["midi"].toBool(true) && httpOnly["http"].toBool());
+    }
     void cueNavigation() {
         Controller c; RemoteServer server(c); QVERIFY(server.start(0));
         const QString base = "/" + server.key();

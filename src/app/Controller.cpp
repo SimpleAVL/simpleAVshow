@@ -21,6 +21,7 @@ QString videoFallback(bool hadPicture) {
 }
 
 Controller::Controller(QObject* parent) : QObject(parent), project(newProject()), device(transport) {
+    connect(&http_, &HttpOutput::message, this, &Controller::report);
     midiName_ = QSettings().value("midi/port").toString();
     transport.setLateAudio(QSettings().value("audio/late").toString() == "gap" ? LateAudio::Gap : LateAudio::Freeze);
     sav::setAudioPreparation(QSettings().value("audio/sources").toString() == "prepared" ? AudioPreparation::Prepared : AudioPreparation::Stream);
@@ -51,6 +52,7 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
         if (transport.eventOverflow() && transport.state() != State::Stopped) {
             stopAll(); report("MIDI event queue overflow. Playback is stopped; inspect the project.");
         }
+        if (transport.takeHttpOverflow()) report("HTTP queue full. Some HTTP cues were skipped.");
         if (transport.audioReadFailed() && transport.state() != State::Stopped) {
             stopAll(); report("Audio source changed or could not be read. Playback is stopped; restore missing media and press Play to retry, or reopen the project to rebuild changed caches."); playbackProblem = status;
         }
@@ -110,7 +112,7 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
     }); autosave_.start();
 }
 Controller::~Controller() {
-    timer_.stop(); stopMidiThread(); device.close();
+    timer_.stop(); http_.stop(); stopMidiThread(); device.close();
 }
 void Controller::report(QString text) { status = text; emit message(text); }
 QString Controller::untitledAutosavePath() {
@@ -223,7 +225,7 @@ bool Controller::edit(const std::function<void(Project&)>& mutation) {
         project = std::move(next); dirty = true; ++projectRevision_; ++historyEpoch_; arm(); emit changed(); return true;
     } catch (const std::exception& e) { report(QString::fromUtf8(e.what())); return false; }
 }
-void Controller::replace(Project next, QString projectPath, bool markDirty) {
+void Controller::replace(Project next, QString projectPath, bool markDirty, QString readyMessage) {
     validate(next);
     // Readers hold extracted package files open; Windows cannot remove them while open. The previous
     // project and its history (which may own an extraction) outlive re-arming, which releases the
@@ -233,7 +235,10 @@ void Controller::replace(Project next, QString projectPath, bool markDirty) {
     project = std::move(next); path = std::move(projectPath); dirty = markDirty; playbackProblem.clear();
     recoveredAutosavePath_.clear();
     undo_.clear(); redo_.clear(); ++projectRevision_; ++historyEpoch_; ++showEpoch_;
-    if (arm(0)) report("Project ready. Space plays or pauses; Stop All stops async audio and video.");
+    if (arm(0)) {
+        if (project.show.httpCueCount()) readyMessage.prepend("Review HTTP destinations in Cues before pressing Play. ");
+        report(readyMessage.isEmpty() ? "Project ready. Space plays or pauses; Stop All stops async audio and video." : readyMessage.trimmed());
+    }
     emit changed();
 }
 void Controller::undo() {
@@ -259,7 +264,7 @@ bool Controller::arm(std::optional<Frame> position) {
         armProblem_.clear(); return true;
     } catch (const std::exception& e) {
         // The previous snapshot goes too, so nothing (a MIDI consumer started from Outputs) acts on it.
-        stopMidiThread(); device.close(); configured_ = false; transport.disarm(); armed_.reset();
+        http_.stop(); stopMidiThread(); device.close(); configured_ = false; transport.disarm(); armed_.reset();
         commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear();
         armFailed_ = true;
         report("Playback could not be prepared: " + QString::fromUtf8(e.what()) + ". Press Play to try again.");
@@ -267,6 +272,7 @@ bool Controller::arm(std::optional<Frame> position) {
     }
 }
 void Controller::armOrThrow(std::optional<Frame> position) {
+    http_.stop();
     stopMidiThread();
     // The callback must be stopped before configure; a healthy stream only pauses.
     const bool keep = configured_ && device.running();
@@ -305,6 +311,7 @@ void Controller::armOrThrow(std::optional<Frame> position) {
         if (!reopened) { configured_ = false; report("Audio output unavailable: " + error); }
         stall_.restart();
     }
+    http_.arm(armed_);
     startMidiThread();
 }
 void Controller::startMidiThread() {
@@ -403,6 +410,7 @@ bool Controller::play(CommandSource source) {
     if (const auto [predicted, at] = predictTransport(); predicted != State::Playing && predicted != State::Held && at >= project.show.duration) {
         report("The playhead is at or past the end of the show. Move it earlier to play."); return false;
     }
+    http_.cancelTests();
     cancelPendingTestMidi();
     const State state = transport.state();
     const bool starting = state != State::Playing;
@@ -513,7 +521,7 @@ bool Controller::seek(Frame time, CommandSource source) {
 }
 bool Controller::stopAll(CommandSource source) {
     // Nothing is armed after a failed arm, so nothing plays; the transport could not take the command.
-    if (armFailed_) { cancelPendingTestMidi(); return true; }
+    if (armFailed_) { http_.cancelTests(); cancelPendingTestMidi(); return true; }
     pausedLive_ = false; resetMediaState();
     // The operator's Stop All also drops agent commands still queued (an agent's Play must not undo it);
     // agents' later commands carry the new epoch and work as usual.
@@ -530,6 +538,7 @@ bool Controller::stopAll(CommandSource source) {
         operatorStopSeq_ = commandsPosted_;
     }
     if (!device.streamActive()) transport.render(nullptr, 0, 0);
+    http_.cancelTests();
     cancelPendingTestMidi();
     return true;
 }
@@ -673,6 +682,9 @@ QStringList Controller::preflight(bool probeHardware) {
             ? "Audio streams from the original media files for " + streaming.join(", ") + ": preparing them failed. Fix the cause, then choose Prepared audio sources in Outputs again to retry; they keep streaming meanwhile."
             : QString("Audio streams from the original media files. For the steadiest playback, choose Prepared audio sources in Outputs."));
     for (const auto& missing : missingMedia(probeHardware)) problems << "Media is missing: " + missing;
+    if (std::any_of(project.show.markers.begin(), project.show.markers.end(), [](const Marker& m) { return tune::usesConnection(m.http); })) {
+        if (const auto error = simpleAUHost().error(); !error.isEmpty()) problems << error;
+    }
     if (needsMidi() && !midi.connected()) {
         const QString remembered = QSettings().value("midi/port").toString();
         if (remembered.isEmpty()) problems << "MIDI cues need a destination. Choose one in Outputs.";
@@ -814,7 +826,7 @@ void Controller::watchMidi() {
     const bool present = midi.hasPortByName(midiName_);
     if (midi.connected() && !present) {
         stopMidiThread(); midi.close(); startMidiThread();
-        report("MIDI destination “" + midiName_ + "” disconnected. Cues are skipped until it reconnects."); playbackProblem = midiProblem_ = status;
+        report("MIDI destination “" + midiName_ + "” disconnected. MIDI messages are skipped until it reconnects."); playbackProblem = midiProblem_ = status;
     } else if (!midi.connected() && present && transport.state() != State::Stopped) {
         if (prepareMidi()) report("MIDI destination “" + midiName_ + "” reconnected.");
     }
@@ -909,6 +921,30 @@ bool Controller::testMidi(const std::vector<unsigned char>& bytes, const QString
     report("Test message queued for " + midi.name() + ". External devices may keep playing until they receive a stop message.");
     return true;
 }
+bool Controller::testHttp(const std::vector<HttpRequest>& requests) {
+    if (!canEdit()) return false;
+    if (requests.empty()) { report("Choose an HTTP action before testing it."); return false; }
+    for (const auto& request : requests) {
+        const auto error = httpRequestError(request);
+        if (!error.isEmpty()) { report(error); return false; }
+    }
+    if (tune::usesConnection(requests)) {
+        if (const auto error = simpleAUHost().error(); !error.isEmpty()) { report(error); return false; }
+    }
+    if (!http_.test(requests)) { report("Wait for queued HTTP tests to finish."); return false; }
+    report("HTTP test queued.");
+    return true;
+}
+bool Controller::configureSimpleAUHost(const tune::Connection& connection) {
+    if (!canEdit()) return false;
+    const auto result = tune::saveConnection(simpleAUHost(), connection);
+    if (result.applied) {
+        http_.setConnection(connection, armed_);
+        emit simpleAUHostChanged();
+    }
+    report(result.message);
+    return result.applied;
+}
 const Marker* Controller::nextCue() const {
     const Frame now = position(); const bool held = transport.state() == State::Held; const Marker* upcoming = nullptr;
     for (const auto& m : project.show.markers)
@@ -926,6 +962,7 @@ void Controller::setShowMode(bool enabled) {
     showModeAtomic_.store(enabled, std::memory_order_release);
     if (enabled) {
         transport.invalidateAllAgentCommands();
+        http_.cancelTests();
         cancelPendingTestMidi();
     }
     emit changed();

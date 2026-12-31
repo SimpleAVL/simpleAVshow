@@ -1,4 +1,5 @@
 #include "app/Project.h"
+#include "app/SimpleAUHost.h"
 #include "media/AudioSources.h"
 #include "media/MidiOutput.h"
 #include <QDir>
@@ -9,6 +10,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QTemporaryFile>
+#include <QUrl>
 #include <QUuid>
 #include <QPainter>
 #include <QDataStream>
@@ -18,6 +20,7 @@
 #include <set>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 #ifdef Q_OS_WIN
 #include <io.h>
 #include <windows.h>
@@ -337,6 +340,41 @@ Project demoProject() {
 void bindAudio(Project& p) {
     for (auto& clip : p.show.clips) clip.audio = p.assets.value(QString::fromStdString(clip.assetId)).audio;
 }
+QString httpRequestError(const HttpRequest& request) {
+    if (request.simpleAUHost && !tune::isCanonicalAction(request))
+        return "Only a built-in SimpleAUHost Tune action can use the configured connection.";
+    if (request.method != "POST" && request.method != "PUT" && request.method != "PATCH")
+        return "Choose POST, PUT or PATCH for the HTTP request.";
+    const QUrl url(QString::fromStdString(request.url), QUrl::StrictMode);
+    if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || url.host().isEmpty() || url.port() == 0)
+        return "Enter a full HTTP or HTTPS URL with a host.";
+    if (url.authority().contains('@') || url.hasFragment())
+        return "Remove credentials and fragments from the HTTP URL.";
+    // QJsonDocument accepts only objects and arrays at the top level on Qt 6.4.
+    // Wrapping also accepts a single JSON scalar. Always send the original bytes.
+    QJsonParseError error;
+    const auto json = QJsonDocument::fromJson('[' + QByteArray::fromStdString(request.body) + ']', &error);
+    if (error.error != QJsonParseError::NoError)
+        return QString("Invalid JSON near byte %1 (%2).").arg(error.offset).arg(error.errorString());
+    if (json.array().size() != 1) return "Enter one JSON value for the HTTP body. Use {} for an empty object.";
+    // Qt also accepts unknown escapes, literal controls and incomplete decimals.
+    // A strict receiver would reject these even though fromJson succeeded.
+    const auto& body = request.body;
+    bool quoted = false;
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    for (std::size_t i = 0; i < body.size(); ++i) {
+        const char ch = body[i];
+        if (ch == '"') quoted = !quoted;
+        else if (quoted && ch == '\\') {
+            if (++i == body.size() || std::string_view(R"("\/bfnrtu)").find(body[i]) == std::string_view::npos)
+                return QString("Invalid JSON escape at byte %1.").arg(i);
+        } else if (quoted && static_cast<unsigned char>(ch) < 0x20)
+            return QString("Escape the control character in the JSON string at byte %1.").arg(i + 1);
+        else if (!quoted && ch == '.' && (!i || !digit(body[i - 1]) || i + 1 == body.size() || !digit(body[i + 1])))
+            return QString("Invalid JSON number at byte %1. Use digits on both sides of the decimal point.").arg(i + 1);
+    }
+    return {};
+}
 void validate(const Project& p) {
     auto fail = [](const char* message) { throw std::runtime_error(message); };
     if (p.width < 320 || p.width > 7680 || p.height < 240 || p.height > 4320 ||
@@ -397,6 +435,8 @@ void validate(const Project& p) {
     for (const auto& m : p.show.markers) {
         if (m.id.empty() || !ids.insert(m.id).second) fail("Duplicate or missing marker ID");
         if (m.time < 0 || m.time > p.show.duration || !validMidi(m.message)) fail("Invalid marker time or MIDI message");
+        for (const auto& request : m.http)
+            if (const auto error = httpRequestError(request); !error.isEmpty()) throw std::runtime_error(error.toStdString());
     }
 }
 namespace {
@@ -513,8 +553,20 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
     }
     for (const auto& m : p.show.markers) {
         QJsonArray bytes; for (auto b : m.message) bytes.append(b);
-        markers.append(QJsonObject{{"id", QString::fromStdString(m.id)}, {"name", QString::fromStdString(m.name)},
-            {"time", static_cast<double>(m.time)}, {"hold", m.hold}, {"timing", m.timing == MidiTiming::Arrival ? "arrival" : "resume"}, {"message", bytes}});
+        QJsonObject marker{{"id", QString::fromStdString(m.id)}, {"name", QString::fromStdString(m.name)},
+            {"time", static_cast<double>(m.time)}, {"hold", m.hold}, {"timing", m.timing == CueTiming::Arrival ? "arrival" : "resume"}, {"message", bytes}};
+        if (!m.http.empty()) {
+            QJsonArray requests;
+            for (const auto& r : m.http) {
+                QJsonObject request{{"method", QString::fromStdString(r.method)}, {"url", QString::fromStdString(r.url)},
+                                    {"body", QString::fromStdString(r.body)}};
+                // Preserve even a literal custom POST that happens to match a legacy preset.
+                if (r.simpleAUHost || tune::isCanonicalAction(r)) request.insert("simpleAUHost", r.simpleAUHost);
+                requests.append(request);
+            }
+            marker.insert("http", requests);
+        }
+        markers.append(marker);
     }
     auto isCanonicalAncestor = [](const QString& ancestor, const QString& target) {
         if (ancestor.isEmpty() || target.isEmpty()) return false;
@@ -793,13 +845,25 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
         const auto o = readObject(value); Marker m;
         m.id = readString(o, "id").toStdString(); m.name = readString(o, "name").toStdString(); m.time = readFrame(o, "time"); m.hold = readBool(o, "hold");
         const QString timing = readString(o, "timing");
-        if (timing != "arrival" && timing != "resume") throw std::runtime_error("Invalid MIDI timing");
-        m.timing = timing == "resume" ? MidiTiming::Resume : MidiTiming::Arrival;
+        if (timing != "arrival" && timing != "resume") throw std::runtime_error("Invalid cue timing");
+        m.timing = timing == "resume" ? CueTiming::Resume : CueTiming::Arrival;
         if (!o["message"].isArray()) throw std::runtime_error("Invalid MIDI bytes");
         for (auto byte : o["message"].toArray()) {
             const double number = byte.toDouble(-1);
             if (!byte.isDouble() || number < 0 || number > 255 || std::floor(number) != number) throw std::runtime_error("Invalid MIDI byte");
             m.message.push_back(static_cast<unsigned char>(number));
+        }
+        if (o.contains("http")) {
+            if (!o["http"].isArray()) invalidField("http");
+            for (const auto& value : o["http"].toArray()) {
+                const auto r = readObject(value);
+                const bool explicitTarget = r.contains("simpleAUHost");
+                if (r.size() != (explicitTarget ? 4 : 3) || !r.contains("method") || !r.contains("url") || !r.contains("body")) invalidField("http");
+                m.http.push_back({readString(r, "method").toStdString(), readString(r, "url").toStdString(), readString(r, "body").toStdString()});
+                // Before LAN support, the editor recognized exact localhost presets by their bytes.
+                m.http.back().simpleAUHost = explicitTarget ? readBool(r, "simpleAUHost") : tune::isCanonicalAction(m.http.back());
+                if (const auto error = httpRequestError(m.http.back()); !error.isEmpty()) throw std::runtime_error(error.toStdString());
+            }
         }
         p.show.markers.push_back(std::move(m));
     }

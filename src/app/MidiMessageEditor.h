@@ -19,6 +19,7 @@ signals:
     // editingFinished: the user completed a change that should be saved now.
     void edited();
     void editingFinished();
+    void actionSelected(bool selected);
 private:
     QFormLayout* form_;
     QComboBox *type_, *note_, *control_;

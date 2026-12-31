@@ -16,7 +16,7 @@ Understanding the difference between a **working project** and a **portable pack
 
 Before saving or exporting:
 - Click **Stop All**, leave **Show mode**, and wait for any media preparation to finish.
-- Click **Apply curve** if you have uncommitted edits in the inspector's automation table. Pending inspector text, number, and cue fields are stored automatically when you save or export.
+- Click **Apply curve** if you have uncommitted edits in the inspector's automation table. Saving or exporting automatically stores valid pending text, numbers and cue edits, including MIDI messages and HTTP requests.
 
 ---
 
@@ -64,6 +64,8 @@ Open a `.savpack` via **File → Open…** or by dragging it onto the editor win
 > **Important:** An opened `.savpack` runs from a **temporary folder** and **does not autosave** until you perform your first normal **File → Save** (which creates a permanent `.savshow` + `.media/` folder on disk). Always save a permanent copy right after opening a package on the show machine.
 
 After opening on a new computer:
+- **Review HTTP destinations.** Custom URLs and JSON bodies are stored as plain text in the project, backups and packages. Keep credentials out of them. Check each receiver on the show computer, especially local addresses such as `127.0.0.1`. Older builds that predate HTTP cues may drop these requests on save.
+- **Check SimpleAUHost on the new computer.** Presets travel with the show. Configure the [host URL and token](cues-and-midi.md#control-simpleauhost) in **Outputs** on each computer. The default is the local Mac.
 - **Re-select hardware in Outputs:** Track routing travels inside the package, but audio driver/interface, MIDI destination, and audience display are per-computer settings. Reconfigure and physically verify all three.
 - **Check titles:** Text renders with the new computer's system Arial font, so review framing and line wraps in **Program**.
 - **Keep packages untouched:** While a standard ZIP tool can peek inside a `.savpack`, SimpleAVShow validates its own package structure and may reject manually edited or re-zipped archives.

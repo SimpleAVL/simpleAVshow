@@ -153,7 +153,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev librtmidi-dev libasound2-dev libarchive-dev pkg-config ninja-build ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev librtmidi-dev libasound2-dev libarchive-dev libsecret-1-dev pkg-config ninja-build ffmpeg
       - name: Build RtAudio 6 (Ubuntu's packaged RtAudio is older)
         run: |
           # RtAudio 6.0.1, pinned by the tag's commit.
