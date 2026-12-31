@@ -1,24 +1,23 @@
-SimpleAVShow 1.2.0 adds a Windows installer, makes the portable ZIP easier to start, and tells you when a new version is out.
+With SimpleAVShow 1.3.0, one press of **Continue** can switch a keyboard patch over MIDI and set the vocal tuning key in SimpleAUHost. You can also send JSON requests to lighting software or another controller.
 
-## Windows installer
+## MIDI and HTTP on one cue
 
-- Run `SimpleAVShow-windows-x86_64-setup.exe` and follow the wizard. It adds a Start menu entry and, if you like, a desktop shortcut, and opens `.savshow` and `.savpack` files with a double-click. It needs no administrator rights.
-- To update, run a newer setup over the installed version. Setup never closes a running show: it asks you to close SimpleAVShow first.
-- Remove it under **Settings → Apps → Installed apps**. Your shows, settings, and autosaves stay.
+- Choose **At this cue** to send on arrival or **After continuing the hold** to send when you press **Continue**.
+- Under **HTTP**, choose **Custom JSON** to send a POST, PUT or PATCH request. Add steps to run them in order. A failed request stops the sequence while MIDI and playback continue.
+- The phone remote now shows MIDI and HTTP badges for each cue without sharing the request URLs or bodies.
+- **Test HTTP** sends the real requests. **Test MIDI** sends just the MIDI message. Review destinations before playing a shared show. Custom URLs and JSON bodies travel with the show. Keep credentials out of them.
 
-## Portable ZIP
+Existing MIDI cues keep their settings. Use 1.3.0 or later when editing shows with HTTP cues. Earlier versions can drop the HTTP requests when saving.
 
-- The ZIP is still available, now named `SimpleAVShow-windows-x86_64-portable.zip`. After extracting it, run `SimpleAVShow.exe` right in the main folder instead of looking for the program in `bin`.
+## SimpleAUHost Tune presets
 
-## Update notices
+Choose **SimpleAUHost** in the cue inspector to change key, bypass or enable tuning, use Chromatic mode or step through the setlist. **Set key now** stages the key and applies it only after staging succeeds.
 
-- When a new version is out, **Update to …** appears in the top bar on Windows, macOS, and Linux. Click it to read what changed, install, skip that version, or decide later.
-- The installed Windows app can download the update, verify it, and restart into the new version. The portable ZIP, macOS, and Linux open the download page.
-- SimpleAVShow neither checks nor shows the notice while a show is running or in **Show mode**. Turn it off with **Help → Check for updates automatically**.
+On the same Mac, the default address works without a token. For a second computer, enable network access in SimpleAUHost 1.7 or later under **Setup → Companion**. In SimpleAVShow, click **Host…** on a SimpleAUHost cue, enter the selected IP address and access token, then click **Test connection** and **Apply connection**. Use a trusted show network because HTTP sends the token in clear text.
 
-**Coming from 1.1.0 or older?** Those versions cannot notify you, so install this one by hand. On Windows, run the setup, then delete the old extracted folder once you have moved any shows or media you saved inside it. Your settings carry over.
+The connection applies to all presets on this computer. The token stays out of project files and packages. You can keep it for the session or remember it in the system credential store where available.
 
-See [Getting started](https://github.com/SimpleAVL/simpleAVshow/blob/v1.2.0/docs/getting-started.md#updates) for details.
+See [Cues, MIDI and HTTP](https://github.com/SimpleAVL/simpleAVshow/blob/v1.3.0/docs/cues-and-midi.md) for a combined cue example and [LAN setup](https://github.com/SimpleAVL/simpleAVshow/blob/v1.3.0/docs/cues-and-midi.md#connect-over-a-lan) for the network settings.
 
 ## Downloads and source
 
@@ -29,8 +28,8 @@ See [Getting started](https://github.com/SimpleAVL/simpleAVshow/blob/v1.2.0/docs
 | macOS 15+ Apple Silicon | `SimpleAVShow-macos-arm64.zip` | Extract and move `simpleavshow.app` to Applications |
 | Linux x64 | `SimpleAVShow-linux-x86_64.AppImage` | `chmod +x`, then run on Ubuntu 24.04 / glibc 2.39 or newer |
 
-Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v1.2.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
+Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v1.3.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
 
-SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-1.2.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
+SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-1.3.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
 
-These builds are unsigned. macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v1.2.0/docs/hardware-validation.md).
+These builds are unsigned. macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v1.3.0/docs/hardware-validation.md).

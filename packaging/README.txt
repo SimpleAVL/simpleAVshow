@@ -1,4 +1,4 @@
-SimpleAVShow 1.2.0 — native show editor and playback engine
+SimpleAVShow 1.3.0 — native show editor and playback engine
 
 Windows: run SimpleAVShow-windows-x86_64-setup.exe, or extract the entire
        portable ZIP and run SimpleAVShow.exe in the extracted folder.
@@ -20,7 +20,13 @@ presets for speakers, mono feeds, or silence. Guide and Click start silent.
 Use --demo to open the demonstration, or create a fresh project in the editor.
 File > Export package collects the show and all media into a portable .savpack.
 Open it on another computer, then Save to keep an editable project/media folder.
-Choose audio/MIDI outputs and the program display on the receiving computer.
+Check audio, MIDI, the program display and SimpleAUHost in Outputs on each
+show computer. MIDI and JSON requests can share a cue. Review HTTP destinations
+before playing a shared show. Custom URLs and JSON bodies travel with the show.
+
+For SimpleAUHost, use the local default or enter the host URL and access token
+under Outputs on a trusted LAN. Test connection checks the host. Test HTTP
+sends the cue's requests. See docs/cues-and-midi.md for setup and examples.
 
 Project > Agent collaboration enables a local MCP connection so an agent can
 build the open show alongside you. Copy its connection configuration into your

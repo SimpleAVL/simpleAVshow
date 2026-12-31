@@ -55,6 +55,7 @@ private slots:
     void initTestCase() {
         QCoreApplication::setOrganizationName("SimpleAVShowTests");
         QCoreApplication::setApplicationName("McpTests");
+        QCoreApplication::setApplicationVersion("9.8.7");
         QStandardPaths::setTestModeEnabled(true);
     }
     void protocolAndLocalAccess() {
@@ -63,6 +64,7 @@ private slots:
         const auto init = rpc(server, "initialize", {{"protocolVersion", "2025-11-25"}, {"clientInfo", QJsonObject{{"name", "test"}, {"version", "1"}}}, {"capabilities", QJsonObject{}}});
         QCOMPARE(init.status, 200); QCOMPARE(init.body["id"].toString(), "test");
         QCOMPARE(init.body["result"].toObject()["protocolVersion"].toString(), "2025-11-25");
+        QCOMPARE(init.body["result"].toObject()["serverInfo"].toObject()["version"].toString(), QCoreApplication::applicationVersion());
         QCOMPARE(rpc(server, "tools/list").body["result"].toObject()["tools"].toArray().size(), 18);
         QCOMPARE(http(server, "{}", "POST", {{"Authorization", "Bearer wrong"}}).status, 401);
         QCOMPARE(http(server, "{}", "POST", {{"Origin", "https://example.com"}}).status, 403);
