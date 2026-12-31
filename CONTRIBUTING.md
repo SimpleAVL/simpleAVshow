@@ -144,6 +144,6 @@ Changes must keep these properties; reviewers will check them.
 1. Fork the repository and create a branch from `main`.
 2. Keep changes focused, and add or update tests for behavior changes. Real-time and threading changes should also pass the ThreadSanitizer build.
 3. Update the [user manual](docs/README.md) when user-visible behavior changes, and refresh affected screenshots (see [screenshot maintenance](development/screenshots.md)).
-4. Open a pull request against `main`. CI must pass before merging; see [CI and releases](development/ci-and-releases.md) for what runs.
+4. Open a pull request against `main`. Drafts do not run CI; mark the pull request ready for review to start it. CI must pass before merging; see [CI and releases](development/ci-and-releases.md) for what runs.
 
 By contributing, you agree that your contributions are licensed under the [GNU GPL, version 3 or later](LICENSE).
