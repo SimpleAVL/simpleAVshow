@@ -32,6 +32,8 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Alt+Left / Alt+Right** | Nudge selected clip or cue by 1 project frame. |
 | **Alt+Shift+Left / Right** | Nudge selected clip or cue by 1 second. |
 | **Up / Down** *(timeline focused)* | Select previous / next track. |
+| **Alt+Up / Alt+Down** *(timeline focused)* | Move the selected track up / down. |
+| **Drag a track header** | Reorder tracks. **Right-click** a header for more track commands. |
 | **Left / Right** *(timeline focused)* | Select previous / next clip on the current track. |
 | **Shift-drag a clip’s right edge** | [Ripple trim](editing-a-show.md#ripple-editing-across-all-tracks) and shift later clips and cues across all tracks. |
 | **Shift-drag the ruler** | Move everything from that point onward. Drag left to take up space or right to add time. |

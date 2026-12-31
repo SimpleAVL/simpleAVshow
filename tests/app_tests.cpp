@@ -591,6 +591,124 @@ private slots:
         QTest::keyClick(timeline, Qt::Key_Home); QCOMPARE(c.position(), Frame{0});
         c.dirty = false;
     }
+    void addingTracksPlacesNamesAndSelectsThem() {
+        MainWindow window; window.show(); auto& c = window.controller(); auto* timeline = window.findChild<Timeline*>();
+        const auto act = [&](const QString& text) { for (auto* a : window.findChildren<QAction*>()) if (a->text() == text) { a->trigger(); return true; } return false; };
+        QVERIFY(c.edit([](Project& p) { Clip clip; clip.id = "t"; clip.text = "Title"; clip.track = 1; clip.duration = frames(2); p.show.clips.push_back(clip); }));
+        const auto original = c.project.show.tracks; const auto& tracks = c.project.show.tracks;
+        // The toolbar button offers just the two kinds; a picture track lands in front, and clips stay on their tracks.
+        QStringList offered;
+        QTimer::singleShot(0, &window, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!menu) return;
+            for (auto* a : menu->actions()) offered << a->text();
+            menu->close();
+        });
+        window.findChild<QPushButton*>("addTrackButton")->click();
+        QCOMPARE(offered, QStringList({"Add picture track", "Add audio track"}));
+        QVERIFY(act("Add picture track")); QCOMPARE(tracks.size(), original.size() + 1);
+        QCOMPARE(tracks[0].name, std::string("Picture 1")); QVERIFY(tracks[0].visual); QCOMPARE(timeline->selectedTrack, 0); QCOMPARE(c.project.show.clips[0].track, 2);
+        QVERIFY(act("Add picture track")); QCOMPARE(tracks[0].name, std::string("Picture 2"));
+        QVERIFY(act("Add audio track")); QCOMPARE(tracks.back().name, std::string("Audio 1")); QVERIFY(!tracks.back().visual);
+        QCOMPARE(timeline->selectedTrack, static_cast<int>(tracks.size()) - 1);
+        c.undo(); c.undo(); c.undo(); QCOMPARE(tracks.size(), original.size()); QCOMPARE(c.project.show.clips[0].track, 1);
+        // Show mode offers nothing.
+        c.setShowMode(true); window.findChild<QPushButton*>("addTrackButton")->click(); QVERIFY(!QApplication::activePopupWidget());
+        QVERIFY(act("Add audio track")); QCOMPARE(tracks.size(), original.size()); c.setShowMode(false);
+        c.dirty = false;
+    }
+    void tracksReorderByDraggingKeysAndMenu() {
+        MainWindow window; window.resize(1400, 900); window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window)); auto& c = window.controller();
+        QVERIFY(c.edit([](Project& p) { Clip clip; clip.id = "t"; clip.text = "Title"; clip.track = 1; clip.duration = frames(2); p.show.clips.push_back(clip); }));
+        auto* timeline = window.findChild<Timeline*>(); auto* view = timeline->viewport(); const auto& tracks = c.project.show.tracks;
+        const auto order = [&] { QStringList names; for (const auto& t : tracks) names << QString::fromStdString(t.name); return names; };
+        const QStringList original{"Overlay", "Background", "Main audio", "Ambience", "Guide", "Click"}; QCOMPARE(order(), original);
+        // Headers are 56 px rows below the 58 px ruler.
+        const auto y = [&](double track) { return 58 + track * 56 - timeline->verticalScrollBar()->value(); };
+        const auto send = [&](QEvent::Type type, double at, Qt::MouseButtons buttons) {
+            QMouseEvent e(type, QPointF(60, at), view->mapToGlobal(QPointF(60, at)), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier); QApplication::sendEvent(view, &e);
+        };
+        const auto drag = [&](double from, double to) {
+            send(QEvent::MouseButtonPress, y(from), Qt::LeftButton); send(QEvent::MouseMove, y((from + to) / 2), Qt::LeftButton);
+            send(QEvent::MouseMove, y(to), Qt::LeftButton); send(QEvent::MouseButtonRelease, y(to), Qt::NoButton);
+        };
+        send(QEvent::MouseMove, y(.5), Qt::NoButton); QCOMPARE(view->cursor().shape(), Qt::OpenHandCursor);
+        const auto revision = c.projectRevision();
+        // A plain click, or a drop beside the track's own place, changes nothing.
+        drag(1.5, 1.5); drag(1.5, 1.8); drag(1.5, 1.2); QCOMPARE(c.projectRevision(), revision); QCOMPARE(timeline->selectedTrack, 1);
+        // Dropping on the lower half of a row lands below it, on the upper half above it. The clip follows its track.
+        drag(1.5, 2.8); QCOMPARE(order(), QStringList({"Overlay", "Main audio", "Background", "Ambience", "Guide", "Click"}));
+        QCOMPARE(timeline->selectedTrack, 2); QCOMPARE(c.project.show.clips[0].track, 2);
+        drag(2.5, .2); QCOMPARE(order(), QStringList({"Background", "Overlay", "Main audio", "Ambience", "Guide", "Click"}));
+        QCOMPARE(timeline->selectedTrack, 0); QCOMPARE(c.project.show.clips[0].track, 0);
+        c.undo(); c.undo(); QCOMPARE(order(), original); QCOMPARE(c.project.show.clips[0].track, 1);
+        // Scrolling under a still pointer moves the drop position along with the rows.
+        auto* bar = timeline->verticalScrollBar(); bar->setValue(0); QVERIFY(bar->maximum() >= 56); const double still = y(.9);
+        send(QEvent::MouseButtonPress, y(.5), Qt::LeftButton); send(QEvent::MouseMove, still, Qt::LeftButton); bar->setValue(56); send(QEvent::MouseButtonRelease, still, Qt::NoButton);
+        QCOMPARE(order(), QStringList({"Background", "Overlay", "Main audio", "Ambience", "Guide", "Click"})); c.undo(); bar->setValue(0);
+        // Past the visible rows the track lands at the nearest visible gap, not further off.
+        bar->setValue(bar->maximum()); QVERIFY(bar->value() >= 56);
+        send(QEvent::MouseButtonPress, y(4.5), Qt::LeftButton); send(QEvent::MouseMove, y(4), Qt::LeftButton); send(QEvent::MouseMove, -200, Qt::LeftButton);
+        const int nearest = static_cast<int>(std::floor(bar->value() / 56. + .5)); send(QEvent::MouseButtonRelease, -200, Qt::NoButton);
+        QCOMPARE(order().indexOf("Guide"), nearest); QVERIFY(nearest > 0); c.undo(); bar->setValue(0);
+        // The dragged track moves even if a key selects another one before the drop.
+        send(QEvent::MouseButtonPress, y(.5), Qt::LeftButton); send(QEvent::MouseMove, y(1), Qt::LeftButton); send(QEvent::MouseMove, y(1.8), Qt::LeftButton);
+        QTest::keyClick(timeline, Qt::Key_Down); send(QEvent::MouseButtonRelease, y(1.8), Qt::NoButton);
+        QCOMPARE(order(), QStringList({"Background", "Overlay", "Main audio", "Ambience", "Guide", "Click"})); QCOMPARE(timeline->selectedTrack, 1); c.undo();
+        // Keys move the selected track and stop at the ends.
+        timeline->selectTrack(1); timeline->setFocus();
+        QTest::keyClick(timeline, Qt::Key_Up, Qt::AltModifier); QCOMPARE(order().first(), QString("Background")); QCOMPARE(timeline->selectedTrack, 0);
+        const auto atTop = c.projectRevision(); QTest::keyClick(timeline, Qt::Key_Up, Qt::AltModifier); QCOMPARE(c.projectRevision(), atTop);
+        QTest::keyClick(timeline, Qt::Key_Down, Qt::AltModifier); QCOMPARE(order(), original); QCOMPARE(timeline->selectedTrack, 1);
+        // Right-clicking a header selects it and offers the track commands.
+        QStringList offered; bool upEnabled = true;
+        QTimer::singleShot(0, &window, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!menu) return;
+            for (auto* a : menu->actions()) if (!a->isSeparator()) offered << a->text();
+            upEnabled = menu->actions()[0]->isEnabled(); auto* down = menu->actions()[1]; menu->close(); down->trigger();
+        });
+        const QPoint at(60, static_cast<int>(y(.5))); QContextMenuEvent menu(QContextMenuEvent::Mouse, at, view->mapToGlobal(at)); QApplication::sendEvent(view, &menu);
+        QCOMPARE(offered, QStringList({"Move track up", "Move track down", "Delete selected track…", "Add picture track", "Add audio track"}));
+        QVERIFY(!upEnabled); QCOMPARE(order().first(), QString("Background")); QCOMPARE(timeline->selectedTrack, 1); c.undo();
+        // The menu closes when something else selects another track, so its commands cannot hit the wrong one.
+        bool opened = false, closed = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!popup) return;
+            opened = true; timeline->selectTrack(2); closed = !popup->isVisible(); popup->close();
+        });
+        QApplication::sendEvent(view, &menu); QVERIFY(opened); QVERIFY(closed);
+        // A name still being typed belongs to the track it was typed for, not to whatever moves into its place.
+        timeline->selectTrack(1); QLineEdit* name = nullptr;
+        for (auto* edit : window.findChildren<QLineEdit*>()) if (edit->text() == "Background" && edit->isVisible()) name = edit;
+        QVERIFY(name); name->setFocus(); name->selectAll(); QTest::keyClicks(name, "Sky");
+        for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Move track up") a->trigger();
+        QCOMPARE(order(), QStringList({"Sky", "Overlay", "Main audio", "Ambience", "Guide", "Click"}));
+        // Show mode locks the order.
+        c.setShowMode(true); const auto locked = c.projectRevision(); drag(.5, 2.8);
+        QTest::keyClick(timeline, Qt::Key_Down, Qt::AltModifier); QCOMPARE(c.projectRevision(), locked); c.setShowMode(false);
+        c.dirty = false;
+    }
+    void deletingATrackAsksAndKeepsTheLastOne() {
+        MainWindow window; window.show(); auto& c = window.controller(); auto* timeline = window.findChild<Timeline*>();
+        QVERIFY(c.edit([](Project& p) {
+            for (int i = 0; i < 2; ++i) { Clip clip; clip.id = "t" + std::to_string(i); clip.text = "Title"; clip.track = i; clip.duration = frames(2); p.show.clips.push_back(clip); }
+        }));
+        const auto& show = c.project.show; auto* remove = window.findChild<QPushButton*>("deleteTrackButton"); QVERIFY(remove);
+        QString question;
+        const auto press = [&](QMessageBox::StandardButton answer) {
+            question.clear();
+            QTimer::singleShot(0, &window, [&, answer] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); if (!box) return;
+                question = box->text(); box->button(answer)->click();
+            });
+            remove->click();
+        };
+        timeline->selectTrack(0); press(QMessageBox::Cancel); QVERIFY(question.contains("“Overlay” and its 1 clip?")); QCOMPARE(show.tracks.size(), std::size_t{6});
+        press(QMessageBox::Yes); QCOMPARE(show.tracks.size(), std::size_t{5}); QCOMPARE(show.tracks[0].name, std::string("Background"));
+        QCOMPARE(show.clips.size(), std::size_t{1}); QCOMPARE(show.clips[0].id, std::string("t1")); QCOMPARE(show.clips[0].track, 0);
+        c.undo(); QCOMPARE(show.tracks.size(), std::size_t{6}); QCOMPARE(show.clips.size(), std::size_t{2});
+        QVERIFY(c.edit([](Project& p) { p.show.clips.clear(); p.show.tracks.resize(1); })); QVERIFY(!remove->isEnabled());
+        c.dirty = false;
+    }
     void quittingDuringShowModeRequiresConfirmation() {
         MainWindow window; window.show(); window.controller().setShowMode(true);
         bool asked = false;

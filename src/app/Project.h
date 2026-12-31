@@ -91,6 +91,8 @@ bool fitLinkedToSource(Project& project, const std::string& id);
 Frame contentEnd(const Show& show);
 // Lengthens the show so every clip and cue fits (a cue past the end gets one sample after it); never shortens it.
 void fitDuration(Project& project);
+// Moves a track to another position in the list; clips follow their tracks.
+void moveTrack(Show& show, int from, int to);
 // The clip followed by its linked partners.
 std::vector<std::string> linkedClips(const Project& project, const std::string& id);
 // Splits a clip and any linked partner at timeline frame time, preserving automation across the cut.

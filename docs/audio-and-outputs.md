@@ -107,7 +107,7 @@ Here is how the two compare across every transport action:
 Async picture layers follow the exact same rules for video clips (still images and text on an async layer behave normally):
 
 - **Clocked by the audio engine:** Because the audio device drives async timing, an active audio output is required for async video just like async audio.
-- **Linked sound must also be async:** If a video has linked audio, both clips must be on async tracks (otherwise picture and sound would drift apart at the first hold). Dropping a video with sound onto an async picture layer automatically links its sound to the first async audio track—add an async audio track first if the project doesn't have one.
+- **Linked sound must also be async:** If a video has linked audio, both clips must be on async tracks (otherwise picture and sound would drift apart at the first hold). Dropping a video with sound onto an async picture layer automatically links its sound to the first async audio track—if the project doesn't have one, add an audio track and turn on **Keep playing through pauses / holds** first.
 - **Rehearse with real playback:** **Stop All**, timeline edits, and device changes reset async voice state, so always rehearse async phase and fades by actually playing through them rather than only scrubbing.
 
 ---
