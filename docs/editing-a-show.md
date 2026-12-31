@@ -203,10 +203,11 @@ When you place a video that contains embedded audio onto a picture layer, Simple
 | **Edit → Paste clip at playhead** | Pastes the copied clip at the playhead onto the selected compatible track. |
 | **Edit → Duplicate clip** | Places an unlinked copy right after the selected clip (requires open space on picture layers; the show extends if the copy runs past the end). |
 | **Edit → Split clip at playhead** | Cuts a non-looping clip when the playhead sits strictly inside it. Linked partners split together at the same time, and automation flows seamlessly across the cut. |
+| **Edit → Split clips at selected cue** | Cuts every clip that crosses the selected cue, on all tracks at once, including muted and hidden ones. Select a cue flag first, or right-click it and choose **Split clips at this cue**. The status line warns when a cut lands inside a curved fade, because its shape changes. One **Undo** reverses the whole split. |
 | **Edit → Unlink clip** | Detaches all clips sharing a link. |
 | **Edit → Delete selected clip / cue** | Removes the selection (and any linked partners). |
 
-Looping clips—and any clip linked to a looping partner—cannot be split, because loops always wrap back to **Source in**.
+Looping clips—and any clip linked to a looping partner—cannot be split, because loops always wrap back to **Source in**. Splitting at a cue leaves them whole and splits the rest.
 
 ---
 

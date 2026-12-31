@@ -121,6 +121,7 @@ private:
     void importMedia();
     void importPaths(const QStringList& paths);
     void splitClip();
+    void splitAtCue();
     // Moves the selected clip or cue by ±1 frame (step ±1) or by step milliseconds.
     void nudge(int step);
     void jumpToCue(bool forward);

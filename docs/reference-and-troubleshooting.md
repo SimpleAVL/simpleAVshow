@@ -28,6 +28,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Ctrl+C / Ctrl+V** | Copy selected clip / paste at playhead on selected compatible track *(normal text clipboard inside fields)*. |
 | **Ctrl+D** | Duplicate selected clip immediately after its end. |
 | **Ctrl+B** | Split selected non-looping clip at the playhead. |
+| **Ctrl+Shift+B** | Split all non-looping clips that cross the selected cue. |
 | **Delete** or **Backspace** | Delete the selected clip or cue and its linked partners. Focus the timeline first. The Media list and source viewer protect the timeline selection. |
 | **Alt+Left / Alt+Right** | Nudge selected clip or cue by 1 project frame. |
 | **Alt+Shift+Left / Right** | Nudge selected clip or cue by 1 second. |
@@ -37,7 +38,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Left / Right** *(timeline focused)* | Select previous / next clip on the current track. |
 | **Shift-drag a clip’s right edge** | [Ripple trim](editing-a-show.md#ripple-editing-across-all-tracks) and shift later clips and cues across all tracks. |
 | **Shift-drag the ruler** | Move everything from that point onward. Drag left to take up space or right to add time. |
-| **Right-click the ruler** | Insert time, remove time or close a gap. The **Edit** menu uses the playhead. |
+| **Right-click the ruler** | Insert time, remove time or close a gap. On a cue flag, also split the clips that cross it. The **Edit** menu uses the playhead. |
 | **Ctrl+mouse wheel** | Zoom timeline around the cursor. |
 
 ### Files & windows
@@ -160,7 +161,7 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | **Space types a space or triggers a control** | Focus is inside a text box, number field, dropdown, or table cell. Click the timeline, preview, or a transport button first. |
 | **Escape didn't stop playback in Show mode** | Show mode requires **Escape twice within 600 ms** (or one click on **Stop All**). |
 | **Copy / Paste / Duplicate won't place a clip** | Make sure a clip and a compatible destination track are selected, and picture layers have room without overlapping. *(Copies are always unlinked.)* |
-| **Split is rejected** | Put the playhead strictly *inside* the clip. Looping clips (and clips linked to a looping partner) cannot be split. |
+| **Split is rejected** | Put the playhead (or the selected cue) strictly *inside* the clip. Looping clips (and clips linked to a looping partner) cannot be split. |
 | **Can't overlap two picture clips** | Picture clips can't overlap on the same track. Add another picture layer and animate the upper layer's opacity to crossfade. |
 | **Left-trimming a linked looping clip stops at source start** | Both clips in a linked video/audio pair must have **Loop source** enabled to extend past the start of the source (older projects may have only one clip looping). Select the non-looping partner and enable **Loop source**. |
 | **Crossfade isn't shown or caps at a smaller number** | **Crossfade** only appears for audio and video clips with **Loop source** checked. Its maximum overlap is half the remaining material after **Source in** (or the shorter source in a linked pair). |

@@ -519,6 +519,79 @@ private slots:
         QCOMPARE(c.project.show.markers[0].time, frames(4));
         c.dirty = false;
     }
+    void splitClipsAtSelectedCue() {
+        MainWindow window; window.show(); auto& c = window.controller();
+        QAction* split = nullptr; for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Split clips at selected cue") split = a;
+        QVERIFY(split);
+        QVERIFY(c.edit([](Project& p) {
+            const auto add = [&](const char* id, int track, double start, double duration, const char* link) {
+                Clip clip; clip.id = id; clip.text = id; clip.track = track; clip.link = link; clip.start = frames(start); clip.duration = frames(duration); p.show.clips.push_back(clip);
+            };
+            p.show.clips.clear(); p.show.tracks.clear();
+            for (int i = 0; i < 5; ++i) p.show.tracks.push_back({newId().toStdString(), "Layer", true});
+            p.show.tracks[2].muted = true;
+            add("a", 0, 2, 4, "L"); add("b", 1, 1, 6, "L"); add("alone", 2, 0, 10, "");
+            add("before", 3, 0, 4, ""); add("after", 3, 4, 2, ""); add("loop", 4, 0, 10, ""); p.show.clips.back().loop = true;
+            p.show.markers = {{"cue", "Go & stop", frames(4), true}, {"end", "End", frames(20), true}, {"loops", "Loops", frames(8), true}};
+        }));
+        auto* timeline = window.findChild<Timeline*>(); const auto original = c.project.show.clips.size(); const auto& clips = c.project.show.clips;
+        auto rev = c.projectRevision();
+        timeline->selectClip("a"); split->trigger(); QCOMPARE(c.projectRevision(), rev); QVERIFY(c.status.contains("Select a cue"));
+        timeline->selectMarker("end"); split->trigger(); QCOMPARE(c.projectRevision(), rev); QVERIFY(c.status.contains("No clips cross"));
+        // Every spanning clip is cut once; clips that only touch the cue and looping clips are left alone.
+        const auto check = [&] {
+            QCOMPARE(clips.size(), original + 3); QCOMPARE(timeline->selectedMarker, QString("cue"));
+            std::string link;
+            for (std::size_t i = original; i < clips.size(); ++i) {
+                QCOMPARE(clips[i].start, frames(4));
+                if (clips[i].track > 1) { QVERIFY(clips[i].link.empty()); continue; }
+                QVERIFY(!clips[i].link.empty() && clips[i].link != "L"); if (link.empty()) link = clips[i].link; QCOMPARE(clips[i].link, link);
+            }
+            for (const auto& clip : clips) if (clip.id == "loop") QCOMPARE(clip.duration, frames(10));
+            QVERIFY2(c.status.contains("Split 3 clips") && c.status.contains("Left 1 looping"), qPrintable(c.status));
+        };
+        timeline->selectMarker("cue"); split->trigger(); check();
+        c.undo(); QCOMPARE(clips.size(), original); // One undo step.
+        // The cue flag's context menu does the same without selecting the cue first.
+        timeline->resize(1200, 400); timeline->setZoom(22); timeline->horizontalScrollBar()->setValue(0); timeline->selectClip("alone");
+        const auto openMenu = [&](int seconds, bool choose) {
+            bool offered = false;
+            QTimer::singleShot(0, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!menu) return;
+                for (auto* a : menu->actions()) if (a->text() == "Split clips at this cue") { offered = true; if (choose) menu->setActiveAction(a); }
+                if (offered && choose) QTest::keyClick(menu, Qt::Key_Return); else menu->close();
+            });
+            auto* view = timeline->viewport(); const QPoint at(190 + seconds * 22 + 3, 40);
+            QContextMenuEvent event(QContextMenuEvent::Mouse, at, view->mapToGlobal(at)); QApplication::sendEvent(view, &event);
+            return offered;
+        };
+        QVERIFY(!openMenu(6, true)); QVERIFY(openMenu(4, false)); QCOMPARE(clips.size(), original);
+        QVERIFY(openMenu(4, true)); check();
+        // A typed cue time that is not committed yet decides where to cut.
+        c.undo(); timeline->selectMarker("cue");
+        auto* time = window.findChild<QDoubleSpinBox*>("markerTime"); QVERIFY(time); time->setFocus(); time->selectAll(); QTest::keyClicks(time, "5"); split->trigger();
+        QCOMPARE(clips.back().start, frames(5));
+        // With only looping material under the cue, nothing changes.
+        QVERIFY(c.edit([](Project& p) { std::erase_if(p.show.clips, [](const Clip& clip) { return !clip.loop; }); }));
+        rev = c.projectRevision(); timeline->selectMarker("loops"); split->trigger();
+        QCOMPARE(c.projectRevision(), rev); QVERIFY(c.status.contains("Looping clips"));
+        // A clip linked to a looping partner stays whole too, and a cut through a curved fade is reported.
+        QVERIFY(c.edit([](Project& p) {
+            p.show.clips.back().link = "M"; Clip partner = p.show.clips.back(); partner.id = "partner"; partner.track = 0; partner.loop = false; p.show.clips.push_back(partner);
+        }));
+        rev = c.projectRevision(); split->trigger(); QCOMPARE(c.projectRevision(), rev);
+        QVERIFY(c.edit([](Project& p) {
+            Clip fade; fade.id = "fade"; fade.text = "Fade"; fade.track = 1; fade.start = frames(6); fade.duration = frames(4);
+            fade.alpha.points = {{0, 0, CurveShape::SCurve, 1}, {frames(4), 1}}; p.show.clips.push_back(fade);
+        }));
+        split->trigger(); QCOMPARE(clips.size(), std::size_t{4});
+        QVERIFY2(c.status.contains("Left 2 looping") && c.status.contains("changed shape on 1 clip;"), qPrintable(c.status));
+        // Between close flags, the one under the pointer is chosen whatever their stored order.
+        QVERIFY(c.edit([](Project& p) { p.show.markers = {{"right", "Right", frames(4) + frames(14. / 22), true}, {"left", "Left", frames(4), true}}; }));
+        QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("left"));
+        QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 14 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("right"));
+        c.dirty = false;
+    }
     void showModeEscapeNeedsTwoPresses() {
         MainWindow window; window.show(); auto& c = window.controller();
         const auto play = [&] { QVERIFY(c.transport.command({Action::Play})); c.transport.render(nullptr, 1, 0); QCOMPARE(c.transport.state(), State::Playing); };

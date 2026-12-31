@@ -106,6 +106,11 @@ std::vector<std::string> linkedClips(const Project& project, const std::string& 
 // When rejectShapedCut is true, refuses cuts strictly inside shaped Curve/SCurve segments whose shape would change.
 // Returns the primary right-half clip ID.
 std::string splitLinked(Project& project, const std::string& id, Frame time, const std::string& tailId = {}, bool rejectShapedCut = false);
+// Splits every clip that spans time, on all tracks. Looping clips and their linked partners stay whole.
+// Throws, leaving the project unchanged, when nothing can be split.
+// reshaped counts the split clips whose curved fades were cut mid-segment and so change shape.
+struct SplitCount { int split = 0, looping = 0, reshaped = 0; };
+SplitCount splitAllClips(Project& project, Frame time);
 const Envelope* envelope(const Clip& clip, int property);
 double propertyValue(const Clip& clip, int property);
 // Valid automation values for a property (the same ranges as its base value).

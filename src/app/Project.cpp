@@ -229,6 +229,22 @@ std::vector<std::string> linkedClips(const Project& p, const std::string& id) {
     if (!link.empty()) for (const auto& c : p.show.clips) if (c.link == link && c.id != id) ids.push_back(c.id);
     return ids;
 }
+namespace {
+// Whether a cut at time lands inside a bent segment, whose two halves cannot keep its exact curve.
+bool cutsShapedCurve(const Clip& c, Frame time) {
+    if (time <= c.start || time >= c.end()) return false;
+    const Frame cut = time - c.start;
+    for (int property = 0; property < 6; ++property) {
+        const auto* e = envelope(c, property);
+        const auto right = std::upper_bound(e->points.begin(), e->points.end(), cut,
+            [](Frame t, const Keyframe& k) { return t < k.time; });
+        if (right == e->points.begin() || right == e->points.end()) continue;
+        const auto& prev = *(right - 1);
+        if (prev.time < cut && (prev.shape == CurveShape::SCurve || prev.shape == CurveShape::Curve) && prev.bend != 0) return true;
+    }
+    return false;
+}
+}
 std::string splitLinked(Project& p, const std::string& id, Frame time, const std::string& tailId, bool rejectShapedCut) {
     const auto primary = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == id; });
     if (primary == p.show.clips.end()) throw std::runtime_error("Unknown clip ID");
@@ -237,19 +253,8 @@ std::string splitLinked(Project& p, const std::string& id, Frame time, const std
     for (const auto& c : p.show.clips) {
         if (std::find(ids.begin(), ids.end(), c.id) == ids.end()) continue;
         if (c.loop) throw std::runtime_error("Looping clips cannot be split; their loop starts at the clip's source in");
-        if (rejectShapedCut && time > c.start && time < c.end()) {
-            const Frame cut = time - c.start;
-            for (int property = 0; property < 6; ++property) {
-                const auto* e = envelope(c, property);
-                const auto right = std::upper_bound(e->points.begin(), e->points.end(), cut,
-                    [](Frame t, const Keyframe& k) { return t < k.time; });
-                if (right != e->points.begin() && right != e->points.end()) {
-                    const auto& prev = *(right - 1);
-                    if (prev.time < cut && (prev.shape == CurveShape::SCurve || prev.shape == CurveShape::Curve) && prev.bend != 0)
-                        throw std::runtime_error("Cannot split inside a shaped Curve or S-curve automation segment without altering its curve; adjust or flatten that segment first");
-                }
-            }
-        }
+        if (rejectShapedCut && cutsShapedCurve(c, time))
+            throw std::runtime_error("Cannot split inside a shaped Curve or S-curve automation segment without altering its curve; adjust or flatten that segment first");
     }
     const auto link = primary->link.empty() ? std::string() : newId().toStdString();
     std::string second;
@@ -280,6 +285,26 @@ std::string splitLinked(Project& p, const std::string& id, Frame time, const std
     }
     p.show.clips.insert(p.show.clips.end(), tails.begin(), tails.end());
     return second;
+}
+SplitCount splitAllClips(Project& p, Frame time) {
+    const auto spans = [time](const Clip& c) { return c.start < time && time < c.end(); };
+    SplitCount count; std::vector<std::string> ids;
+    for (const auto& c : p.show.clips) {
+        if (!spans(c)) continue;
+        const bool looping = std::any_of(p.show.clips.begin(), p.show.clips.end(),
+            [&](const Clip& other) { return other.loop && (other.id == c.id || (!c.link.empty() && other.link == c.link)); });
+        if (looping) { ++count.looping; continue; }
+        ids.push_back(c.id);
+        if (cutsShapedCurve(c, time)) ++count.reshaped;
+    }
+    if (ids.empty()) throw std::runtime_error(count.looping ? "Looping clips and clips linked to them cannot be split; no other clips cross this cue" : "No clips cross this cue");
+    count.split = static_cast<int>(ids.size());
+    for (const auto& id : ids) {
+        // Splitting a clip also splits its linked partners, which then end at the cut.
+        const auto clip = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == id; });
+        if (spans(*clip)) splitLinked(p, id, time);
+    }
+    return count;
 }
 Envelope* envelope(Clip& clip, int property) {
     switch (property) { case 0: return &clip.volume; case 1: return &clip.balance; case 2: return &clip.positionX;
