@@ -150,7 +150,7 @@ const std::vector<DocChapter>& docChapters() {
         {"getting-started", ":/docs/getting-started.md", "1. Getting started and interface tour"},
         {"editing-a-show", ":/docs/editing-a-show.md", "2. Editing a show, tracks, clips, text, and automation"},
         {"audio-and-outputs", ":/docs/audio-and-outputs.md", "3. Audio interfaces, routing, async media, and audience display"},
-        {"cues-and-midi", ":/docs/cues-and-midi.md", "4. Holds, timed cues, and MIDI output"},
+        {"cues-and-midi", ":/docs/cues-and-midi.md", "4. Holds, timed cues, MIDI and HTTP output"},
         {"running-a-show", ":/docs/running-a-show.md", "5. Running a show, Show mode, preflight, and fault recovery"},
         {"remote-control", ":/docs/remote-control.md", "6. Phone remote control"},
         {"saving-and-recovery", ":/docs/saving-and-recovery.md", "7. Saving .savshow, .savpack packages, autosave, and relinking"},
@@ -194,8 +194,15 @@ QJsonObject clipFields() {
     return fields;
 }
 QJsonObject markerFields() {
+    const auto request = objectSchema({
+        {"method", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"POST", "PUT", "PATCH"}}}},
+        {"simpleAUHost", QJsonObject{{"type", "boolean"}, {"description", "Use the operator's SimpleAUHost connection for a canonical Tune preset. Use false for literal URLs."}}},
+        {"url", field("string")}, {"body", QJsonObject{{"type", "string"}, {"description", "One JSON value as UTF-8 text"}}}
+    }, {"method", "url", "body"});
     return {{"name", field("string")}, {"time", integer()}, {"hold", field("boolean")},
         {"timing", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"arrival", "resume"}}}},
+        {"http", QJsonObject{{"type", "array"}, {"items", request},
+            {"description", "Ordered HTTP(S) requests triggered alongside MIDI. Use [] to clear."}}},
         {"message", QJsonObject{{"type", "array"}, {"items", integer(0, 255)}}}};
 }
 QJsonObject projectFields() {
@@ -246,9 +253,9 @@ QJsonArray tools() {
     }
 
     QJsonArray result;
-    auto add = [&](const char* name, const char* description, QJsonObject schema, bool readOnly) {
+    auto add = [&](const char* name, const char* description, QJsonObject schema, bool readOnly, bool openWorld = false) {
         result.append(QJsonObject{{"name", name}, {"description", description}, {"inputSchema", schema},
-            {"annotations", QJsonObject{{"readOnlyHint", readOnly}, {"destructiveHint", !readOnly}, {"openWorldHint", false}}}});
+            {"annotations", QJsonObject{{"readOnlyHint", readOnly}, {"destructiveHint", !readOnly}, {"openWorldHint", openWorld}}}});
     };
 
     // 1. Read-only inspection & app knowledge
@@ -272,7 +279,7 @@ QJsonArray tools() {
         objectSchema({{"expected_revision", integer()}, {"operations", QJsonObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 256}, {"items", QJsonObject{{"oneOf", operations}}}}}}, {"expected_revision", "operations"}), false);
     add("history", "Undo or redo steps in the shared 32-step project history. Blocked during playback and Show mode.",
         objectSchema({{"expected_revision", integer()}, {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"undo", "redo"}}}}, {"steps", integer(1, 32)}}, {"expected_revision", "action"}), false);
-    add("seek_and_select", "Move the editor playhead to time (48000 Hz frames) and/or select a track index, clip_id, or marker_id in the timeline and inspector. Never sends MIDI; blocked during playback and Show mode.",
+    add("seek_and_select", "Move the editor playhead to time (48000 Hz frames) and/or select a track index, clip_id, or marker_id in the timeline and inspector. Never fires cues. Blocked during playback and Show mode.",
         objectSchema({{"time", integer()}, {"track", integer(0, 2147483646)}, {"clip_id", field("string")}, {"marker_id", field("string")}}), false);
     add("list_media_files", "List supported audio, video, and image files in a local folder (defaults to the saved show's directory) so you can inspect available assets before calling import_media. Requires editing to be enabled.",
         objectSchema({{"directory", field("string")}, {"recursive", field("boolean")}}), true);
@@ -298,11 +305,11 @@ QJsonArray tools() {
             {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"save", "save_as", "export_package", "new_show", "open_demo", "open_project"}}}},
             {"path", field("string")}, {"discard_unsaved", field("boolean")}, {"overwrite", field("boolean")}, {"expected_revision", integer()}
         }, {"action"}), false);
-    add("transport_control", "Rehearsal playback control: play, pause, continue (resume a hold), stop_all, or seek to a frame. Strictly blocked while Show mode is active so live performances stay operator-only.",
+    add("transport_control", "Rehearse with play, pause, continue (resume a hold), stop_all, or seek to a frame. Playback can send the show's MIDI messages and external HTTP requests. Blocked in Show mode.",
         objectSchema({
             {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"play", "pause", "continue", "stop_all", "seek"}}}},
             {"time", integer()}
-        }, {"action"}), false);
+        }, {"action"}), false, true);
 
     return result;
 }

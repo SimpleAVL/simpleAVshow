@@ -105,6 +105,31 @@ private slots:
         c.transport.command({Action::Play}); c.transport.render(nullptr, 0, 0);
         QVERIFY(edits(server, batch)["isError"].toBool()); c.stopAll();
     }
+    void markerRequestsPreserveMidiAndValidateAtomically() {
+        Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
+        const QJsonArray requests{QJsonObject{{"method", "POST"}, {"url", "http://127.0.0.1:52719/api/v1/actions/tune/enabled"},
+            {"body", R"({"enabled":true})"}, {"simpleAUHost", true}}};
+        const QJsonArray midi{192, 4};
+        QVERIFY(!edits(server, {operation("marker", "both", {{"http", requests}, {"message", midi}, {"timing", "resume"}})})["isError"].toBool());
+        QVERIFY(c.needsMidi()); QCOMPARE(c.project.show.markers.front().http.size(), size_t{1});
+        QVERIFY(!edits(server, {operation("marker", "both", {{"name", "Ready"}})})["isError"].toBool());
+        const auto before = projectJson(c.project);
+        QCOMPARE(before["markers"].toArray().at(0).toObject()["http"].toArray(), requests);
+        QVERIFY(c.configureSimpleAUHost({"http://192.0.2.34:52719", "PrivateHostToken"}));
+        const auto snapshot = QJsonDocument(call(server, "get_show")).toJson();
+        QVERIFY(!snapshot.contains("PrivateHostToken")); QVERIFY(!snapshot.contains("192.0.2.34"));
+        QVERIFY(c.configureSimpleAUHost({}));
+        auto forged = requests.at(0).toObject();
+        forged["url"] = "https://other.example/api/v1/actions/tune/enabled";
+        QVERIFY(edits(server, {operation("marker", "both", {{"http", QJsonArray{forged}}})})["isError"].toBool());
+        QCOMPARE(projectJson(c.project), before);
+        const QJsonArray bad{QJsonObject{{"method", "POST"}, {"url", "https://example.test/control"}, {"body", "{"}}};
+        QVERIFY(edits(server, {operation("marker", "both", {{"message", QJsonArray{}}}), operation("marker", "both", {{"http", bad}})})["isError"].toBool());
+        QCOMPARE(projectJson(c.project), before);
+        QVERIFY(!edits(server, {operation("marker", "both", {{"http", QJsonArray{}}})})["isError"].toBool());
+        QVERIFY(c.needsMidi()); QVERIFY(c.project.show.markers.front().http.empty());
+        c.undo(); QCOMPARE(projectJson(c.project), before);
+    }
     void heldAndAsyncPlaybackLocks() {
         Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
         c.replace(demoProject());

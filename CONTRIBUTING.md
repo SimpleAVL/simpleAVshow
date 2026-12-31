@@ -11,7 +11,7 @@ Bug reports and feature requests go to [GitHub Issues](https://github.com/Simple
 | `src/core` | Qt-independent transport, mixing, and real-time queues. Runs in the audio callback. |
 | `src/media` | FFmpeg decoding, audio caches, RtAudio/RtMidi devices. |
 | `src/app` | Qt Widgets editor, project model, persistence, packages. |
-| `tests` | `transport_tests` (no native dependencies) plus `app_tests`, `mcp_tests`, `acp_tests`, and `remote_tests` (Qt Test). |
+| `tests` | `transport_tests` (no native dependencies) plus the Qt Test suites for the editor, HTTP cues, MCP, ACP, phone remote and updates. |
 | `docs` | The user manual. CI copies this whole folder into every package, so keep it user-facing. |
 | `development` | Developer documentation: [architecture](development/architecture.md), [CI and releases](development/ci-and-releases.md), [screenshot maintenance](development/screenshots.md). |
 | `packaging` | Packaging scripts, the release README and notes, third-party license texts. |
@@ -65,7 +65,7 @@ CI avoids the long source build by using prebuilt Qt 6.8.3 and a checksum-pinned
 
 ### Linux
 
-Install the dependencies listed above. Ubuntu 24.04 packages an older RtAudio; install version 6 from source as the `linux` job in [.github/workflows/build.yml](.github/workflows/build.yml) does, or use the vcpkg manifest.
+Install the dependencies listed above. On Ubuntu, include `libsecret-1-dev` and `pkg-config` for optional SimpleAUHost token storage in the desktop keyring. Without libsecret, the token lasts for the session. Ubuntu 24.04 packages an older RtAudio. Install version 6 from source as the `linux` job in [.github/workflows/build.yml](.github/workflows/build.yml) does, or use the vcpkg manifest.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -84,9 +84,11 @@ cmake --build build-core
 ctest --test-dir build-core --output-on-failure
 ```
 
-They cover hold boundaries, async looping/finish, pause/resume, seeks, MIDI timing, routing isolation, pan, clipping, Stop All, project end, large timeline scheduling, disk-buffer handoffs, cache failures, and callback allocation/I/O checks.
+They cover hold boundaries, async looping/finish, pause/resume, seeks, MIDI and HTTP timing, routing isolation, pan, clipping, Stop All, project end, large timeline scheduling, disk-buffer handoffs, cache failures, and callback allocation/I/O checks.
 
 The Qt suite (`app_tests`, built with the app) adds media decoding and caching, direct WAV streaming, video seeks, project and package round-trips, malformed input, undo/redo, Show-mode UI, device selection, and the MIDI cue editor. The FFmpeg CLI generates its fixtures; media tests skip when it is not on PATH.
+
+`http_cue_tests` runs an isolated loopback receiver for JSON delivery, SimpleAUHost health checks, bearer token isolation, Tune ordering, cancellation and timeout checks. It also checks Outputs, the cue editor, persistence and, on macOS, simultaneous delivery to a temporary virtual MIDI port. It needs no running SimpleAUHost, real token or physical MIDI device.
 
 On a Windows desktop with two extended displays, run the opt-in audience-display check using the native Qt platform plugin:
 

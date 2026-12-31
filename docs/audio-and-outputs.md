@@ -1,6 +1,6 @@
 # 3. Audio and outputs
 
-[Manual contents](README.md) · Previous: [2. Editing a show](editing-a-show.md) · Next: [4. Cues and MIDI](cues-and-midi.md)
+[Manual contents](README.md) · Previous: [2. Editing a show](editing-a-show.md) · Next: [4. Cues, MIDI and HTTP](cues-and-midi.md)
 
 This chapter explains how to connect your audio interface, configure playback reliability, route tracks to separate physical outputs (such as house speakers, crew guide, and performer click), use async audio and video for live stage waits, and send the program picture to your audience screen.
 
@@ -10,9 +10,9 @@ This chapter explains how to connect your audio interface, configure playback re
 
 Open the Outputs dialog from the **Outputs** button in the top bar, **Project → Outputs…**, or **Output settings…** in the display menu (**▾**) above the preview.
 
-> **Important:** Click **Stop All** and leave **Show mode** before changing audio or MIDI connections. In edit mode you can open Outputs during playback to inspect settings (with a **Stop All to change connections** shortcut inside), but in Show mode or during media preparation the dialog is completely locked.
+> **Important:** Click **Stop All** and leave **Show mode** before changing audio, MIDI or SimpleAUHost connections. In edit mode you can open Outputs during playback to inspect settings (with a **Stop All to change connections** shortcut inside), but in Show mode or during media preparation the dialog is completely locked.
 
-![Outputs dialog showing audio device, driver and latency settings, MIDI destination, and audience display controls](screenshots/07-outputs.png)
+![Outputs dialog with audio settings, MIDI destination, audience display and the default local SimpleAUHost connection](screenshots/07-outputs.png)
 
 *(This screenshot shows a macOS CoreAudio device and virtual display; your interface and screens will appear with their own names and channel counts.)*
 
@@ -130,4 +130,8 @@ The button works in **Show mode** too, so you can bring the picture back mid-sho
 - **Remembered, not auto-opened:** SimpleAVShow remembers which display you picked on this computer, but opening the fullscreen window is always an intentional click each session.
 - **If the display cable disconnects:** SimpleAVShow hides the output window and displays a warning. If the same screen reconnects (and isn't the editor's display), it attempts to reopen automatically. Test how your projector and HDMI chain behave beforehand—auto-reopen is a safety net, not a replacement for locking cables.
 
-> **Moving a show to another computer?** Track routing travels inside your `.savshow` / `.savpack` file, while audio interface, playback reliability, MIDI port, and display choices are stored locally per machine. Always open **Outputs** and verify them after moving a show.
+## SimpleAUHost connection
+
+Scroll below **Picture** to **SimpleAUHost · Tune presets** to set the host URL and access token for all shows on this computer. **Test connection** checks the host without sending a cue. Click **Apply connection** to keep changes. See [Connect over a LAN](cues-and-midi.md#connect-over-a-lan) for the corresponding settings on the host Mac.
+
+> **Moving a show to another computer?** Track routing travels inside your `.savshow` / `.savpack` file, while audio interface, playback reliability, MIDI port, SimpleAUHost connection and display choices are local to each computer. Always open **Outputs** and verify them after moving a show.

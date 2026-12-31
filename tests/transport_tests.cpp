@@ -109,6 +109,32 @@ int main() {
             p = show(); p->markers.push_back({"hold", "Hold", 1, true}); t.configure(p); play(t); render(t, 8 + fade, out);
             near(out[16], .8 * (fade - 1) / fade, "one-shot ramps down from its last sample"); near(out[(8 + fade - 1) * 2], 0, "one-shot ends"); expect(t.asyncVoices() == 0, "one-shot is finished"); play(t); render(t, 1, out); near(out[0], 0, "one-shot does not restart on resume");
         }},
+        {"HTTP and MIDI share frame timing but use independent queues", [] {
+            const HttpRequest post{"POST", "http://127.0.0.1:52719/api/v1/actions/tune/apply", "{}"};
+            auto p = show(false);
+            p->markers = {{"http", "HTTP only", 1, false, CueTiming::Arrival, {}, {post}},
+                          {"both", "On arrival", 3, true, CueTiming::Arrival, {0xc0, 3}, {post}},
+                          {"resume", "On continue", 3, true, CueTiming::Resume, {0xc0, 4}, {post, post}},
+                          {"empty", "No action", 3, false}, {"midi", "MIDI only", 4, false, CueTiming::Arrival, {0xfa}}};
+            Transport t; t.configure(p); play(t);
+            CueEvent h, m; float samples[20]{};
+            checkedRender(t, samples, 10, 2);
+            expect(t.state() == State::Held, "arrived at hold");
+            expect(t.takeMidi(m) && m.marker == 1 && !t.takeMidi(m), "HTTP-only cue needs no MIDI destination");
+            expect(t.takeHttp(h) && h.marker == 0 && h.time == 1, "timed HTTP-only cue");
+            expect(t.takeHttp(h) && h.marker == m.marker && h.time == m.time && h.epoch == m.epoch, "same arrival");
+            checkedRender(t, samples, 10, 2);
+            expect(!t.takeHttp(h) && !t.takeMidi(m), "no repeats while held");
+            play(t); checkedRender(t, samples, 2, 2);
+            expect(t.takeHttp(h) && t.takeMidi(m) && h.marker == 2 && m.marker == 2 && h.time == 3 && m.time == 3, "same resume");
+            expect(!t.takeHttp(h) && t.takeMidi(m) && m.marker == 4 && !t.takeMidi(m), "one event per output per cue");
+            t.command({Action::Pause}); t.command({Action::Seek, 1}); checkedRender(t, samples, 0, 2);
+            expect(h.epoch != t.epoch() && !t.takeHttp(h) && !t.takeMidi(m), "seek invalidates pending sends and sends nothing");
+            play(t); checkedRender(t, samples, 1, 2);
+            expect(t.takeHttp(h) && h.marker == 0 && h.epoch == t.epoch(), "exact landing rearms HTTP");
+            t.command({Action::StopAll}); checkedRender(t, samples, 0, 2);
+            expect(h.epoch != t.epoch(), "Stop All invalidates queued HTTP");
+        }},
         {"arrival and resume MIDI fire once; seeks do not send", [] {
             auto p = show(false); p->markers = {{"arrive", "Arrival", 2, true, MidiTiming::Arrival, {0x90, 60, 100}},
                 {"resume", "Resume", 5, true, MidiTiming::Resume, {0xc0, 4}}};
@@ -172,9 +198,11 @@ int main() {
             near(out[8], 1, "output is bounded"); expect(t.clipped(), "overload visible to UI");
         }},
         {"final hold can resume into end of show", [] {
-            auto p = show(); p->duration = 4; p->clips[0].duration = 4; p->markers.push_back({"final", "Final", 4, true, MidiTiming::Resume, {0xfc}});
+            auto p = show(); p->duration = 4; p->clips[0].duration = 4;
+            p->markers.push_back({"final", "Final", 4, true, CueTiming::Resume, {0xfc}, {{"POST", "http://localhost/stop", "{}"}}});
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 10, out); expect(t.state() == State::Held && t.position() == 4, "final hold reached");
             play(t); render(t, 1, out); expect(t.state() == State::Ended && t.asyncVoices() == 0, "resume ends the show"); MidiEvent e; expect(t.takeMidi(e), "final resume MIDI delivered");
+            CueEvent h; expect(t.takeHttp(h) && h.time == 4 && h.epoch == t.epoch(), "final HTTP cue remains deliverable after show end");
         }},
         {"mono constant-power pan and a disconnected leg", [] {
             auto p = show(false); auto source = std::make_shared<AudioData>(*p->clips[0].audio); source->mono = true; p->clips[0].audio = source;
@@ -226,10 +254,16 @@ int main() {
             while (t.takeMidi(event)) { expect(event.time == count * 2, "unsorted markers delivered in time order"); ++count; }
             expect(count == 701 && !t.eventOverflow(), "large cue group delivered");
             t.command({Action::Seek, 200}); checkedRender(t, out.data(), 1, 2); near(out[0], .1, "seek rebuilds active set");
-            p = show(false); p->markers.assign(2000, {"m", "Cue", 0, false, MidiTiming::Arrival, {0xfa}});
+            p = show(false); p->markers.assign(2000, {"m", "Cue", 0, false, CueTiming::Arrival, {0xfa}, {{"POST", "http://localhost/test", "{}"}}});
             t.configure(p); play(t); checkedRender(t, out.data(), 1, 2); count = 0;
             while (t.takeMidi(event)) ++count;
             expect(count == 2000 && !t.eventOverflow(), "MIDI capacity scales to simultaneous project cues");
+            expect(!t.takeHttpOverflow(), "HTTP capacity scales to simultaneous project cues");
+            // A second pass with a deliberately stalled HTTP consumer must leave MIDI and audio alone.
+            t.command({Action::Seek, 0}); checkedRender(t, out.data(), 1, 2);
+            count = 0; while (t.takeMidi(event)) ++count;
+            expect(count == 2000 && !t.eventOverflow() && t.state() == State::Playing, "HTTP overflow leaves MIDI and playback running");
+            expect(t.takeHttpOverflow() && !t.takeHttpOverflow(), "HTTP overflow is reported once");
         }},
         {"disk read-ahead rotates safely with no callback reads or allocations", [] {
             auto storage = std::make_shared<PatternStorage>(frames(48 * 3600));

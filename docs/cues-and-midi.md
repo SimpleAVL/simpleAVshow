@@ -1,21 +1,21 @@
-# 4. Cues and MIDI
+# 4. Cues, MIDI and HTTP
 
 [Manual contents](README.md) · Previous: [3. Audio and outputs](audio-and-outputs.md) · Next: [5. Running a show](running-a-show.md)
 
-Cues let SimpleAVShow wait for live performers at **holds**, fire **MIDI messages** to lighting consoles, synthesizers, or other show software, or do both at the exact same moment.
+A cue can pause for a performer, send MIDI, send HTTP requests with JSON bodies, or do all three. For example, a single **Continue** can switch a keyboard to Program 5 and set SimpleAUHost to F♯ minor.
 
----
+![The first demo hold sends Program 5 on channel 1 and sets SimpleAUHost to F♯ minor after Continue](screenshots/06-midi-cue.png)
 
 ## Create a hold or timed cue
 
-Make sure playback is stopped (**Stop All**) and **Show mode** is off. Position the playhead where you want the cue and click **+ Cue** on the timeline toolbar. A new **Hold N** flag appears on the ruler and opens in the inspector:
+1. Click **Stop All** and leave **Show mode**. Position the playhead and click **+ Cue** above the timeline.
+2. Give the cue a name the operator can act on, such as *Wait for the actor*. Adjust **Time** in seconds or `HH:MM:SS:FF`.
+3. Leave **Hold until Space** checked to wait for **Space** or **Continue**. Uncheck it to send the cue without stopping playback.
+4. Choose **Send** once for both outputs. Under **MIDI**, pick an **Action**. Under **HTTP**, choose **Custom JSON** or **SimpleAUHost**. Scroll down in the inspector if needed.
 
-- **Name:** Give it a clear operator instruction—for example, *"Wait for actor at door"* rather than *"Hold 2"*.
-- **Time:** Position in show time (accepts `HH:MM:SS:FF` timecode or seconds, just like clips).
-- **Hold · Space to continue:** Checked by default, making playback pause at this cue until the operator presses **Space** or clicks **Continue**. Uncheck it to create a **timed cue** that fires on the fly without stopping playback.
-- **Action → No message:** Keeps the cue purely as a hold or bookmark, with no MIDI device required.
+Leave **MIDI → No message** for an HTTP-only cue. It needs no MIDI port. **HTTP → No request** leaves MIDI unchanged. With both outputs off, the cue is a hold or a bookmark.
 
-Cue edits save automatically without an Apply button, with each change recorded as one undo step: checkboxes and dropdowns (**Hold**, **Send**, **Action**, **Channel**, **Note**, **Velocity**) save immediately, while typed values (**Name**, **Time**, numeric fields, and raw hex bytes) save when you press **Enter** or leave the field.
+Checkboxes and dropdowns save to the cue immediately. Press **Enter** or leave a single-line field to commit typed values. In **JSON body**, **Enter** inserts a line break and **Tab** leaves the field. **Play**, **Save** and **Export** also commit valid edits. Each change can be undone.
 
 ### Navigating and managing cues
 
@@ -24,6 +24,78 @@ Cue edits save automatically without an Apply button, with each change recorded 
 - Double-click a cue in the **Cues** tab to seek straight to it in edit mode.
 - Use **Playback → Previous cue** (**Ctrl+Left** / **Command+Left**) and **Next cue** (**Ctrl+Right** / **Command+Right**) in edit mode to step between cues, or jump to any cue from the [Phone remote](remote-control.md#jump-between-cues).
 - Select a cue and press **Delete** or **Backspace** (outside editing fields) to remove it.
+
+---
+
+## Choose when the outputs fire
+
+| **Send** setting | On a Hold cue | On a non-hold (timed) cue |
+| --- | --- | --- |
+| **At this cue** | Fires once on arrival, right before holding. | Fires once as playback crosses the cue. |
+| **After continuing the hold** | Fires once when the operator presses **Continue**. | Not available (timed cues always fire on arrival). |
+
+Both outputs are scheduled at the same show frame. MIDI and HTTP run independently. The time each device takes to respond can differ.
+
+- **Seeking alone sends nothing.** If you land on a cue while stopped, pressing **Play** fires its arrival actions. A seek during playback continues playing from the new position. Going back rearms cues for another pass.
+- **Cues at the same time form a group.** All arrival actions fire, any hold in the group pauses the show, and **Continue** triggers the group's remaining actions.
+- **Stop All** cancels pending requests and future cues. It cannot reverse a message or request that a receiver has already acted on.
+
+---
+
+## Control SimpleAUHost
+
+All **SimpleAUHost** presets use one connection on the computer running SimpleAVShow. You can move a show from your rehearsal Mac to a show PC and change the destination once for every cue.
+
+**On the same Mac**, check **Setup → Companion** in SimpleAUHost for **Listening**. The default `http://127.0.0.1:52719` works without a token. To return to it after using a remote host, click **Use local** and **Apply connection**.
+
+### Connect over a LAN
+
+1. In SimpleAUHost 1.7 or later, go to **Setup → Companion** and enable **Allow access from other computers**. Under **Available on**, select the network shared with the show computer. Check for **Listening**.
+2. In SimpleAVShow, stop playback, leave Show mode and open **Outputs → SimpleAUHost · Tune presets**. The **Host…** button in a SimpleAUHost cue takes you straight there.
+3. Enter the Mac's selected IP address or base URL in **Host URL**. For example, entering `192.0.2.34` gives `http://192.0.2.34:52719`. Use your Mac's actual address. Leave off the API path.
+4. Paste the **Access token** from SimpleAUHost without a `Bearer` prefix. SimpleAVShow adds the authorization header to every preset request. Use a trusted production network because plain HTTP exposes the token to anyone who can capture traffic.
+5. Click **Test connection** to check the address and token without changing the key. Once connected, click **Apply connection**. Closing Outputs discards unapplied changes.
+
+![The SimpleAUHost connection in Outputs with an example LAN address and a masked token](screenshots/06-simpleauhost.png)
+
+The URL is remembered on this computer. By default, paste the token again after restarting SimpleAVShow. To retain it, check **Remember token** before applying. This uses macOS Keychain, Windows Credential Manager or a supported Linux keyring. Neither the connection nor its token travels in the show or package. Changing the host address clears the token field. After **Reset…** in SimpleAUHost, paste the replacement token on each show computer.
+
+### Change the key with a cue
+
+For audible tuning, enable a track with a supported tuner, such as Simple Live Tune or Waves Tune Real-Time, and run the host's audio engine.
+
+Select **HTTP → SimpleAUHost** and choose a preset. To follow the example above, select **Set key now**, **Root → F♯**, and **Scale → Minor**. Set **MIDI → Select a program**, **Channel → 1**, **Program → 5** and **Send → After continuing the hold**. Connect the MIDI device in **Outputs**. Rehearse from just before the hold. The patch and key should stay unchanged until you press **Continue**.
+
+| Preset | What happens when the cue fires |
+| --- | --- |
+| **Set key now** | Stages a root and a Major, Minor or Chromatic scale. Applies it only if staging succeeds. |
+| **Stage key only** | Prepares the root and scale. Use a later cue to apply them. |
+| **Apply staged key** | Applies the key currently staged in SimpleAUHost. |
+| **Tune on**, **Tune off**, **Toggle tune** | Enables, bypasses or toggles the recognized tuners. Use an explicit on or off state for repeatable rehearsals. |
+| **Panic · Chromatic** | Immediately switches active tuners to Chromatic. |
+| **Next song**, **Previous song** | Steps through the host's setlist and applies the selected song's key. Stops at either end of the list. |
+| **Stage scale**, **Stage note**, **Stage accidental** | Changes one part of the staged key. The accidental must be valid for the staged note. Follow with **Apply staged key** when ready. |
+
+Tune cues run in timeline order so a second key change cannot interrupt the first between stage and apply. Hover over the HTTP hint to inspect the outgoing POSTs. Switching **Set key now** to **Custom JSON** reveals both steps. Editing a step's URL, method or JSON turns that step into a custom request with a fixed destination. Custom requests never receive the SimpleAUHost token, even at the same address.
+
+## Send custom JSON
+
+1. Choose **HTTP → Custom JSON**. Select **POST**, **PUT** or **PATCH**.
+2. Enter the receiver's full **URL**, including `http://` or `https://`. Leave out embedded usernames, passwords and URL fragments.
+3. Enter one valid JSON value in **JSON body**. Use `{}` for an empty object. For example, a lighting controller might accept `{"scene":4,"fadeMs":600}`. SimpleAVShow sends UTF-8 JSON with `Content-Type: application/json`.
+4. To chain actions, click **Add request** and choose another preset or enter another request. Use **Step** to inspect each action. Choose **Remove this request** to delete the selected step, or **No request** to remove the last one.
+
+![Custom JSON request with a lighting scene and a fade duration](screenshots/06-http-json.png)
+
+An incomplete URL or invalid JSON disables **Test HTTP**. Correct the inline warning before leaving the cue. Until then, playback uses the last valid HTTP settings shown in **Cues**.
+
+### Test and troubleshoot HTTP
+
+With playback stopped and Show mode off, **Test HTTP** sends the cue's entire HTTP sequence immediately. **Test MIDI** sends only the MIDI message. Both tests can change real equipment. Neither moves the playhead.
+
+Each request needs a 2xx response before the next request in that cue can run. A network error, redirect, non-2xx response or three-second timeout ends that sequence and reports the problem in the status bar. Playback and MIDI keep going. SimpleAVShow does not follow redirects or schedule retries. Check the receiver's state before testing again.
+
+> **Review shared shows before pressing Play.** Connected agents can read custom URLs and JSON bodies saved in the project. Keep secrets out of shows. A literal `127.0.0.1` always refers to the computer playing the show. SimpleAUHost presets use its configured connection.
 
 ---
 
@@ -41,29 +113,13 @@ Just like audio outputs, your MIDI destination is remembered by name on this com
 
 ---
 
-## Choose when a MIDI message fires
-
-| **Send** setting | On a Hold cue | On a non-hold (timed) cue |
-| --- | --- | --- |
-| **At this cue** | Fires once on arrival, right before holding. | Fires once as playback crosses the cue. |
-| **After continuing the hold** | Fires once when the operator presses **Continue**. | Not available (timed cues always fire on arrival). |
-
-Three timing rules keep rehearsal predictable:
-- **Seeking never sends MIDI.** Scrubbing or jumping around the timeline will never fire a cue.
-- **Exact landing arms the cue.** Seeking directly onto a cue arms it so an arrival message fires as soon as you press **Play**. Seeking earlier than a cue rearms it for another pass.
-- **Same-time cues act as a group.** If multiple cues sit at the exact same time, all their arrival messages fire together, any hold in the group pauses playback, and pressing **Continue** fires all hold-resume messages in that group together.
-
----
-
-## Build messages with the guided editor
-
-![Cue inspector configured to send Program 5 on Channel 1 after continuing a hold](screenshots/06-midi-cue.png)
+## Build MIDI messages with the guided editor
 
 Choose an **Action**, fill in the fields that appear, and review the plain-English summary line; the cue saves as you go. Hover over the summary line to inspect the exact outgoing hexadecimal bytes.
 
 | Action | Fields & notes |
 | --- | --- |
-| **No message** | Hold or marker only; sends no MIDI. |
+| **No message** | Disables MIDI. HTTP stays available. |
 | **Play a note** | Channel `1–16`, Note `0–127`, Velocity `1–127` (`0` means note-off). |
 | **Stop a note** | Match the Channel and Note of the earlier Note On; Release velocity `0–127`. |
 | **Change a control (CC)** | Channel, named or numbered Control `0–127` (includes Volume, Pan, Expression, Sustain, and All notes off), Value `0–127`. |
@@ -98,10 +154,10 @@ Enter one message per cue rather than chaining multiple commands. The bytes save
 
 ## Test MIDI cues safely
 
-With playback stopped and Show mode off, click **Send test** to transmit whatever message is currently shown in the cue editor (reconnecting to the remembered MIDI port if needed).
+With playback stopped and Show mode off, click **Test MIDI** to transmit whatever message is currently shown in the cue editor (reconnecting to the remembered MIDI port if needed).
 
 Keep three safety habits in mind:
-1. **Send test only transmits.** It sends whatever the editor shows and does not change the cue. Your edits save to the cue as you make them; typed numbers and raw bytes save when you press Enter or leave the field (Play and Save also store them). An incomplete raw message is never saved, so check the summary line before saving the show.
+1. **Test MIDI only transmits.** It sends whatever the editor shows and does not change the cue. Your edits save to the cue as you make them; typed numbers and raw bytes save when you press Enter or leave the field (Play and Save also store them). An incomplete raw message is never saved, so check the summary line before saving the show.
 2. **Stop notes you start.** Sending a test Note On won't automatically send a Note Off. Follow up with **Stop a note** on the same channel and note, or hit panic on the receiver.
 3. **Stop All does not silence external MIDI gear.** **Stop All** only stops SimpleAVShow's internal audio and future cue scheduling. If your external synths or lighting rig need a blackout or all-notes-off message on abort or at the end of a show, build explicit cleanup cues or keep your receiver's panic button within reach.
 

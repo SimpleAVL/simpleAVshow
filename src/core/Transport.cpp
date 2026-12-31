@@ -93,7 +93,8 @@ void Transport::disarm() noexcept {
     publishedSourceCount_ = 0; publishedSources_.reset(); state_ = State::Stopped; heldMarker_ = -1;
     publishedState_.store(State::Stopped); publishedVoices_.store(0); armed_.store(false);
     // Queued cues belong to the dropped show; a new epoch also tells consumers to discard any in flight.
-    MidiEvent event; while (midi_.pop(event)) {}
+    CueEvent event; while (midi_.pop(event)) {}
+    while (http_.pop(event)) {}
     epoch_.fetch_add(1);
 }
 void Transport::load(std::shared_ptr<const Show> show, Frame position) {
@@ -105,7 +106,11 @@ void Transport::load(std::shared_ptr<const Show> show, Frame position) {
     const auto retired = std::move(show_); auto reusable = std::move(buffers_);
     show_ = std::move(show);
     urgentStop_.store(false, std::memory_order_release);
-    commands_.clear(); applied_ = 0; commandsApplied_.store(0, std::memory_order_release); midi_.reset(std::max(std::size_t{1024}, show_->markers.size()));
+    commands_.clear(); applied_ = 0; commandsApplied_.store(0, std::memory_order_release);
+    midi_.reset(std::max(std::size_t{1024}, show_->markers.size()));
+    const auto httpCues = show_->httpCueCount();
+    http_.reset(httpCues ? std::max<std::size_t>(1024, httpCues) : 0);
+    httpOverflow_.store(false);
     voices_.assign(show_->clips.size(), {}); releases_.assign(show_->clips.size(), {});
     releasing_.clear(); releasing_.reserve(show_->clips.size());
     starts_.clear(); pictures_.clear(); active_.clear(); active_.reserve(show_->clips.size());
@@ -159,7 +164,10 @@ void Transport::load(std::shared_ptr<const Show> show, Frame position) {
 }
 
 void Transport::dispatch(int marker) noexcept {
-    if (!show_->markers[marker].message.empty() && !midi_.push({marker, position_, epoch_.load()})) overflow_.store(true);
+    const auto& cue = show_->markers[marker];
+    const CueEvent event{marker, position_, epoch_.load()};
+    if (!cue.message.empty() && !midi_.push(event)) overflow_.store(true);
+    if (!cue.http.empty() && !http_.push(event)) httpOverflow_.store(true);
 }
 void Transport::apply(Command command) noexcept {
     ++applied_;
@@ -202,7 +210,7 @@ void Transport::apply(Command command) noexcept {
 void Transport::sendResumeCues() noexcept {
     for (auto m = resumeBegin_; m < resumeEnd_; ++m) {
         const auto i = markers_[m]; const auto& marker = show_->markers[i];
-        if (marker.hold && marker.timing == MidiTiming::Resume) dispatch(static_cast<int>(i));
+        if (marker.hold && marker.timing == CueTiming::Resume) dispatch(static_cast<int>(i));
     }
     resumeBegin_ = resumeEnd_ = 0;
 }
@@ -313,9 +321,9 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
                 sendResumeCues();
                 while (nextMarker_ < markers_.size() && show_->markers[markers_[nextMarker_]].time == position_) {
                     const auto i = markers_[nextMarker_++]; const auto& marker = show_->markers[i];
-                    if (marker.timing == MidiTiming::Arrival) dispatch(static_cast<int>(i));
+                    if (marker.timing == CueTiming::Arrival) dispatch(static_cast<int>(i));
                     if (marker.hold) { state_ = State::Held; heldMarker_ = static_cast<int>(i); }
-                    else if (marker.timing == MidiTiming::Resume) dispatch(static_cast<int>(i));
+                    else if (marker.timing == CueTiming::Resume) dispatch(static_cast<int>(i));
                 }
             }
             // Voices that stop sounding fade out. A miss fades every voice; normal voices fade back in once ready.

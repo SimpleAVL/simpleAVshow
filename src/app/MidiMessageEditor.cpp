@@ -98,12 +98,15 @@ void MidiMessageEditor::updateFields(bool defaults) {
     form_->setRowVisible(value_, type == 3 || type == 4 || type == 6 || type == 7);
     form_->setRowVisible(amount_, type == 1 || type == 2 || type == 5);
     form_->setRowVisible(raw_, type == 8);
+    form_->setRowVisible(hint_, type != 0);
+    form_->setRowVisible(preview_, type != 0);
+    emit actionSelected(type != 0);
     value_->setRange(type == 7 ? -8192 : type == 4 ? 1 : 0, type == 7 ? 8191 : type == 4 ? 128 : 127);
     qobject_cast<QLabel*>(form_->labelForField(value_))->setText(type == 4 ? "Program" : type == 7 ? "Bend" : type == 6 ? "Pressure" : "Value");
     qobject_cast<QLabel*>(form_->labelForField(amount_))->setText(type == 5 ? "Pressure" : type == 2 ? "Release velocity" : "Velocity");
     if (defaults) { value_->setValue(type == 4 ? 1 : type == 3 ? 127 : 0); amount_->setValue(type == 2 ? 0 : 100); }
     const QStringList hints = {
-        "A cue can simply pause the show without sending MIDI.",
+        "",
         "Velocity is how hard the note is played: 1–127. Use Stop a note (or velocity 0) to end it.",
         "Stops a note on the selected channel. Match the note and channel used to start it.",
         "Controls a device parameter. Values run from 0 to 127; sustain is off below 64 and on from 64.",

@@ -18,6 +18,7 @@ class QDialog; class QStackedWidget; class QGroupBox; class QScrollArea; class Q
 namespace sav {
 class AgentChatPanel;
 class MidiMessageEditor;
+class HttpCueEditor;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -76,9 +77,10 @@ private:
         *clipGain_ = nullptr, *clipPan_ = nullptr, *clipX_ = nullptr, *clipY_ = nullptr, *clipScale_ = nullptr, *clipOpacity_ = nullptr, *markerTime_ = nullptr;
     QSpinBox *trackLeft_ = nullptr, *trackRight_ = nullptr;
     QCheckBox *trackMute_ = nullptr, *trackAsync_ = nullptr, *clipLoop_ = nullptr, *markerHold_ = nullptr;
-    QComboBox *curveProperty_ = nullptr, *midiTiming_ = nullptr, *trackRouting_ = nullptr;
+    QComboBox *curveProperty_ = nullptr, *cueTiming_ = nullptr, *trackRouting_ = nullptr;
     unsigned routingChannels_ = 0;
     MidiMessageEditor* midiEditor_ = nullptr;
+    HttpCueEditor* httpEditor_ = nullptr;
     QPushButton* midiTest_ = nullptr;
     QLabel* midiDestination_ = nullptr;
     QLabel* inspectorTitle_ = nullptr;
@@ -137,7 +139,7 @@ private:
     void showUpdate();
     // Playback or Show mode, possibly started from the phone, closes the dialog so Space reaches the transport.
     void closeWhenLive(QDialog& dialog);
-    void outputSettings();
+    void outputSettings(bool focusSimpleAUHost = false);
     void openOutput(int screen, bool confirmEditorCover = true);
     void closeOutput();
     void confirmCloseOutput();

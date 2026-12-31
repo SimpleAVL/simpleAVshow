@@ -107,18 +107,29 @@ struct Clip {
     Frame end() const noexcept { return start + duration; }
     bool contains(Frame time) const noexcept { return time >= start && time < end(); }
 };
-enum class MidiTiming { Arrival, Resume };
+enum class CueTiming { Arrival, Resume };
+using MidiTiming = CueTiming; // Existing shows and integrations use the same timing for both outputs.
+struct HttpRequest {
+    std::string method, url, body; // JSON text, sent as UTF-8 without reformatting.
+    bool simpleAUHost = false; // A built-in Tune action follows this computer's connection.
+    bool operator==(const HttpRequest&) const = default;
+};
 struct Marker {
     std::string id, name;
     Frame time = 0;
     bool hold = true;
-    MidiTiming timing = MidiTiming::Arrival;
+    CueTiming timing = CueTiming::Arrival;
     std::vector<unsigned char> message;
+    std::vector<HttpRequest> http{}; // In order, e.g. stage a key, then apply it.
+    bool operator==(const Marker&) const = default;
 };
 struct Show {
     std::vector<Track> tracks;
     std::vector<Clip> clips;
     std::vector<Marker> markers;
     Frame duration = sampleRate * 60;
+    std::size_t httpCueCount() const {
+        return std::count_if(markers.begin(), markers.end(), [](const Marker& m) { return !m.http.empty(); });
+    }
 };
 }

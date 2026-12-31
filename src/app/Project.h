@@ -24,6 +24,8 @@ struct Project {
 QString newId();
 Project newProject();
 Project demoProject();
+// Empty for a complete, sendable request. Shared by the inspector, test sends and project validation.
+QString httpRequestError(const HttpRequest& request);
 void validate(const Project& project);
 void bindAudio(Project& project);
 // Type-checks a manifest without touching media; asset paths resolve against directory.
