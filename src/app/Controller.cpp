@@ -96,7 +96,10 @@ struct Controller::ClipVideoReader {
         if (!head && (!picture.isNull() || sample.mix > 0)) head = open();
         if (!head) return picture;
         const auto incoming = head->imageAt(sample.headTime);
-        if (needsStandby && !standby && !picture.isNull() && !incoming.isNull()) standby = open();
+        // On normal entry let the visible readers warm up first. After a
+        // live seek into the overlap the next pass is already due.
+        if (needsStandby && !standby && (sample.mix > 0 || (!picture.isNull() && !incoming.isNull())))
+            standby = open();
         return sample.blend(picture, incoming);
     }
     QString error() const {

@@ -1512,7 +1512,7 @@ private slots:
         QVERIFY2(process.exitCode() == 0, errors.constData());
         Project p = newProject(); p.width = 320; p.height = 240; p.fps = 30;
         const auto asset = loadMedia(path); p.assets.insert(asset.id, asset);
-        Clip clip; clip.id = "pic"; clip.assetId = asset.id.toStdString(); clip.duration = frames(20);
+        Clip clip; clip.id = "pic"; clip.assetId = asset.id.toStdString(); clip.start = frames(5); clip.duration = frames(20);
         clip.loop = clip.crossfade = true;
         const auto closeTo = [](QColor actual, QColor expected) {
             return std::abs(actual.red() - expected.red()) < 25 && std::abs(actual.green() - expected.green()) < 25 &&
@@ -1523,10 +1523,20 @@ private slots:
         for (const auto& test : cases) {
             clip.offset = frames(test.offset); clip.crossfadeLength = frames(test.overlap); p.show.clips = {clip};
             Controller c; c.replace(p);
+            QVERIFY(c.transport.command({Action::Play}));
+            c.transport.render(nullptr, sampleRate, 0); c.compose(); // Play before the clip's preroll window.
             for (int pass = 0; pass < 2; ++pass) {
                 const Frame span = frames(8) - clip.offset;
-                const Frame wrap = span + pass * (span - clip.crossfadeLength);
+                const Frame wrap = clip.start + span + pass * (span - clip.crossfadeLength);
                 QVERIFY(c.seek(wrap - frames(.085)));
+                if (pass == 0 && test.offset > 0) {
+                    // A live seek into an overlap must start preparing the
+                    // next pass on the first request, even with cold readers.
+                    c.compose();
+#ifndef Q_OS_WIN
+                    QTRY_COMPARE_WITH_TIMEOUT(descriptorsOn(QFileInfo(path).canonicalFilePath()), 3, 3000);
+#endif
+                }
                 const auto beforeWrap = [&] { return closeTo(c.compose().pixelColor(160, 120), test.before); };
                 QTRY_VERIFY_WITH_TIMEOUT(beforeWrap(), 3000);
                 QTest::qWait(100); // Let the incoming reader finish its lookahead.
@@ -1542,7 +1552,6 @@ private slots:
         }
         // A mid-show entry prioritizes the first picture. A short first
         // pass also needs the incoming reader early, but never the standby.
-        clip.start = frames(5);
         for (const int offset : {2, 4}) {
             clip.offset = frames(offset); clip.crossfadeLength = frames((8 - offset) / 2);
             p.show.clips = {clip};
