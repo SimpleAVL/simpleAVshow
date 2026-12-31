@@ -1363,6 +1363,8 @@ private slots:
             QVERIFY(c.seek(frames(time)));
             QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), color), 3000);
         }
+        // Even a very short async clip needs both readers during a long hold.
+        p.show.clips[0].duration = frames(.25);
         p.fps = 25; p.show.tracks[0].async = true; p.show.markers.push_back({"hold", "Hold", 0, true});
         c.replace(p); QVERIFY(c.transport.command({Action::Play}));
         c.transport.render(nullptr, static_cast<unsigned>(frames(1.74)), 0);
@@ -1384,7 +1386,7 @@ private slots:
         // Only the first frame is a keyframe. The first frame after each
         // dissolve changes color so a stale composition cannot pass.
         QProcess process; process.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=30:d=8",
-            "-vf", "drawbox=color=yellow:t=fill:enable='gte(t,2)',drawbox=color=blue:t=fill:enable='gte(t,4)'",
+            "-vf", "drawbox=color=yellow:t=fill:enable='gte(t,2)',drawbox=color=blue:t=fill:enable='gte(t,4)',drawbox=color=lime:t=fill:enable='gte(t,6)'",
             "-c:v", "libx264", "-preset", "ultrafast", "-g", "300", "-sc_threshold", "0", path});
         QVERIFY(process.waitForFinished(15000));
         const auto errors = process.readAllStandardError();
@@ -1394,16 +1396,20 @@ private slots:
         const auto asset = loadMedia(path); p.assets.insert(asset.id, asset);
         Clip clip; clip.id = "pic"; clip.assetId = asset.id.toStdString(); clip.duration = frames(20);
         clip.loop = clip.crossfade = true;
-        for (const int overlap : {2, 4}) {
-            clip.crossfadeLength = frames(overlap); p.show.clips = {clip};
+        const auto closeTo = [](QColor actual, QColor expected) {
+            return std::abs(actual.red() - expected.red()) < 25 && std::abs(actual.green() - expected.green()) < 25 &&
+                std::abs(actual.blue() - expected.blue()) < 25;
+        };
+        const struct { int offset, overlap; QColor before, after; } cases[] = {
+            {0, 2, Qt::red, Qt::yellow}, {0, 4, Qt::yellow, Qt::blue}, {4, 2, Qt::blue, Qt::green}};
+        for (const auto& test : cases) {
+            clip.offset = frames(test.offset); clip.crossfadeLength = frames(test.overlap); p.show.clips = {clip};
             Controller c; c.replace(p);
             for (int pass = 0; pass < 2; ++pass) {
-                const Frame wrap = frames(8 + pass * (8 - overlap));
+                const Frame span = frames(8) - clip.offset;
+                const Frame wrap = span + pass * (span - clip.crossfadeLength);
                 QVERIFY(c.seek(wrap - frames(.085)));
-                const auto beforeWrap = [&] {
-                    const auto color = c.compose().pixelColor(160, 120);
-                    return color.red() > 200 && (overlap == 2 ? color.green() < 30 : color.green() > 200);
-                };
+                const auto beforeWrap = [&] { return closeTo(c.compose().pixelColor(160, 120), test.before); };
                 QTRY_VERIFY_WITH_TIMEOUT(beforeWrap(), 3000);
                 QTest::qWait(100); // Let the incoming reader finish its lookahead.
                 const unsigned late = c.lateFrames;
@@ -1412,10 +1418,8 @@ private slots:
                 QVERIFY(c.transport.command({Action::Play}));
                 c.transport.render(nullptr, static_cast<unsigned>(frames(.09)), 0);
                 QCOMPARE(c.position(), wrap);
-                const auto color = c.compose().pixelColor(160, 120);
+                QVERIFY(closeTo(c.compose().pixelColor(160, 120), test.after));
                 QCOMPARE(c.lateFrames, late);
-                if (overlap == 2) QVERIFY(color.green() > 200 && color.blue() < 30);
-                else QVERIFY(color.blue() > 200 && color.red() < 30);
             }
         }
     }

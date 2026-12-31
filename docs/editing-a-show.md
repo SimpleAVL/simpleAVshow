@@ -131,7 +131,9 @@ Select an audio or video clip and enable **Loop source**. Check **Crossfade** an
 
 For example, with 8 seconds of material after **Source in** and a 0.5-second crossfade, the next pass starts at 7.5 seconds. When the first pass ends, the next one is already half a second in. Each repeat takes 7.5 seconds. The clip's **Length**, automation and cue times stay where you set them.
 
-Crossfade starts off. The default overlap is 0.5 seconds, limited to half the available material after **Source in**. Linked picture and sound share the setting and use the shorter source for the repeat. Uncheck **Crossfade** to restore the full repeat period and keep the length for later.
+**Crossfade** is off by default. The initial overlap is 0.5 seconds, limited to half the available material after **Source in**. Linked picture and sound share the setting and use the shorter source for the repeat. Uncheck **Crossfade** to restore the full repeat period and keep the length for later.
+
+Video crossfades decode two parts of the file at once. A trimmed loop with little time between fades may use a third reader to prepare the next pass. Rehearse high-resolution loops on your show computer.
 
 ### Entering timecode
 

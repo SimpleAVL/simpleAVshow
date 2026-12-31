@@ -52,30 +52,46 @@ QImage VideoSample::blend(const QImage& outgoing, const QImage& incoming) const 
 // The incoming reader is already decoding past the overlap. Let it carry
 // on at the wrap instead of seeking back into a potentially long GOP.
 struct Controller::ClipVideoReader {
-    std::unique_ptr<VideoReader> main, head;
+    std::unique_ptr<VideoReader> main, head, standby;
     VideoSample previous;
-    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize maximum) {
+    const double start;
+    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize maximum, bool async) : start(seconds(clip.offset)) {
         const auto range = clip.sourceRange(frames(asset.duration));
         const auto open = [&] {
             auto reader = std::make_unique<VideoReader>(asset.path, maximum);
-            if (range.loop) reader->setLoop(seconds(range.start), seconds(range.end));
-            reader->imageAt(seconds(range.start));
+            if (range.loop) reader->setLoop(start, seconds(range.end));
+            reader->imageAt(start);
             return reader;
         };
         main = open();
-        if (range.crossfade > 0) head = open();
+        const Frame period = range.end - range.restart();
+        if (range.crossfade == 0 || (!async && clip.duration <= period)) return;
+        head = open();
+        // A trimmed loop may need to decode from a keyframe as far back as
+        // zero. If that exceeds the preroll plus the gap between dissolves,
+        // give the retiring reader an extra pass to prepare Source in.
+        const double preroll = VideoReader::prerollSeconds(asset.fps);
+        const double gap = seconds(period - range.crossfade);
+        if ((async || clip.duration > 2 * period) && seconds(range.end - range.start) > preroll && start > gap + preroll)
+            standby = open();
     }
     QImage imageAt(const VideoSample& sample) {
         if (!head) return main->imageAt(sample.time);
         // A wrap lands near the incoming cursor. A small backward scrub
         // stays near the outgoing one and should keep its cached frames.
-        if (std::abs(sample.time - previous.headTime) < std::abs(sample.time - previous.time)) main.swap(head);
+        if (std::abs(sample.time - previous.headTime) < std::abs(sample.time - previous.time)) {
+            main.swap(head);
+            if (standby) { head.swap(standby); standby->imageAt(start); }
+        }
         previous = sample;
         return sample.blend(main->imageAt(sample.time), head->imageAt(sample.headTime));
     }
     QString error() const {
-        const auto error = main->error();
-        return error.isEmpty() && head ? head->error() : error;
+        for (const auto* reader : {main.get(), head.get(), standby.get()}) {
+            if (!reader) continue;
+            if (const auto error = reader->error(); !error.isEmpty()) return error;
+        }
+        return {};
     }
 };
 
@@ -1061,7 +1077,7 @@ QImage Controller::compose() {
         if (!needed.contains(clip.id)) continue;
         const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
         if (asset != project.assets.cend() && asset->video && !videos_.contains(clip.id)) {
-            videos_[clip.id] = std::make_unique<ClipVideoReader>(clip, *asset, QSize(project.width, project.height));
+            videos_[clip.id] = std::make_unique<ClipVideoReader>(clip, *asset, QSize(project.width, project.height), project.show.tracks[clip.track].async);
         }
     }
     // Async videos keep their own clock through pauses and holds; their pictures change while show time stands still.
