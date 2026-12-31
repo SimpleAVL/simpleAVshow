@@ -1093,7 +1093,10 @@ void MainWindow::applyMarker() {
     if (use(httpEditor_)) {
         const auto problem = httpEditor_->error();
         if (problem.isEmpty()) edited.http = httpEditor_->requests();
-        else error = problem + " HTTP changes were not saved.";
+        else {
+            if (!error.isEmpty()) error += " ";
+            error += problem + " HTTP changes were not saved.";
+        }
     }
     if (edited != *marker)
         c_.edit([=](Project& p) { for (auto& m : p.show.markers) if (m.id == edited.id) m = edited; });
@@ -1543,8 +1546,7 @@ void MainWindow::outputSettings(bool focusSimpleAUHost) {
         }
         wasEditable = editable;
         const QString reason = editable ? QString() : "Use Stop All before changing audio, MIDI or SimpleAUHost connections.";
-        host->setEnabled(editable);
-        for (QWidget* control : std::initializer_list<QWidget*>{api, devices, channels, buffer, sources, midiPort, midiConnect, refreshPorts}) {
+        for (QWidget* control : std::initializer_list<QWidget*>{api, devices, channels, buffer, sources, midiPort, midiConnect, refreshPorts, host}) {
             // The lock reason replaces a control's own guidance only while locked.
             if (!control->property("guidance").isValid()) control->setProperty("guidance", control->toolTip());
             control->setEnabled(editable); control->setToolTip(editable ? control->property("guidance").toString() : reason);

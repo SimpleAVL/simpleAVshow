@@ -19,8 +19,12 @@ namespace {
 using namespace tune;
 enum Type { None, Custom, SimpleAUHost };
 QString title(QString value) {
+    if (value.size() == 2 && roots.contains(value)) {
+        if (value.at(1) == '#') value[1] = QChar(0x266f);
+        else if (value.at(1) == 'b') value[1] = QChar(0x266d);
+    }
     if (!value.isEmpty()) value[0] = value.at(0).toUpper();
-    return value.replace('#', "♯").replace('b', "♭");
+    return value;
 }
 QComboBox* combo(const char* name, const QStringList& choices = {}) {
     auto* box = new QComboBox;

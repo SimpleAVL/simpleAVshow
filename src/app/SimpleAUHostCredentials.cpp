@@ -123,17 +123,21 @@ QString credentialStoreName() {
     return {};
 #endif
 }
-Connection loadConnection() {
+const CredentialStore& systemCredentialStore() {
+    static const CredentialStore store{loadToken, storeToken};
+    return store;
+}
+Connection loadConnection(const CredentialStore& store) {
     QSettings settings;
     Connection connection;
     connection.url = normalizedUrl(settings.value(urlKey, localUrl).toString());
     connection.remember = settings.value(rememberKey, false).toBool();
-    if (connection.remember && !connection.url.isEmpty()) connection.token = loadToken(connection.url);
+    if (connection.remember && !connection.url.isEmpty()) connection.token = store.read(connection.url);
     return connection;
 }
-SaveResult saveConnection(const Connection& previous, const Connection& next) {
+SaveResult saveConnection(const Connection& previous, const Connection& next, const CredentialStore& store) {
     if (const auto error = next.error(); !error.isEmpty()) return {false, error};
-    if (next.remember && (next.token.isEmpty() || !storeToken(next.url, next.token)))
+    if (next.remember && (next.token.isEmpty() || !store.write(next.url, next.token)))
         return {false, "Could not save the SimpleAUHost access token. Uncheck Remember to use it for this session."};
     QSettings settings;
     settings.setValue(urlKey, next.url);
@@ -144,7 +148,7 @@ SaveResult saveConnection(const Connection& previous, const Connection& next) {
     // An unavailable keyring must not prevent switching to local or session-only use.
     // Stop looking up the old credential before attempting to remove it.
     if (previous.remember && (!next.remember || previous.url != next.url) && !previous.url.isEmpty() &&
-        !storeToken(previous.url, {}))
+        !store.write(previous.url, {}))
         return {true, "Connection applied. The previous SimpleAUHost token could not be deleted. Remove it from the system credential store."};
     return {true, "SimpleAUHost connection applied."};
 }

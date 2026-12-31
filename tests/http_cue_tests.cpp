@@ -83,6 +83,12 @@ private slots:
         QCOMPARE(tune::normalizedUrl("host.local:5555"), "http://host.local:5555");
         QCOMPARE(tune::normalizedUrl("HTTP://Example.test:52719/"), "http://example.test:52719");
         QCOMPARE(tune::normalizedUrl("https://example.test/"), "https://example.test");
+        for (auto local : {"localhost", "127.0.0.1", "[::1]"}) {
+            const auto url = tune::normalizedUrl(local);
+            QVERIFY(!url.isEmpty()); QVERIFY(!tune::needsToken(url));
+        }
+        QVERIFY(tune::needsToken(tune::normalizedUrl("localhost.example")));
+        QVERIFY(tune::needsToken(tune::normalizedUrl("[2001:db8::1]")));
         for (auto bad : {"", "/", "https://", "ftp://host", "http://user:token@host", "http://host:0", "http://host:70000",
                          "http://host#fragment", "http://host?key=value", "http://host/api/v1/actions/tune/apply", "http://a\r\nb"})
             QVERIFY2(tune::normalizedUrl(bad).isEmpty(), bad);
@@ -115,6 +121,49 @@ private slots:
         reopened.status.clear();
         playOneFrame(reopened); QTRY_VERIFY(reopened.status.contains("access token"));
         QCOMPARE(reopened.transport.state(), State::Playing); reopened.stopAll();
+    }
+    void rememberedTokensStayScopedAndCanBeRotatedOrForgotten() {
+        QMap<QString, QByteArray> tokens;
+        bool locked = false;
+        const tune::CredentialStore store{
+            [&](const QString& url) { return locked ? QByteArray{} : tokens.value(url); },
+            [&](const QString& url, const QByteArray& value) {
+                if (locked) return false;
+                if (value.isEmpty()) tokens.remove(url);
+                else tokens.insert(url, value);
+                return true;
+            }};
+        const tune::Connection local;
+        const tune::Connection first{"http://192.0.2.34:52719", "SecretOne", true};
+        const tune::Connection second{"http://192.0.2.53:52719", "SecretTwo", true};
+        QVERIFY(tune::saveConnection(local, first, store).applied);
+        QVERIFY(tune::loadConnection(store) == first);
+        QSettings prefs;
+        for (const auto& k : prefs.allKeys()) QVERIFY(!prefs.value(k).toString().contains("Secret"));
+        // A changed URL preference must never redirect a stored token.
+        prefs.setValue("simpleAUHost/url", second.url);
+        QVERIFY(tune::loadConnection(store).token.isEmpty());
+        prefs.setValue("simpleAUHost/url", first.url);
+        auto rotated = first; rotated.token = "SecretRotated";
+        QVERIFY(tune::saveConnection(first, rotated, store).applied);
+        QVERIFY(tune::loadConnection(store) == rotated);
+        QVERIFY(tune::saveConnection(rotated, second, store).applied);
+        QCOMPARE(tokens.size(), 1); QVERIFY(!tokens.contains(first.url));
+        auto session = second; session.remember = false;
+        QVERIFY(tune::saveConnection(second, session, store).applied);
+        QVERIFY(tokens.empty()); QVERIFY(tune::loadConnection(store).token.isEmpty());
+        locked = true;
+        QVERIFY(!tune::saveConnection(session, first, store).applied);
+        QCOMPARE(tune::loadConnection(store).url, session.url);
+        locked = false;
+        QVERIFY(tune::saveConnection(session, first, store).applied);
+        locked = true;
+        const auto unavailable = tune::loadConnection(store);
+        QVERIFY(unavailable.token.isEmpty() && !unavailable.error().isEmpty());
+        const auto reset = tune::saveConnection(unavailable, local, store);
+        QVERIFY(reset.applied && reset.message.contains("could not be deleted"));
+        locked = false;
+        QVERIFY(tune::loadConnection(store) == local);
     }
     void presetsTravelWithoutConnectionSecretsAndOldShowsStillWork() {
         auto p = newProject();
@@ -209,6 +258,20 @@ private slots:
         QTRY_COMPARE(messages.size(), 1); QVERIFY(messages.takeFirst()[0].toString().contains("HTTP 200"));
         QCOMPARE(first.calls.size(), 1);
     }
+    void armingReplacesATestOnlyWorker() {
+        Receiver receiver; QVERIFY(receiver.listen(QHostAddress::LocalHost));
+        Transport transport; HttpOutput output(transport);
+        auto show = std::make_shared<Show>();
+        show->markers = {{"cue", "Live", 0, false, CueTiming::Arrival, {}, {{"POST", receiver.url("/live"), "{}"}}}};
+        transport.configure(show);
+        QVERIFY(output.test({{"POST", receiver.url("/test"), "{}"}}));
+        QTRY_COMPARE(receiver.calls.size(), 1);
+        output.arm(show);
+        QTRY_VERIFY(!receiver.calls[0].socket || receiver.calls[0].socket->state() == QAbstractSocket::UnconnectedState);
+        QVERIFY(transport.command({Action::Play})); transport.render(nullptr, 1, 0);
+        QTRY_COMPARE(receiver.calls.size(), 2);
+        QCOMPARE(receiver.calls[1].line, "POST /live HTTP/1.1"); receiver.reply(1);
+    }
     void hostSettingsTestTheDraftWithoutChangingTheShow() {
         Receiver receiver; QVERIFY(receiver.listen(QHostAddress::LocalHost));
         const auto origin = QString::fromStdString(receiver.url(""));
@@ -258,6 +321,32 @@ private slots:
         apply->click(); QCOMPARE(changed.count(), 2); QCOMPARE(c.simpleAUHost().url, tune::localUrl);
         QVERIFY(c.simpleAUHost().token.isEmpty()); QVERIFY(!c.dirty);
     }
+    void pendingHealthChecksStopOnFailedApplyLockAndClose() {
+        Receiver receiver; QVERIFY(receiver.listen(QHostAddress::LocalHost));
+        Controller c;
+        auto settings = std::make_unique<SimpleAUHostSettings>(c);
+        settings->show();
+        auto* url = settings->findChild<QLineEdit*>("simpleAUHostUrl");
+        auto* test = settings->findChild<QPushButton*>("testSimpleAUHost");
+        auto* apply = settings->findChild<QPushButton*>("applySimpleAUHost");
+        auto* feedback = settings->findChild<QLabel*>("simpleAUHostFeedback");
+        QVERIFY(url && test && apply && feedback);
+        url->setText(QString::fromStdString(receiver.url("")));
+        test->click(); QTRY_COMPARE(receiver.calls.size(), 1);
+        c.setShowMode(true); apply->click();
+        QTRY_VERIFY(!receiver.calls[0].socket || receiver.calls[0].socket->state() == QAbstractSocket::UnconnectedState);
+        QVERIFY(feedback->text().contains("Leave show mode")); QVERIFY(test->isEnabled());
+        QCOMPARE(c.simpleAUHost().url, tune::localUrl);
+        c.setShowMode(false);
+        test->click(); QTRY_COMPARE(receiver.calls.size(), 2);
+        settings->setEnabled(false);
+        QTRY_VERIFY(!receiver.calls[1].socket || receiver.calls[1].socket->state() == QAbstractSocket::UnconnectedState);
+        settings->setEnabled(true); QVERIFY(test->isEnabled());
+        test->click(); QTRY_COMPARE(receiver.calls.size(), 3);
+        settings.reset();
+        QTRY_VERIFY(!receiver.calls[2].socket || receiver.calls[2].socket->state() == QAbstractSocket::UnconnectedState);
+        QCOMPARE(c.simpleAUHost().url, tune::localUrl);
+    }
     void hostShortcutAndInspectorUseTheActiveConnection() {
         MainWindow window; auto& c = window.controller(); auto p = newProject();
         const auto preset = tune::tuneRequest(tune::TuneOn);
@@ -273,21 +362,26 @@ private slots:
         QVERIFY(editor && host && hint && type && url && body);
         QVERIFY(host->isVisible()); QVERIFY(hint->text().contains("127.0.0.1"));
         bool revealed = false;
-        QTimer::singleShot(100, &window, [&] {
-            auto* dialog = window.findChild<QDialog*>("outputSettingsDialog");
-            if (!dialog) return;
+        QTimer probe;
+        connect(&probe, &QTimer::timeout, &window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || !dialog->isVisible()) return;
+            probe.stop();
             auto* scroll = dialog->findChild<QScrollArea*>();
             auto* address = dialog->findChild<QLineEdit*>("simpleAUHostUrl");
             auto* token = dialog->findChild<QLineEdit*>("simpleAUHostToken");
             auto* apply = dialog->findChild<QPushButton*>("applySimpleAUHost");
             if (scroll && address && token && apply) {
                 auto* view = scroll->viewport();
-                revealed = address->isVisible() && view->rect().contains(address->mapTo(view, address->rect().center()));
+                // Device discovery can outlast a fixed timer. Wait for the queued scroll after the dialog opens.
+                revealed = QTest::qWaitFor([&] {
+                    return address->isVisible() && view->rect().contains(address->mapTo(view, address->rect().center()));
+                }, 2000);
                 address->setText("192.0.2.34"); token->setText("DemoToken_Z"); apply->click();
             }
             dialog->reject();
         });
-        host->click(); QVERIFY(revealed);
+        probe.start(10); host->click(); QVERIFY(revealed);
         const QString target = "http://192.0.2.34:52719/api/v1/actions/tune/enabled";
         QVERIFY(hint->text().contains("192.0.2.34:52719")); QVERIFY(hint->toolTip().contains(target));
         QVERIFY(!hint->toolTip().contains("DemoToken"));
@@ -431,6 +525,27 @@ private slots:
         QVERIFY(lastTwo.contains("/panic ")); QVERIFY(lastTwo.contains("/slow "));
         receiver.reply(3); receiver.reply(4); receiver.reply(1 - stage);
         c.stopAll();
+    }
+    void queuedTuneCueExpiresWithoutSendingALateKeyChange() {
+        Receiver receiver; QVERIFY(receiver.listen(QHostAddress::LocalHost));
+        Controller c; auto p = newProject();
+        const auto base = receiver.url("/api/v1/actions/tune/");
+        p.show.markers = {{"a", "Busy", 0, false, CueTiming::Arrival, {}, {
+                              {"POST", base + "staged-key", "{}"}, {"POST", base + "apply", "{}"}}},
+                          {"b", "Late", 0, false, CueTiming::Arrival, {}, {{"POST", base + "panic", "{}"}}}};
+        c.replace(p); playOneFrame(c);
+        QTRY_COMPARE(receiver.calls.size(), 1);
+        // The second step gets its own deadline while the next cue keeps its original one.
+        QTest::qWait(250); receiver.reply(0);
+        QTRY_COMPARE(receiver.calls.size(), 2);
+        QVERIFY(receiver.calls[1].line.contains("/apply "));
+        QSignalSpy messages(&c, &Controller::message);
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(messages.cbegin(), messages.cend(), [](const auto& args) {
+            const auto text = args[0].toString();
+            return text.contains("Late") && text.contains("timed out waiting to send");
+        }), 5000);
+        QCOMPARE(receiver.calls.size(), 2); QCOMPARE(c.transport.state(), State::Playing);
+        QVERIFY(c.stopAll());
     }
     void burstsQueueWhileNetworkSlotsAreBusy() {
         Receiver receiver; QVERIFY(receiver.listen(QHostAddress::LocalHost)); receiver.autoReply = true;

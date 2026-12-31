@@ -176,6 +176,7 @@ void HttpOutput::start(std::shared_ptr<const Show> show) {
     thread_.start();
 }
 void HttpOutput::arm(std::shared_ptr<const Show> show) {
+    if (worker_) stop();
     if (show && show->httpCueCount()) start(std::move(show));
 }
 void HttpOutput::setConnection(const tune::Connection& connection, std::shared_ptr<const Show> show) {

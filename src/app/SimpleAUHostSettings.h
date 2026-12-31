@@ -16,6 +16,7 @@ class Controller;
 class SimpleAUHostSettings : public QGroupBox {
 public:
     explicit SimpleAUHostSettings(Controller& controller, QWidget* parent = nullptr);
+    ~SimpleAUHostSettings() override;
 protected:
     void changeEvent(QEvent* event) override;
 private:

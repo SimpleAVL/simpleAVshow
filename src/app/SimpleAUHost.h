@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QNetworkRequest>
 #include <QStringList>
+#include <functional>
 
 namespace sav::tune {
 inline constexpr char localUrl[] = "http://127.0.0.1:52719";
@@ -32,12 +33,18 @@ struct Connection {
 QString normalizedUrl(QString input);
 bool needsToken(const QString& url);
 QString credentialStoreName();
-Connection loadConnection();
+// The store is scoped by origin. An empty value removes that origin's credential.
+struct CredentialStore {
+    std::function<QByteArray(const QString&)> read;
+    std::function<bool(const QString&, const QByteArray&)> write;
+};
+const CredentialStore& systemCredentialStore();
+Connection loadConnection(const CredentialStore& store = systemCredentialStore());
 struct SaveResult {
     bool applied;
     QString message;
 };
-SaveResult saveConnection(const Connection& previous, const Connection& next);
+SaveResult saveConnection(const Connection& previous, const Connection& next, const CredentialStore& store = systemCredentialStore());
 QNetworkRequest requestFor(const Connection& connection, const QString& apiPath);
 QString httpError(int status);
 }

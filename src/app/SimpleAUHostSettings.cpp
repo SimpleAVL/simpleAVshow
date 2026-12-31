@@ -85,8 +85,11 @@ SimpleAUHostSettings::SimpleAUHostSettings(Controller& controller, QWidget* pare
     connect(remember_, &QCheckBox::toggled, this, &SimpleAUHostSettings::updateFields);
     connect(test_, &QPushButton::clicked, this, &SimpleAUHostSettings::check);
     connect(apply_, &QPushButton::clicked, this, [this] {
+        // A late health response must not overwrite an Apply error.
+        cancelCheck();
         const auto next = input();
         if (!controller_.configureSimpleAUHost(next)) {
+            updateFields();
             feedback(controller_.status, theme::danger);
             return;
         }
@@ -95,6 +98,7 @@ SimpleAUHostSettings::SimpleAUHostSettings(Controller& controller, QWidget* pare
     });
     updateFields();
 }
+SimpleAUHostSettings::~SimpleAUHostSettings() { cancelCheck(); }
 tune::Connection SimpleAUHostSettings::input() const {
     const auto token = token_->text().trimmed().toLatin1();
     return {tune::normalizedUrl(url_->text()), token, !token.isEmpty() && remember_->isChecked()};
