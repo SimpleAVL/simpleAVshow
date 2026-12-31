@@ -1,4 +1,4 @@
-SimpleAVShow 1.1.0 — native show editor and playback engine
+SimpleAVShow 1.2.0 — native show editor and playback engine
 
 Windows: run SimpleAVShow-windows-x86_64-setup.exe, or extract the entire
        portable ZIP and run SimpleAVShow.exe in the extracted folder.
@@ -57,6 +57,8 @@ FFmpeg: https://ffmpeg.org/download.html (LGPL/GPL, according to build options)
 RtAudio: https://github.com/thestk/rtaudio (MIT, additional backend notices)
 RtMidi: https://github.com/thestk/rtmidi (MIT)
 libarchive: https://www.libarchive.org (BSD, additional dependency notices)
+Inno Setup, by Jordan Russell and Martijn Laan, builds the Windows installer:
+https://jrsoftware.org/isinfo.php (Inno Setup License)
 Linux libraries: distribution source packages corresponding to licenses/.
 The Windows manifest, ffmpeg-windows.json, and CI workflow record versions and
 build recipes. Windows uses BtbN's LGPL shared FFmpeg SDK:

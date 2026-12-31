@@ -57,7 +57,7 @@ dist\bin\simpleavshow.exe
 With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed, build the installer from that folder and test it (this installs, updates, and removes the app for your account, and refuses to run if SimpleAVShow is already installed). A shippable installer also needs the MSVC runtime, manual, and license files that CI stages:
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 "/DSourceDir=$pwd\dist" "/O$pwd\artifacts" packaging\simpleavshow.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=1.2.0 "/DSourceDir=$pwd\dist" "/O$pwd\artifacts" packaging\simpleavshow.iss
 packaging\test_installer.ps1 -Setup artifacts\SimpleAVShow-windows-x86_64-setup.exe
 ```
 
