@@ -30,10 +30,10 @@ To keep larger shows tidy, use the controls at the top of the **Media** tab: typ
 
 Bins are folders inside the show. Moving an item between bins leaves its file on disk and all of its timeline clips in place.
 
-1. Click the **folder with a plus** beside the bin selector. Enter a name and choose **Create bin**. The new bin opens. Repeat inside it to create a sub-bin.
-2. Import files directly into the open bin. To organize existing items, drag them onto a bin or right-click and choose **Move to bin**. Use **Shift** for a range or **Ctrl** (**Command** on macOS) for separate items. Choose **Media pool** as the destination to move items back to the top level.
-3. Double-click a bin to open it. Use the up arrow to go up one level or the selector to jump to a bin. **All media** shows files from every bin in a single list. Searches and type filters include sub-bins.
-4. Right-click a bin to rename, move, or remove it. Removing a bin moves its contents, including sub-bins, up one level. **Undo** restores the bin.
+1. Click **New bin…** (the folder-with-plus button beside the bin selector). Enter a name and choose **Create bin**. The new bin opens. Repeat inside it to create a sub-bin. Sibling bins in the same folder need unique names.
+2. Import files directly into the open bin. To organize existing items, drag them onto a bin, right-click them, or click **•••** (**Move media or manage bins**) and choose **Move to bin** (or **Move to bin → New bin…** to create a bin around your selection in one step). Use **Shift** for a range or **Ctrl** (**Command** on macOS) for separate items. Choose **Media pool** as the destination to move items back to the top level.
+3. Double-click a bin (or press **Enter** on it) to open it. Use **Go up one bin** (the up-arrow button) to go up one level or the bin selector to jump straight to a bin. **All media** shows files from every bin in a single list. Searches and type filters include sub-bins.
+4. Right-click a bin—or select it and click **•••** (**Move media or manage bins**)—to rename, move, or remove it. Removing a bin moves its contents, including sub-bins, up one level. **Undo** restores the bin.
 
 ### Preview a source
 
@@ -75,9 +75,9 @@ Click any track header on the left of the timeline to inspect and configure it:
 - **Keep playing through pauses / holds:** Turns a track into an **async** track (see [Synchronous vs. async audio and video](audio-and-outputs.md#synchronous-and-async-audio-and-video)).
 - **Audio routing, volume, and pan:** Covered in [Chapter 3: Audio and outputs](audio-and-outputs.md).
 
-To add a track, click **+ Track** above the timeline and choose **Add picture track** or **Add audio track**. A new picture track goes in front of the others; a new audio track goes to the bottom. For an async track, turn on **Keep playing through pauses / holds** in the inspector.
+To add a track, click **+ Track** above the timeline and choose **Add picture track** or **Add audio track** (also in the **Project** menu). A new picture track goes in front of the others; a new audio track goes to the bottom. For an async track, turn on **Keep playing through pauses / holds** in the inspector.
 
-To reorder tracks, drag a track header up or down; a line shows where it will land. You can also press **Alt+Up / Down** (Option+Up / Down on macOS) with the timeline focused, or right-click the header and choose **Move track up** or **Move track down**. Clips move with their track, and each move is one Undo step.
+To reorder tracks, drag a track header up or down; a line shows where it will land. You can also press **Alt+Up / Down** (Option+Up / Down on macOS) with the timeline focused, right-click the header, or use the **Project** menu to choose **Move track up** or **Move track down**. Clips move with their track, and each move is one Undo step.
 
 > **Warning:** Newly added audio tracks route to outputs **1 and 2** by default. Re-route private tracks (like extra guide or click feeds) immediately so they cannot reach audience speakers.
 
@@ -160,6 +160,8 @@ For example, with 8 seconds of material after **Source in** and a 0.5-second cro
 
 Video crossfades decode two parts of the file at once. A trimmed loop with little time between fades may use a third reader to prepare the next pass. Rehearse high-resolution loops on your show computer.
 
+Existing shows without crossfades load unchanged. Use SimpleAVShow 1.4.0 or later when editing shows with loop crossfades, because earlier versions can drop crossfade settings when saving.
+
 ### Entering timecode
 
 **Start**, **Length**, **Source in**, and cue **Time** display `HH:MM:SS:FF` (at 24 fps, `00:00:12:12` is 12.5 seconds). When typing, you can also enter:
@@ -185,7 +187,7 @@ Moving a clip carries its automation along with it. Left-trimming keeps automati
 
 When you place a video that contains embedded audio onto a picture layer, SimpleAVShow automatically places its audio on the first matching audio track (synchronous for a regular picture layer, async for an async picture layer) and links the two clips together.
 
-- **Timing and looping stay locked together:** Moving, nudging, editing timing, trimming, toggling **Loop source**, splitting, or deleting either clip updates its linked partner too. Turning **Loop source** off—or typing new **Length** or **Source in** values on a non-looping pair—clamps both clips to the shorter source so sound and picture stay aligned.
+- **Timing and looping stay locked together:** Moving, nudging, editing timing, trimming, changing **Loop source** or **Crossfade**, splitting, or deleting either clip updates its linked partner too. Turning **Loop source** off—or typing new **Length** or **Source in** values on a non-looping pair—clamps both clips to the shorter source so sound and picture stay aligned.
 - **Properties stay independent:** Select the video clip to adjust picture transforms and opacity; select the audio clip to adjust gain, pan, and volume automation.
 - **Separating them:** Select either clip and choose **Edit → Unlink clip** to break the link.
 

@@ -36,13 +36,13 @@ Read the **[SimpleAVShow User Manual](docs/README.md)** for step-by-step guides 
 
 ## What SimpleAVShow does
 
-- **[Media pool](docs/editing-a-show.md#import-and-place-media)** — Organize files in nested bins, identify them by thumbnails and waveforms, and preview a source without moving the show playhead.
-- **Timeline editing:** Combine audio, video, still images, and text with snapping, trimming, [ripple editing across tracks](docs/editing-a-show.md#ripple-editing-across-all-tracks), splitting, copy/paste, nudging, and 32-step undo/redo.
+- **[Media pool](docs/editing-a-show.md#import-and-place-media):** Organize files in nested bins, identify them by thumbnails and waveforms, and preview a source without moving the show playhead.
+- **Timeline editing:** Combine audio, video, still images, and text with snapping, trimming, [ripple editing across tracks](docs/editing-a-show.md#ripple-editing-across-all-tracks), track reordering, splitting, copy/paste, nudging, and 32-step undo/redo.
 - **Layered audience display:** Compose multiple picture layers into one program output and send it fullscreen to a remembered audience monitor or projector.
-- **Holds and async playback:** Freeze show time and the stage picture until the operator continues, while already-running async audio and video (ambience beds, loops, projections) keep playing smoothly underneath.
+- **Holds and async playback:** Freeze show time and the stage picture until the operator continues, while already-running async audio and video (ambience beds, [crossfaded loops](docs/editing-a-show.md#crossfade-a-loop), projections) keep playing smoothly underneath.
 - **Multi-channel audio routing:** Send each track to specific physical outputs—stereo audience speakers, mono guide or click feeds, or silence—with ASIO support on Windows.
 - **[Clip automation](docs/editing-a-show.md#automation-and-fade-helpers):** Automate volume, pan, position, scale, and opacity directly on the timeline or in the inspector, using Linear, Hold, Curve, and S-curve segments plus one-click fade helpers.
-- **[MIDI and HTTP cues](docs/cues-and-midi.md)** can send a MIDI message, JSON requests, or both on arrival or after a hold. Use [SimpleAUHost Tune presets](docs/cues-and-midi.md#control-simpleauhost) locally or over a trusted LAN to change key, bypass tuners or step through the setlist.
+- **[MIDI and HTTP cues](docs/cues-and-midi.md):** Send a MIDI message, JSON requests, or both on arrival or after a hold. Use [SimpleAUHost Tune presets](docs/cues-and-midi.md#control-simpleauhost) locally or over a trusted LAN to change key, bypass tuners, or step through the setlist.
 - **Locked Show mode:** Check readiness with a preflight screen, lock out accidental edits and seeks, watch the next-cue countdown, and guard against accidental exits.
 - **[Phone remote](docs/remote-control.md):** Play, pause, continue holds, jump between cues, toggle Show mode, and trigger Stop All from any phone or tablet browser on the same network.
 - **Reliable show files:** Atomic saves, automatic crash recovery, missing-media relinking, and self-contained `.savpack` archives that move cleanly between computers.

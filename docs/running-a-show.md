@@ -32,7 +32,7 @@ Work through this quick list right before house opens:
 - [ ] **Playback reliability set:** In **Outputs**, set **Audio sources** to **Prepared cache** on the show machine and choose what **If audio is late** should do (see [Playback reliability](audio-and-outputs.md#playback-reliability)).
 - [ ] **MIDI verified:** Correct destination port connected, cues tested, and any needed end-of-show cleanup messages in place.
 - [ ] **Audience display open:** Fullscreen program output is open on the projector/monitor, framed properly, and holding the right opening frame.
-- [ ] **HTTP cues verified.** For SimpleAUHost presets, use **Host… → Test connection**. Use **Test HTTP** during rehearsal to check the actual cue on each receiver. Preflight warns if a required SimpleAUHost token is missing. It never contacts HTTP endpoints.
+- [ ] **HTTP cues verified:** For SimpleAUHost presets, use **Host… → Test connection**. Use **Test HTTP** during rehearsal to check the actual cue on each receiver. Preflight warns if a required SimpleAUHost token is missing. It never contacts HTTP endpoints.
 - [ ] **Cued to start:** Click **Stop All** and place the playhead at your starting position (`00:00:00:00` or your preset cue).
 - [ ] **Operator ready:** **Follow** is on if you want the timeline to track playback, and keyboard focus is outside text/number fields. If using the [Phone remote](remote-control.md), confirm the device is charged, on the show network, and set not to auto-lock.
 - [ ] **Show mode locked:** Click **Show mode** and resolve every preflight warning.

@@ -1,4 +1,4 @@
-SimpleAVShow 1.3.0 — native show editor and playback engine
+SimpleAVShow 1.4.0 — native show editor and playback engine
 
 Windows: run SimpleAVShow-windows-x86_64-setup.exe, or extract the entire
        portable ZIP and run SimpleAVShow.exe in the extracted folder.
@@ -18,6 +18,9 @@ Choose a MIDI destination once if your show sends MIDI cues; Play reconnects it.
 Missing remembered devices block playback. Use the track inspector routing
 presets for speakers, mono feeds, or silence. Guide and Click start silent.
 Use --demo to open the demonstration, or create a fresh project in the editor.
+Organize files in Media bins and preview sources in the Source monitor without
+moving the show playhead (check the Source output pair before listening to a
+private feed). Enable Crossfade on looping audio or video clips to smooth wraps.
 File > Export package collects the show and all media into a portable .savpack.
 Open it on another computer, then Save to keep an editable project/media folder.
 Check audio, MIDI, the program display and SimpleAUHost in Outputs on each
