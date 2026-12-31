@@ -57,10 +57,10 @@ Code signing and notarization are not configured; macOS packages are signed ad-h
 
 ## Merge requirements
 
-The repository ruleset in [.github/main-ruleset.json](../.github/main-ruleset.json) requires pull requests to `main`, an up-to-date branch, and a passing `CI` check from GitHub Actions, with no bypass actors. Committing the JSON alone does not enforce anything; a repository administrator applies it under **Settings → Rules → Rulesets → Import a ruleset**, or with:
+The repository ruleset in [.github/main-ruleset.json](../.github/main-ruleset.json) requires pull requests to `main` and a passing `CI` check from GitHub Actions, blocks force pushes and deletion, and has no bypass actors. Branches do not have to be up to date with `main`, so merging one pull request does not force every other one to run CI again; the run on `main` tests the combination. Committing the JSON alone does not enforce anything; a repository administrator applies it under **Settings → Rules → Rulesets → Import a ruleset**, or with:
 
 ```sh
 gh api --method POST repos/SimpleAVL/simpleAVshow/rulesets --input .github/main-ruleset.json
 ```
 
-The `CI` check must have reported at least once before it can be required. If the ruleset already exists, update it rather than creating another copy.
+The `CI` check must have reported at least once before it can be required. The ruleset is already active on GitHub. To change it, edit the JSON and update it with `gh api --method PUT repos/SimpleAVL/simpleAVshow/rulesets/28106212 --input .github/main-ruleset.json` rather than creating another copy.
