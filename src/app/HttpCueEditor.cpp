@@ -108,7 +108,7 @@ HttpCueEditor::HttpCueEditor(QWidget* parent) : QWidget(parent), hostUrl_(tune::
     for (auto* b : {add_, host_, test_}) { theme::setRole(b, "ghost"); b->setCursor(Qt::PointingHandCursor); b->setFocusPolicy(Qt::TabFocus); }
     buttons->addWidget(add_); buttons->addStretch(); buttons->addWidget(host_); buttons->addWidget(test_); form_->addRow(buttons);
     add_->setToolTip("Send another request after the previous one succeeds.");
-    test_->setToolTip("Send all HTTP requests for this cue now, without sending MIDI or moving the playhead.");
+    test_->setToolTip("Send only this cue’s HTTP requests now without moving the playhead.");
     connect(test_, &QPushButton::clicked, this, &HttpCueEditor::testRequested);
     connect(add_, &QPushButton::clicked, this, [this] {
         finish();

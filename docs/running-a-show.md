@@ -1,6 +1,6 @@
 # 5. Running a show
 
-[Manual contents](README.md) · Previous: [4. Cues, MIDI and HTTP](cues-and-midi.md) · Next: [6. Phone remote](remote-control.md)
+[Manual contents](README.md) · Previous: [4. Cues, MIDI, HTTP and OSC](cues-and-midi.md) · Next: [6. Phone remote](remote-control.md)
 
 This chapter takes you from final rehearsal to curtain up: checking readiness with Show mode's preflight screen, operating holds and pauses calmly, handling problems mid-show, and shutting down cleanly.
 
@@ -11,14 +11,14 @@ This chapter takes you from final rehearsal to curtain up: checking readiness wi
 Before locking down Show mode, run at least one full technical rehearsal on the actual show machine:
 
 1. Open your project or package. If you opened a `.savpack`, resolve any offline files and **Save** a permanent `.savshow` copy first.
-2. Open **Outputs** and verify your audio interface, MIDI destination, SimpleAUHost connection and audience display on this computer.
+2. Open **Outputs** and verify your audio interface, MIDI destination, SimpleAUHost and grandMA3 connections and audience display on this computer.
 3. Send audio to **Main**, **Ambience**, **Guide**, and **Click** and confirm each one arrives at the right physical output.
-4. Move the playhead to the start (or any cue you're rehearsing). Remember: seeking while stopped or paused sends neither MIDI nor HTTP, though pressing **Play** directly on a cue fires its arrival actions (except a cue exactly at the end of the show, where Play is refused). A seek during playback keeps playing, so it fires a cue it lands on; clicking past the end while playing jumps to the end.
+4. Move the playhead to the start (or any cue you're rehearsing). Remember: seeking while stopped or paused sends no cues, though pressing **Play** directly on a cue fires its arrival actions (except a cue exactly at the end of the show, where Play is refused). A seek during playback keeps playing, so it fires a cue it lands on; clicking past the end while playing jumps to the end.
 5. Play straight through every hold, pause, **Continue**, fade, and scene transition using your final media files.
 6. Keep an eye on the health indicators at the bottom right—note any clipping, underruns, audio waits/gaps, video waits, or disk retries.
 7. Run the full physical checks in the [Show-machine validation checklist](hardware-validation.md) before your first audience.
 
-> **Tip for repeat runs:** **Stop All** silences playback without rewinding the playhead. To run a scene again, click **Stop All**, then click the start of the ruler (or focus the timeline and press **Home**) in edit mode. Keep in mind that seeking backward rearms cues—make sure replaying MIDI or HTTP actions is safe for the receiving devices.
+> **Tip for repeat runs:** **Stop All** silences playback without rewinding the playhead. To run a scene again, click **Stop All**, then click the start of the ruler (or focus the timeline and press **Home**) in edit mode. Keep in mind that seeking backward rearms cues—make sure replaying MIDI, HTTP or OSC actions is safe for the receiving devices.
 
 ---
 
@@ -33,6 +33,7 @@ Work through this quick list right before house opens:
 - [ ] **MIDI verified:** Correct destination port connected, cues tested, and any needed end-of-show cleanup messages in place.
 - [ ] **Audience display open:** Fullscreen program output is open on the projector/monitor, framed properly, and holding the right opening frame.
 - [ ] **HTTP cues verified:** For SimpleAUHost presets, use **Host… → Test connection**. Use **Test HTTP** during rehearsal to check the actual cue on each receiver. Preflight warns if a required SimpleAUHost token is missing. It never contacts HTTP endpoints.
+- [ ] **OSC cues** Match IP addresses, ports and prefixes on the show network. Use [Test OSC](cues-and-midi.md#trigger-grandma3) during rehearsal and verify the effect on each receiver. Preflight checks the local grandMA3 settings without sending a packet.
 - [ ] **Cued to start:** Click **Stop All** and place the playhead at your starting position (`00:00:00:00` or your preset cue).
 - [ ] **Operator ready:** **Follow** is on if you want the timeline to track playback, and keyboard focus is outside text/number fields. If using the [Phone remote](remote-control.md), confirm the device is charged, on the show network, and set not to auto-lock.
 - [ ] **Show mode locked:** Click **Show mode** and resolve every preflight warning.
@@ -67,7 +68,7 @@ Leaving Show mode on the computer while playing, holding, or running async audio
 | **STOPPED** | All internal audio/video voices are stopped at the playhead. | **Play** — starts playback here. |
 | **PLAYING** | Show time advances; audio, video, and cues run normally. | **Pause** — freezes show time (async tracks keep playing). |
 | **PAUSED** | Manually paused, or parked after a seek. | **Play** — resumes from here. |
-| **HOLDING** | Stopped at a hold cue waiting for stage action. | **Continue** — releases the hold and sends any MIDI and HTTP actions set for Continue. |
+| **HOLDING** | Stopped at a hold cue waiting for stage action. | **Continue** — releases the hold and sends any MIDI, HTTP and OSC actions set for Continue. |
 | **ENDED** | Reached the end of project duration; all voices have stopped. | Seek earlier in edit mode before starting again. |
 
 ### Reading the clock and countdowns
@@ -93,7 +94,7 @@ When playback reaches a hold cue, the primary button turns into **Continue**, th
   - Clicking the **Stop All** button always takes **one click**.
   - With the keyboard: press **Escape** once in edit mode (outside editing fields), or **Escape twice within 600 ms** in Show mode (the first press prompts you for the second, preventing accidental stops).
   - **Stop All** holds the current picture at the playhead—it is **not** a video blackout.
-  - **Stop All** cancels pending HTTP work. Requests already received by another app can still take effect.
+  - **Stop All** cancels pending HTTP work and queued OSC messages. Anything already sent can still take effect.
   - **Stop All** does **not** send MIDI stop or panic commands to external gear. Silence or reset external synths and lighting separately, or trigger a dedicated cleanup cue.
 
 Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All**, jump between cues during rehearsal, and toggle **Show mode** from a phone or tablet—see [Chapter 6: Phone remote](remote-control.md).

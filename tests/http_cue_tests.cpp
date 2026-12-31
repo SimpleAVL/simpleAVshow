@@ -17,6 +17,8 @@
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QUdpSocket>
+#include <QNetworkDatagram>
 
 using namespace sav;
 namespace {
@@ -695,8 +697,9 @@ private slots:
         QCOMPARE(receiver.calls.size(), 1); c.dirty = false;
     }
 #ifdef Q_OS_MACOS
-    void combinedCueReachesVirtualMidiAndHttp() {
+    void combinedCueReachesVirtualMidiHttpAndOsc() {
         Receiver receiver; QVERIFY(receiver.listen(QHostAddress::LocalHost));
+        QUdpSocket osc; QVERIFY(osc.bind(QHostAddress::LocalHost, 0));
         const auto port = "SimpleAVShow test " + QUuid::createUuid().toString(QUuid::WithoutBraces);
         std::unique_ptr<RtMidiIn> input;
         try {
@@ -704,20 +707,23 @@ private slots:
             input->openVirtualPort(port.toStdString());
         } catch (const RtMidiError&) { QSKIP("CoreMIDI is unavailable on this machine"); }
         Controller c; auto p = newProject();
-        p.show.markers = {{"cue", "Launch", 0, true, CueTiming::Resume, {0xc0, 4}, {{"POST", receiver.url("/trigger"), "{}"}}}};
+        p.show.markers = {{"cue", "Launch", 0, true, CueTiming::Resume, {0xc0, 4}, {{"POST", receiver.url("/trigger"), "{}"}},
+                           OscMessage{"127.0.0.1", osc.localPort(), "/go", "7"}}};
         c.replace(p);
         QTRY_VERIFY(c.midi.hasPortByName(port));
         QVERIFY2(c.configureMidiByName(port), qPrintable(c.status));
         playOneFrame(c); QCOMPARE(c.transport.state(), State::Held);
         std::vector<unsigned char> bytes;
-        QTest::qWait(30); input->getMessage(&bytes); QVERIFY(bytes.empty()); QVERIFY(receiver.calls.empty());
+        QTest::qWait(30); input->getMessage(&bytes); QVERIFY(bytes.empty()); QVERIFY(receiver.calls.empty()); QVERIFY(!osc.hasPendingDatagrams());
         playOneFrame(c);
         QTRY_COMPARE(receiver.calls.size(), 1);
-        // No HTTP response yet. The MIDI message must already be deliverable.
+        // No HTTP response yet. MIDI and OSC must already be deliverable.
+        QTRY_VERIFY(osc.hasPendingDatagrams());
+        QCOMPARE(osc.receiveDatagram().data(), QByteArray::fromHex("2f676f00 2c690000 00000007"));
         QTRY_VERIFY(([&] { if (bytes.empty()) input->getMessage(&bytes); return !bytes.empty(); })());
         QVERIFY(bytes == p.show.markers[0].message); QCOMPARE(receiver.calls[0].line, "POST /trigger HTTP/1.1");
         receiver.reply(0); c.transport.render(nullptr, 20, 0);
-        QTest::qWait(30); input->getMessage(&bytes); QVERIFY(bytes.empty()); QCOMPARE(receiver.calls.size(), 1);
+        QTest::qWait(30); input->getMessage(&bytes); QVERIFY(bytes.empty()); QCOMPARE(receiver.calls.size(), 1); QVERIFY(!osc.hasPendingDatagrams());
         c.stopAll(); QVERIFY(c.configureMidi(-1));
     }
 #endif

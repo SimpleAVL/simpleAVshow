@@ -23,13 +23,18 @@ moving the show playhead (check the Source output pair before listening to a
 private feed). Enable Crossfade on looping audio or video clips to smooth wraps.
 File > Export package collects the show and all media into a portable .savpack.
 Open it on another computer, then Save to keep an editable project/media folder.
-Check audio, MIDI, the program display and SimpleAUHost in Outputs on each
-show computer. MIDI and JSON requests can share a cue. Review HTTP destinations
-before playing a shared show. Custom URLs and JSON bodies travel with the show.
+Check audio, MIDI, the program display, SimpleAUHost and grandMA3 in Outputs
+on each show computer. A cue can send MIDI, HTTP and OSC together. Review
+custom destinations and messages before playing a shared show.
 
 For SimpleAUHost, use the local default or enter the host URL and access token
 under Outputs on a trusted LAN. Test connection checks the host. Test HTTP
 sends the cue's requests. See docs/cues-and-midi.md for setup and examples.
+
+For grandMA3, match the console IP, UDP port and optional OSC prefix in
+Outputs. Enable OSC input and Receive Command on the console. Choose
+grandMA3 under OSC in the cue, then enter the cue and sequence numbers.
+Test OSC sends the real command. Check the result on the console.
 
 Project > Agent collaboration enables a local MCP connection so an agent can
 build the open show alongside you. Copy its connection configuration into your

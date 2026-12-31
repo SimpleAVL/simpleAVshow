@@ -157,6 +157,26 @@ private slots:
         QVERIFY(c.needsMidi()); QVERIFY(c.project.show.markers.front().http.empty());
         c.undo(); QCOMPARE(projectJson(c.project), before);
     }
+    void oscEditsAreAtomicAndIndependentOfOtherOutputs() {
+        Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
+        const QJsonObject go{{"type", "grandMA3"}, {"cue", "4.5"}, {"sequence", 6}};
+        const QJsonObject custom{{"type", "custom"}, {"host", "127.0.0.1"}, {"port", 8000}, {"address", "/go"}, {"arguments", "7 1.0"}};
+        const QJsonArray http{QJsonObject{{"method", "POST"}, {"url", "http://127.0.0.1/cue"}, {"body", "{}"}}};
+        QVERIFY(!edits(server, {operation("marker", "all", {{"osc", go}, {"message", QJsonArray{192, 4}}, {"http", http}})})["isError"].toBool());
+        QVERIFY(!edits(server, {operation("marker", "all", {{"name", "Lights"}})})["isError"].toBool());
+        const auto before = call(server, "get_show")["structuredContent"].toObject()["project"].toObject();
+        QCOMPARE(before["markers"].toArray().at(0).toObject()["osc"].toObject(), go);
+        auto bad = go; bad["cue"] = "1; Go+ Sequence 7";
+        const auto rev = revision(server);
+        QVERIFY(edits(server, {operation("marker", "all", {{"message", QJsonArray{}}}), operation("marker", "all", {{"osc", bad}})})["isError"].toBool());
+        QCOMPARE(revision(server), rev);
+        QVERIFY(!edits(server, {operation("marker", "all", {{"osc", custom}})})["isError"].toBool());
+        QCOMPARE(projectJson(c.project)["markers"].toArray().at(0).toObject()["osc"].toObject(), custom);
+        QVERIFY(!edits(server, {operation("marker", "all", {{"osc", QJsonValue::Null}})})["isError"].toBool());
+        const auto& cue = c.project.show.markers.front();
+        QVERIFY(!cue.hasOsc() && c.needsMidi() && cue.http.size() == 1);
+        c.undo(); QVERIFY(c.project.show.markers.front().hasOsc());
+    }
     void heldAndAsyncPlaybackLocks() {
         Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true);
         c.replace(demoProject());

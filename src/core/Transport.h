@@ -26,7 +26,7 @@ class Transport {
 public:
     static constexpr int fadeFrames = 120; // 2.5 ms de-click ramps for cut and mid-source voices.
     ~Transport();
-    // The device and both cue consumers MUST be stopped before configure.
+    // The device and all cue consumers MUST be stopped before configure.
     // The Show remains immutable until the device is closed.
     void configure(std::shared_ptr<const Show> show, Frame position = 0);
     bool command(Command command) noexcept {
@@ -58,6 +58,8 @@ public:
     bool takeMidi(CueEvent& event) noexcept { return midi_.pop(event); }
     bool takeHttp(CueEvent& event) noexcept { return http_.pop(event); }
     bool takeHttpOverflow() noexcept { return httpOverflow_.exchange(false); }
+    bool takeOsc(CueEvent& event) noexcept { return osc_.pop(event); }
+    bool takeOscOverflow() noexcept { return oscOverflow_.exchange(false); }
     Frame position() const noexcept { return publishedPosition_.load(std::memory_order_acquire); }
     State state() const noexcept { return publishedState_.load(std::memory_order_acquire); }
     int heldMarker() const noexcept { return publishedMarker_.load(); }
@@ -115,8 +117,8 @@ private:
     std::atomic<LateAudio> lateAudio_{LateAudio::Freeze};
     std::atomic<bool> armed_{false};
     Queue<Command, 128> commands_;
-    DynamicQueue<CueEvent> midi_, http_;
-    std::atomic<bool> httpOverflow_{false};
+    DynamicQueue<CueEvent> midi_, http_, osc_;
+    std::atomic<bool> httpOverflow_{false}, oscOverflow_{false};
     // Resume cues of a hold that Play released, sent with the first frame that actually renders.
     std::size_t resumeBegin_ = 0, resumeEnd_ = 0;
     Frame position_ = 0, sinceSeek_ = seekGrace; // Device frames rendered since the last seek, up to seekGrace.

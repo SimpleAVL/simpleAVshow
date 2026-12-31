@@ -21,6 +21,7 @@ class MediaPool;
 class SourceMonitor;
 class MidiMessageEditor;
 class HttpCueEditor;
+class OscCueEditor;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -85,6 +86,7 @@ private:
     unsigned routingChannels_ = 0;
     MidiMessageEditor* midiEditor_ = nullptr;
     HttpCueEditor* httpEditor_ = nullptr;
+    OscCueEditor* oscEditor_ = nullptr;
     QPushButton* midiTest_ = nullptr;
     QLabel* midiDestination_ = nullptr;
     QLabel* inspectorTitle_ = nullptr;
@@ -147,7 +149,9 @@ private:
     void showUpdate();
     // Playback or Show mode, possibly started from the phone, closes the dialog so Space reaches the transport.
     void closeWhenLive(QDialog& dialog);
-    void outputSettings(bool focusSimpleAUHost = false);
+    enum class OutputSection { General, SimpleAUHost, GrandMA3 };
+    void outputSettings() { showOutputs(OutputSection::General); }
+    void showOutputs(OutputSection focus);
     void openOutput(int screen, bool confirmEditorCover = true);
     void closeOutput();
     void confirmCloseOutput();

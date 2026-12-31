@@ -1,19 +1,19 @@
-# 4. Cues, MIDI and HTTP
+# 4. Cues, MIDI, HTTP and OSC
 
 [Manual contents](README.md) · Previous: [3. Audio and outputs](audio-and-outputs.md) · Next: [5. Running a show](running-a-show.md)
 
-A cue can pause for a performer, send MIDI, send HTTP requests with JSON bodies, or do all three. For example, a single **Continue** can switch a keyboard to Program 5 and set SimpleAUHost to F♯ minor.
+A cue can pause for a performer and trigger any combination of MIDI, HTTP and OSC. A single **Continue** can switch a keyboard to Program 5, set SimpleAUHost to F♯ minor and jump to cue 4.5 in sequence 6 on grandMA3.
 
-![The first demo hold sends Program 5 on channel 1 and sets SimpleAUHost to F♯ minor after Continue](screenshots/06-midi-cue.png)
+![The first demo hold edited to send MIDI, a SimpleAUHost key change and a grandMA3 lighting cue after Continue](screenshots/06-midi-cue.png)
 
 ## Create a hold or timed cue
 
 1. Click **Stop All** and leave **Show mode**. Position the playhead and click **+ Cue** above the timeline.
 2. Give the cue a name the operator can act on, such as *Wait for the actor*. Adjust **Time** in seconds or `HH:MM:SS:FF`.
 3. Leave **Hold until Space** checked to wait for **Space** or **Continue**. Uncheck it to send the cue without stopping playback.
-4. Choose **Send** once for both outputs. Under **MIDI**, pick an **Action**. Under **HTTP**, choose **Custom JSON** or **SimpleAUHost**. Scroll down in the inspector if needed.
+4. Choose **Send** once for all outputs. Scroll down the inspector to choose a [MIDI action](#build-midi-messages-with-the-guided-editor), [SimpleAUHost](#control-simpleauhost), [custom JSON](#send-custom-json), [grandMA3](#trigger-grandma3) or [custom OSC](#send-custom-osc).
 
-Leave **MIDI → No message** for an HTTP-only cue. It needs no MIDI port. **HTTP → No request** leaves MIDI unchanged. With both outputs off, the cue is a hold or a bookmark.
+Each output is independent. Choose **No message** under MIDI or OSC, or **No request** under HTTP, to clear that output. An OSC-only or HTTP-only show needs no MIDI port. With all outputs off, the cue is a hold or a bookmark.
 
 Checkboxes and dropdowns save to the cue immediately. Press **Enter** or leave a single-line field to commit typed values. In **JSON body**, **Enter** inserts a line break and **Tab** leaves the field. **Play**, **Save** and **Export** also commit valid edits. Each change can be undone.
 
@@ -35,11 +35,49 @@ Checkboxes and dropdowns save to the cue immediately. Press **Enter** or leave a
 | **At this cue** | Fires once on arrival, right before holding. | Fires once as playback crosses the cue. |
 | **After continuing the hold** | Fires once when the operator presses **Continue**. | Not available (timed cues always fire on arrival). |
 
-Both outputs are scheduled at the same show frame. MIDI and HTTP run independently. The time each device takes to respond can differ.
+SimpleAVShow schedules all three outputs at the same show frame. Each runs independently, so a slow HTTP response won't hold up the lighting cue. The time each device takes to respond can differ.
 
 - **Seeking alone sends nothing.** If you land on a cue while stopped, pressing **Play** fires its arrival actions. A seek during playback continues playing from the new position. Going back rearms cues for another pass.
 - **Cues at the same time form a group.** All arrival actions fire, any hold in the group pauses the show, and **Continue** triggers the group's remaining actions.
 - **Stop All** cancels pending requests and future cues. It cannot reverse a message or request that a receiver has already acted on.
+
+---
+
+## Trigger grandMA3
+
+1. On the console or grandMA3 onPC, open **In & Out → OSC**. Turn on **Enable Input**. On the receiving line, select **UDP** and set **Receive Command** to **Yes**. This setting is independent of **Receive**. Check the interface, port and prefix. Use a trusted show network because this input can execute console commands. See [MA Lighting's OSC settings](https://help.malighting.com/grandMA3/2.5/HTML/remote_inputs_osc.html).
+2. In the SimpleAVShow cue inspector choose **OSC → grandMA3 · Goto cue**, then **Console…**. This opens **Outputs → grandMA3 · OSC**.
+3. Enter the console's IP address and UDP port. The defaults are `127.0.0.1` for onPC on this computer and port `8000`. Leave **Prefix** empty for `/cmd`. If the receiving line uses `gma3`, enter `gma3` to send to `/gma3/cmd`. Click **Apply connection** after changes, then close Outputs.
+4. Enter **Cue** and **Sequence**. Cue numbers can range from `0.001` to `999999.999`. Use a decimal point and up to three decimal places. Sequence is a positive whole number. Check the preview below the fields.
+5. When it's safe to change the lights, click **Test OSC**. Check the active cue on the console. To rehearse the timing, play from just before the cue and press **Continue** if you chose **After continuing the hold**.
+
+![grandMA3 settings with an example console IP address, port 8000 and prefix gma3](screenshots/06-grandma3.png)
+
+For cue `4.5` in sequence `6`, the preset sends one string argument, `Goto Cue 4.5 Sequence 6`. The console uses the specified sequence even if a different one is selected. See MA Lighting's [OSC setup](https://help.malighting.com/grandMA3/2.5/HTML/osc_qlab.html), [cue numbers](https://help.malighting.com/grandMA3/2.4/HTML/cue_store.html) and [playback syntax](https://help.malighting.com/grandMA3/2.5/HTML/cue_playback.html).
+
+![grandMA3 preset showing cue 4.5, sequence 6 and the outgoing command](screenshots/06-osc-goto.png)
+
+The cue and sequence travel with the show. The IP address, port and prefix apply to every grandMA3 preset on this computer. Set them once when you move to another machine or venue.
+
+## Send custom OSC
+
+Choose **OSC → Custom OSC**. Enter the receiver's numeric **IP address**, **UDP port** and **Address**. Use one literal OSC path starting with `/`, such as `/scene/go`. Leave **Arguments** blank for an address-only trigger or separate values with spaces. The preview shows the [OSC type tags](https://opensoundcontrol.stanford.edu/spec-1_0.html).
+
+| Arguments | What the receiver gets |
+| --- | --- |
+| `7` | One 32-bit integer (`,i`) |
+| `1.0` | One 32-bit float (`,f`) |
+| `"Front wash"` | One string (`,s`). Use double quotes around text. |
+| `7 0.5 "Front wash"` | An integer, a float and a string (`,ifs`) |
+| `true false` | Two boolean tags (`,TF`) if supported by the receiver |
+
+![Custom OSC address and mixed arguments with the resulting type tags](screenshots/06-osc-custom.png)
+
+One cue sends one OSC message. For more messages at the same time, place multiple cues at the same position. UDP can lose or reorder packets. SimpleAVShow sends each message once without retries. A successful send confirms only that the local system accepted the packet.
+
+**Test OSC sends the real message** with playback stopped and Show mode off. It leaves MIDI, HTTP and the playhead alone. Invalid entries disable testing. Until you correct them, playback keeps the last saved OSC action shown in **Cues**.
+
+**Check shared shows before playing.** Custom OSC destinations and arguments are stored in the show and visible to connected agents. Opening a show, editing a cue and running preflight send no OSC messages.
 
 ---
 
@@ -92,9 +130,9 @@ An incomplete URL or invalid JSON disables **Test HTTP**. Correct the inline war
 
 ### Test and troubleshoot HTTP
 
-With playback stopped and Show mode off, **Test HTTP** sends the cue's entire HTTP sequence immediately. **Test MIDI** sends only the MIDI message. Both tests can change real equipment. Neither moves the playhead.
+With playback stopped and Show mode off, **Test HTTP** sends the cue's entire HTTP sequence immediately. It leaves MIDI, OSC and the playhead alone.
 
-Each request needs a 2xx response before the next request in that cue can run. A network error, redirect, non-2xx response or three-second timeout ends that sequence and reports the problem in the status bar. Playback and MIDI keep going. SimpleAVShow does not follow redirects or schedule retries. Check the receiver's state before testing again.
+Each request needs a 2xx response before the next request in that cue can run. A network error, redirect, non-2xx response or three-second timeout ends that sequence and reports the problem in the status bar. Playback, MIDI and OSC keep going. SimpleAVShow does not follow redirects or schedule retries. Check the receiver's state before testing again.
 
 > **Review shared shows before pressing Play.** Connected agents can read custom URLs and JSON bodies saved in the project. Keep secrets out of shows. A literal `127.0.0.1` always refers to the computer playing the show. SimpleAUHost presets use its configured connection.
 
@@ -120,7 +158,7 @@ Choose an **Action**, fill in the fields that appear, and review the plain-Engli
 
 | Action | Fields & notes |
 | --- | --- |
-| **No message** | Disables MIDI. HTTP stays available. |
+| **No message** | Disables MIDI. HTTP and OSC stay available. |
 | **Play a note** | Channel `1–16`, Note `0–127`, Velocity `1–127` (`0` means note-off). |
 | **Stop a note** | Match the Channel and Note of the earlier Note On; Release velocity `0–127`. |
 | **Change a control (CC)** | Channel, named or numbered Control `0–127` (includes Volume, Pan, Expression, Sustain, and All notes off), Value `0–127`. |

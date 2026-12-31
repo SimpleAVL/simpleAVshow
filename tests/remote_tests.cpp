@@ -96,25 +96,32 @@ private slots:
         QVERIFY(c.transport.state() != State::Held && c.transport.state() != State::Playing);
         c.busy = true; QCOMPARE(server.command("stop"), false); c.busy = false;
     }
-    void cueListShowsBothOutputsWithoutSendingRequestDetails() {
+    void cueListShowsOutputsWithoutSendingRequestDetails() {
         Controller c; RemoteServer server(c);
         auto p = newProject();
         p.show.markers = {{"cue", "Ready", 0, true, CueTiming::Resume, {0xc0, 4}}};
         c.replace(p);
         const auto before = server.cues();
         QCOMPARE(before["cues"].toArray().at(0).toObject()["http"].toBool(true), false);
+        QCOMPARE(before["cues"].toArray().at(0).toObject()["osc"].toBool(true), false);
         QVERIFY(c.edit([](Project& next) {
             next.show.markers[0].http = {{"POST", "https://receiver.example/cue", R"({"scene":"PrivateScene"})"}};
         }));
+        const auto withHttp = server.cues();
+        QVERIFY(c.edit([](Project& next) {
+            next.show.markers[0].osc = OscMessage{"192.0.2.35", 8000, "/private/osc", "5"};
+        }));
         const auto after = server.cues();
+        QVERIFY(withHttp["revision"] != after["revision"]);
         QVERIFY(before["revision"] != after["revision"]);
         const auto cue = after["cues"].toArray().at(0).toObject();
-        QVERIFY(cue["midi"].toBool() && cue["http"].toBool());
+        QVERIFY(cue["midi"].toBool() && cue["http"].toBool() && cue["osc"].toBool());
         const auto json = QJsonDocument(after).toJson();
         QVERIFY(!json.contains("receiver.example") && !json.contains("PrivateScene"));
-        QVERIFY(c.edit([](Project& next) { next.show.markers[0].message.clear(); }));
+        QVERIFY(!json.contains("192.0.2.35") && !json.contains("/private/osc"));
+        QVERIFY(c.edit([](Project& next) { next.show.markers[0].message.clear(); next.show.markers[0].osc = {}; }));
         const auto httpOnly = server.cues()["cues"].toArray().at(0).toObject();
-        QVERIFY(!httpOnly["midi"].toBool(true) && httpOnly["http"].toBool());
+        QVERIFY(!httpOnly["midi"].toBool(true) && httpOnly["http"].toBool() && !httpOnly["osc"].toBool(true));
     }
     void cueNavigation() {
         Controller c; RemoteServer server(c); QVERIFY(server.start(0));

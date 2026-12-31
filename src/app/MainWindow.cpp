@@ -3,6 +3,7 @@
 #include "app/SourceMonitor.h"
 #include "app/AgentChatPanel.h"
 #include "app/HttpCueEditor.h"
+#include "app/OscCueEditor.h"
 #include "app/SimpleAUHostSettings.h"
 #include "app/MidiMessageEditor.h"
 #include "app/Theme.h"
@@ -328,7 +329,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
             "Space: play / pause / resume a hold (outside text fields).\nEscape: Stop All, including async audio and video (press twice in Show mode).\nDelete: delete the selected clip or marker.\n\n"
             "Select a file in Media to preview it in Source. Check the output, then press Enter in the list to play or pause it.\nDrag it onto a compatible track or double-click to place it at the playhead.\n"
             "Drag a clip to move, or drag its edges to trim. Click the ruler to seek.\nAdd tracks with + Track and drag a track header to reorder it (Alt+Up / Alt+Down).\nUse the inspector to edit routing, cues, transformations, and automation.\n\n"
-            "Holds and manual pauses leave running async audio and video playing.\nA seek inside an active async clip preserves its source position.\nA seek outside that clip stops it. Seeking alone sends neither MIDI nor HTTP.\n\n"
+            "Holds and manual pauses leave running async audio and video playing.\nA seek inside an active async clip preserves its source position.\nA seek outside that clip stops it. Seeking alone sends no cues.\n\n"
             "Guide and Click outputs start disconnected. Route them in the track inspector.\nShow mode locks editing and timeline seeks. Use Stop All before editing.\n"
             "At the end of the project, playback and async media stop.\n\nRehearse the full show on the show machine before a performance.");
     });
@@ -424,7 +425,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     auto* lower = new QWidget; auto* lowerLayout = new QVBoxLayout(lower); lowerLayout->setContentsMargins(0, 0, 0, 0); lowerLayout->setSpacing(0);
     auto* tools = new QWidget; auto* toolLayout = new QHBoxLayout(tools); toolLayout->setContentsMargins(10, 5, 10, 5); toolLayout->setSpacing(4);
     auto* hold = button(" Cue", toolLayout); hold->setObjectName("addCueButton"); theme::setRole(hold, "ghost");
-    hold->setIcon(theme::icon(theme::Icon::Plus)); hold->setToolTip("Add a hold, MIDI or HTTP cue at the playhead");
+    hold->setIcon(theme::icon(theme::Icon::Plus)); hold->setToolTip("Add a hold, MIDI, HTTP or OSC cue at the playhead");
     connect(hold, &QPushButton::clicked, this, &MainWindow::addMarker);
     auto* text = button(" Text", toolLayout); text->setObjectName("addTextButton"); theme::setRole(text, "ghost");
     text->setIcon(theme::icon(theme::Icon::Plus)); text->setToolTip("Add a text clip at the playhead on a picture track");
@@ -631,7 +632,7 @@ void MainWindow::buildInspector() {
     auto* midiButtons = new QHBoxLayout; midiButtons->setSpacing(4);
     midiDestination_ = new QLabel; midiDestination_->setWordWrap(true); midiDestination_->setProperty("tone", "muted"); midiButtons->addWidget(midiDestination_, 1);
     midiTest_ = button("Test MIDI", midiButtons); midiTest_->setObjectName("testMidiMessage"); theme::setRole(midiTest_, "ghost");
-    midiTest_->setToolTip("Send only the MIDI message now, without sending HTTP or moving the playhead.");
+    midiTest_->setToolTip("Send only the MIDI message now without moving the playhead.");
     connect(midiTest_, &QPushButton::clicked, this, [this] {
         std::vector<unsigned char> bytes; QString error;
         if (!midiEditor_->message(bytes, error)) { c_.report(error); return; }
@@ -651,7 +652,7 @@ void MainWindow::buildInspector() {
     auto updateHost = [this] { httpEditor_->setSimpleAUHost(c_.simpleAUHost().url, c_.simpleAUHost().error()); };
     updateHost();
     connect(&c_, &Controller::simpleAUHostChanged, this, updateHost);
-    connect(httpEditor_, &HttpCueEditor::hostSettingsRequested, this, [this] { outputSettings(true); });
+    connect(httpEditor_, &HttpCueEditor::hostSettingsRequested, this, [this] { showOutputs(OutputSection::SimpleAUHost); });
     connect(httpEditor_, &HttpCueEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(httpEditor_); } });
     connect(httpEditor_, &HttpCueEditor::editingFinished, this, &MainWindow::commitInspector);
     connect(httpEditor_, &HttpCueEditor::testRequested, this, [this] {
@@ -659,9 +660,19 @@ void MainWindow::buildInspector() {
         commitInspector();
         c_.testHttp(httpEditor_->requests());
     });
+    oscEditor_ = new OscCueEditor; cueLayout->addWidget(oscEditor_);
+    oscEditor_->setConsole(c_.grandMA3());
+    connect(&c_, &Controller::grandMA3Changed, this, [this] { oscEditor_->setConsole(c_.grandMA3()); });
+    connect(oscEditor_, &OscCueEditor::consoleSettingsRequested, this, [this] { showOutputs(OutputSection::GrandMA3); });
+    connect(oscEditor_, &OscCueEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(oscEditor_); } });
+    connect(oscEditor_, &OscCueEditor::editingFinished, this, &MainWindow::commitInspector);
+    connect(oscEditor_, &OscCueEditor::testRequested, this, [this] {
+        commitInspector();
+        c_.testOsc(oscEditor_->action());
+    });
     connect(markerHold_, &QCheckBox::toggled, this, [this](bool hold) {
         if (!hold) cueTiming_->setCurrentIndex(0);
-        cueTiming_->setEnabled(hold); cueTiming_->setToolTip(hold ? "MIDI and HTTP share this timing." : "Timed cues send MIDI and HTTP on arrival.");
+        cueTiming_->setEnabled(hold); cueTiming_->setToolTip(hold ? "MIDI, HTTP and OSC share this timing." : "Timed cues send all outputs on arrival.");
     });
     cueLayout->addStretch(); inspector_->addWidget(cuePage);
     auto* pane = new QWidget; pane->setObjectName("pane"); pane->setAttribute(Qt::WA_StyledBackground); auto* paneLayout = new QVBoxLayout(pane);
@@ -704,6 +715,7 @@ void MainWindow::refresh() {
         QString text = (m->hold ? "Ⅱ  " : "◆  ") + QString::fromStdString(m->name) + "\n" + timecode(m->time, c_.project.fps);
         if (!m->message.empty()) text += "  ·  " + midiSummary(m->message);
         if (!m->http.empty()) text += "\n" + httpSummary(m->http);
+        if (m->hasOsc()) text += "\n" + osc::summary(m->osc);
         auto* item = new QListWidgetItem(text, cues_);
         item->setData(Qt::UserRole, QString::fromStdString(m->id));
     }
@@ -747,7 +759,7 @@ void MainWindow::updatePlayback() {
     updateRoutingPresets();
     const bool outputsAvailable = !c_.showMode && !c_.busy;
     const QString outputsTip = c_.showMode ? "Leave show mode to open Outputs" : c_.busy ? "Wait for media preparation to finish" :
-        "Inspect outputs or choose the program display; stop all playback before changing audio or MIDI connections";
+        "Inspect outputs or choose the program display. Stop all playback before changing connections.";
     const bool midiMissing = c_.needsMidi() && !c_.midi.connected() && c_.midiDestination().isEmpty();
     outputsButton_->setEnabled(outputsAvailable);
     setDot(outputsButton_, midiMissing ? theme::warning : c_.device.running() ? theme::success : QColor());
@@ -830,7 +842,7 @@ void MainWindow::updateInspector() {
     commitInspector();
     refreshing_ = true; inspectorDirty_ = false; touched_.clear();
     inspectedClip_ = selectedClip() ? selectedClip()->id : std::string(); inspectedMarker_ = !selectedClip() && selectedMarker() ? selectedMarker()->id : std::string();
-    if (inspectedMarker_.empty()) httpEditor_->setRequests({}, {});
+    if (inspectedMarker_.empty()) { httpEditor_->setRequests({}, {}); oscEditor_->setAction({}, {}); }
     inspectedTrack_ = timeline_->selectedTrack;
     moveTrackUp_->setEnabled(inspectedTrack_ > 0);
     moveTrackDown_->setEnabled(inspectedTrack_ + 1 < static_cast<int>(c_.project.show.tracks.size()));
@@ -863,9 +875,10 @@ void MainWindow::updateInspector() {
         inspector_->setCurrentIndex(2); markerName_->setText(QString::fromStdString(marker->name)); markerTime_->setValue(seconds(marker->time)); markerHold_->setChecked(marker->hold);
         cueTiming_->setCurrentIndex(!marker->hold || marker->timing == CueTiming::Arrival ? 0 : 1);
         cueTiming_->setEnabled(marker->hold);
-        cueTiming_->setToolTip(marker->hold ? "MIDI and HTTP share this timing." : "Timed cues send MIDI and HTTP on arrival.");
+        cueTiming_->setToolTip(marker->hold ? "MIDI, HTTP and OSC share this timing." : "Timed cues send all outputs on arrival.");
         midiEditor_->setMessage(marker->message);
         httpEditor_->setRequests(marker->id, marker->http);
+        oscEditor_->setAction(marker->id, marker->osc);
     } else {
         inspector_->setCurrentIndex(0); const auto& track = c_.project.show.tracks[timeline_->selectedTrack];
         heading(kindColor(track), QString::fromStdString(track.name), track.visual ? (track.async ? "Async picture track" : "Picture track") : track.async ? "Async audio track" : "Audio track");
@@ -968,6 +981,14 @@ void MainWindow::applyMarker() {
         else {
             if (!error.isEmpty()) error += " ";
             error += problem + " HTTP changes were not saved.";
+        }
+    }
+    if (use(oscEditor_)) {
+        const auto problem = oscEditor_->error();
+        if (problem.isEmpty()) edited.osc = oscEditor_->action();
+        else {
+            if (!error.isEmpty()) error += " ";
+            error += problem + " OSC changes were not saved.";
         }
     }
     if (edited != *marker)
@@ -1317,7 +1338,7 @@ void MainWindow::projectSettings() {
             c_.report("Duration kept at the end of the last clip or cue; trim or move them to shorten the show");
     }
 }
-void MainWindow::outputSettings(bool focusSimpleAUHost) {
+void MainWindow::showOutputs(OutputSection focus) {
     if (c_.showMode || c_.busy) { c_.report(c_.showMode ? "Leave show mode to open Outputs" : "Wait for media preparation to finish"); return; }
     QDialog dialog(this); dialog.setObjectName("outputSettingsDialog"); dialog.setWindowTitle("Outputs"); dialog.setMinimumWidth(580);
     auto* outer = new QVBoxLayout(&dialog);
@@ -1458,9 +1479,12 @@ void MainWindow::outputSettings(bool focusSimpleAUHost) {
     auto* displayClose = button("Close program output"); displayForm->addRow(displayClose); connect(displayClose, &QPushButton::clicked, this, &MainWindow::closeOutput);
     auto* host = new SimpleAUHostSettings(c_);
     layout->addWidget(host);
-    if (focusSimpleAUHost) QTimer::singleShot(0, &dialog, [scroll, host] {
-        host->setFocus();
-        scroll->ensureWidgetVisible(host);
+    auto* console = grandMA3Settings(c_);
+    layout->addWidget(console);
+    if (focus != OutputSection::General) QTimer::singleShot(0, &dialog, [scroll, host, console, focus] {
+        auto* section = focus == OutputSection::GrandMA3 ? console : host;
+        section->setFocus();
+        scroll->ensureWidgetVisible(section);
     });
     auto* feedback = new QLabel; feedback->setWordWrap(true); feedback->setStyleSheet(QString("color: %1;").arg(theme::css(theme::warning))); outer->addWidget(feedback);
     connect(&c_, &Controller::message, &dialog, [feedback](const QString& text) { feedback->setText(text); });
@@ -1474,8 +1498,8 @@ void MainWindow::outputSettings(bool focusSimpleAUHost) {
             refreshDevices(); refreshMidi(); channels->setValue(requestedChannels);
         }
         wasEditable = editable;
-        const QString reason = editable ? QString() : "Use Stop All before changing audio, MIDI or SimpleAUHost connections.";
-        for (QWidget* control : std::initializer_list<QWidget*>{api, devices, channels, buffer, sources, midiPort, midiConnect, refreshPorts, host}) {
+        const QString reason = editable ? QString() : "Use Stop All before changing audio, MIDI, SimpleAUHost or grandMA3 connections.";
+        for (QWidget* control : std::initializer_list<QWidget*>{api, devices, channels, buffer, sources, midiPort, midiConnect, refreshPorts, host, console}) {
             // The lock reason replaces a control's own guidance only while locked.
             if (!control->property("guidance").isValid()) control->setProperty("guidance", control->toolTip());
             control->setEnabled(editable); control->setToolTip(editable ? control->property("guidance").toString() : reason);
@@ -1487,7 +1511,7 @@ void MainWindow::outputSettings(bool focusSimpleAUHost) {
         const QString state = c_.transport.state() == State::Held ? "Held at a stop marker." : c_.transport.state() == State::Playing ? "Playback is running." : "Async audio or video is still running.";
         connectionStatus->setText(editable ?
             (c_.device.running() ? "Audio: " + c_.audioName : "Audio: automatic on Play") + "\n" +
-            (c_.midi.connected() ? "MIDI: " + c_.midi.name() : c_.needsMidi() ? "MIDI: choose a destination for this show's cues" : "MIDI: not needed for this show") : state + " Audio, MIDI and SimpleAUHost connections are locked. Use Stop All to silence audio and unlock them.");
+            (c_.midi.connected() ? "MIDI: " + c_.midi.name() : c_.needsMidi() ? "MIDI: choose a destination for this show's cues" : "MIDI: not needed for this show") : state + " Audio, MIDI, SimpleAUHost and grandMA3 connections are locked. Use Stop All to silence audio and unlock them.");
         displayOpen->setEnabled(displays->count() > 0);
     };
     connect(&c_, &Controller::tick, &dialog, updateConnections);

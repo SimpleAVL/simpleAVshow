@@ -16,7 +16,7 @@ Understanding the difference between a **working project** and a **portable pack
 
 Before saving or exporting:
 - Click **Stop All**, leave **Show mode**, and wait for any media preparation to finish.
-- Click **Apply curve** if you have uncommitted edits in the inspector's automation table. Saving or exporting automatically stores valid pending text, numbers and cue edits, including MIDI messages and HTTP requests.
+- Click **Apply curve** if you have uncommitted edits in the inspector's automation table. Saving or exporting automatically stores valid pending text, numbers and cue edits, including MIDI messages, HTTP requests and OSC actions.
 
 ---
 
@@ -67,7 +67,8 @@ Open a `.savpack` via **File → Open…** or by dragging it onto the editor win
 > **Important:** An opened `.savpack` runs from a **temporary folder** and **does not autosave** until you perform your first normal **File → Save** (which creates a permanent `.savshow` + `.media/` folder on disk). Always save a permanent copy right after opening a package on the show machine.
 
 After opening on a new computer:
-- **Review HTTP destinations and version compatibility:** Custom URLs and JSON bodies are stored as plain text in the project, backups, and packages. Keep credentials out of them. Check each receiver on the show computer, especially local addresses such as `127.0.0.1`. Older versions can drop newer fields when re-saving a show (versions before 1.3.0 can drop HTTP cues; versions before 1.4.0 can drop media bins and loop crossfades).
+- **Review HTTP and OSC destinations before playing.** Custom URLs, JSON bodies, OSC destinations and arguments are stored as plain text in the project, backups and packages. Keep credentials out of them. Check each receiver on the show computer, especially local addresses such as `127.0.0.1`. Older versions can drop newer fields when re-saving a show (versions before 1.3.0 can drop HTTP cues; versions before 1.4.0 can drop media bins and loop crossfades). If the cue inspector has no OSC section, saving in that version can remove OSC actions.
+- **Check grandMA3 on the new computer.** [Set the console IP, UDP port and prefix](cues-and-midi.md#trigger-grandma3) in Outputs. The preset stores the cue and sequence in the show.
 - **Check SimpleAUHost on the new computer.** Presets travel with the show. Configure the [host URL and token](cues-and-midi.md#control-simpleauhost) in **Outputs** on each computer. The default is the local Mac.
 - **Re-select hardware in Outputs:** Track routing travels inside the package, but audio driver/interface, MIDI destination, and audience display are per-computer settings. Reconfigure and physically verify all three.
 - **Check titles:** Text renders with the new computer's system Arial font, so review framing and line wraps in **Program**.

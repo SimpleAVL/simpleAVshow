@@ -113,6 +113,7 @@ struct Controller::ClipVideoReader {
 
 Controller::Controller(QObject* parent) : QObject(parent), project(newProject()), device(transport) {
     connect(&http_, &HttpOutput::message, this, &Controller::report);
+    connect(&osc_, &OscOutput::message, this, &Controller::report);
     midiName_ = QSettings().value("midi/port").toString();
     transport.setLateAudio(QSettings().value("audio/late").toString() == "gap" ? LateAudio::Gap : LateAudio::Freeze);
     sav::setAudioPreparation(QSettings().value("audio/sources").toString() == "prepared" ? AudioPreparation::Prepared : AudioPreparation::Stream);
@@ -145,6 +146,7 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
             stopAll(); report("MIDI event queue overflow. Playback is stopped; inspect the project.");
         }
         if (transport.takeHttpOverflow()) report("HTTP queue full. Some HTTP cues were skipped.");
+        if (transport.takeOscOverflow()) report("OSC queue full. Some OSC cues were skipped.");
         if (transport.audioReadFailed() && transport.state() != State::Stopped) {
             stopAll(); report("Audio source changed or could not be read. Playback is stopped; restore missing media and press Play to retry, or reopen the project to rebuild changed caches."); playbackProblem = status;
         }
@@ -204,7 +206,7 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
     }); autosave_.start();
 }
 Controller::~Controller() {
-    timer_.stop(); http_.stop(); stopMidiThread(); device.close();
+    timer_.stop(); osc_.stop(); http_.stop(); stopMidiThread(); device.close();
 }
 void Controller::report(QString text) { status = text; emit message(text); }
 QString Controller::untitledAutosavePath() {
@@ -331,7 +333,10 @@ void Controller::replace(Project next, QString projectPath, bool markDirty, QStr
     recoveredAutosavePath_.clear();
     undo_.clear(); redo_.clear(); ++projectRevision_; ++historyEpoch_; ++showEpoch_;
     if (arm(0)) {
-        if (project.show.httpCueCount()) readyMessage.prepend("Review HTTP destinations in Cues before pressing Play. ");
+        QStringList outputs;
+        if (project.show.httpCueCount()) outputs << "HTTP";
+        if (project.show.oscCueCount()) outputs << "OSC";
+        if (!outputs.isEmpty()) readyMessage.prepend("Review " + outputs.join(" and ") + " destinations in Cues before pressing Play. ");
         report(readyMessage.isEmpty() ? "Project ready. Space plays or pauses; Stop All stops async audio and video." : readyMessage.trimmed());
     }
     emit changed();
@@ -363,7 +368,7 @@ bool Controller::arm(std::optional<Frame> position) {
         armProblem_.clear(); return true;
     } catch (const std::exception& e) {
         // The previous snapshot goes too, so nothing (a MIDI consumer started from Outputs) acts on it.
-        http_.stop(); stopMidiThread(); device.close(); configured_ = false; transport.disarm(); armed_.reset();
+        osc_.stop(); http_.stop(); stopMidiThread(); device.close(); configured_ = false; transport.disarm(); armed_.reset();
         commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear();
         armFailed_ = true;
         report("Playback could not be prepared: " + QString::fromUtf8(e.what()) + ". Press Play to try again.");
@@ -371,6 +376,7 @@ bool Controller::arm(std::optional<Frame> position) {
     }
 }
 void Controller::armOrThrow(std::optional<Frame> position) {
+    osc_.stop();
     http_.stop();
     stopMidiThread();
     // The callback must be stopped before configure; a healthy stream only pauses.
@@ -414,6 +420,7 @@ void Controller::armOrThrow(std::optional<Frame> position) {
         stall_.restart();
     }
     http_.arm(armed_);
+    osc_.arm(*armed_, console_);
     startMidiThread();
 }
 void Controller::startMidiThread() {
@@ -792,6 +799,9 @@ QStringList Controller::preflight(bool probeHardware) {
     if (std::any_of(project.show.markers.begin(), project.show.markers.end(), [](const Marker& m) { return tune::usesConnection(m.http); })) {
         if (const auto error = simpleAUHost().error(); !error.isEmpty()) problems << error;
     }
+    if (std::any_of(project.show.markers.begin(), project.show.markers.end(), [](const Marker& m) { return std::holds_alternative<GrandMA3Goto>(m.osc); })) {
+        if (const auto error = console_.error(); !error.isEmpty()) problems << error + " Check Outputs.";
+    }
     if (needsMidi() && !midi.connected()) {
         const QString remembered = QSettings().value("midi/port").toString();
         if (remembered.isEmpty()) problems << "MIDI cues need a destination. Choose one in Outputs.";
@@ -1043,6 +1053,25 @@ bool Controller::testHttp(const std::vector<HttpRequest>& requests) {
     }
     if (!http_.test(requests)) { report("Wait for queued HTTP tests to finish."); return false; }
     report("HTTP test queued.");
+    return true;
+}
+bool Controller::testOsc(const OscAction& action) {
+    if (!canEdit()) return false;
+    if (const auto error = OscOutput::test(action, console_); !error.isEmpty()) { report(error); return false; }
+    report("OSC test sent. UDP does not confirm delivery. Check the receiver.");
+    return true;
+}
+bool Controller::configureGrandMA3(const osc::Console& console) {
+    if (!canEdit()) return false;
+    if (const auto error = osc::saveConsole(console); !error.isEmpty()) { report(error); return false; }
+    osc_.stop();
+    // A queued cue for the previous console must never reach its replacement.
+    CueEvent old;
+    while (transport.takeOsc(old)) {}
+    console_ = console;
+    if (armed_) osc_.arm(*armed_, console_);
+    emit grandMA3Changed();
+    report("grandMA3 connection applied.");
     return true;
 }
 bool Controller::configureSimpleAUHost(const tune::Connection& connection) {
