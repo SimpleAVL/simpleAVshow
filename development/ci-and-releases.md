@@ -26,6 +26,11 @@ Packaging runs only on version tags or manual runs. Actions packages and preview
 
 Packages contain the app, its runtime libraries, `packaging/README.txt`, the repository `README.md`, `LICENSE`, third-party notices collected by [packaging/collect_licenses.py](../packaging/collect_licenses.py), and the whole `docs/` folder (the user manual).
 
+Windows has two packages built from the same staged folder:
+
+- `SimpleAVShow-windows-x86_64-setup.exe` is an [Inno Setup](https://jrsoftware.org/isinfo.php) installer ([packaging/simpleavshow.iss](../packaging/simpleavshow.iss)), compiled with the version on the runner image. It installs per user, without administrator rights. CI installs, updates, and removes it with [packaging/test_installer.ps1](../packaging/test_installer.ps1). Never change its `AppId`: updates find the existing installation by it.
+- `SimpleAVShow-windows-x86_64-portable.zip` adds `SimpleAVShow.exe` in the root, a small starter ([packaging/portable_launcher.cpp](../packaging/portable_launcher.cpp)) for `bin/simpleavshow.exe`.
+
 ## Releasing
 
 1. Bump the version in `CMakeLists.txt`, `vcpkg.json`, and the first line of `packaging/README.txt`.
@@ -43,9 +48,11 @@ The tag runs the full build. After every build and test passes, the `release` jo
 - checks the tag against the project version (`vX.Y.Z`, or `vX.Y.Z-suffix` for a prerelease of it) and the version named in `packaging/README.txt`
 - publishes the macOS, Windows, and Linux packages with a source archive, `SHA256SUMS.txt`, and the release notes
 
-0.x versions and suffixed tags are marked as prereleases. Re-running the job for an existing release replaces its assets and notes.
+The app offers a release as an update when it is GitHub's *latest* release, its tag is a plain `vX.Y.Z`, and the version is higher than the running one. It shows the release notes up to the `## Downloads` heading, so keep that heading. The setup program's name is part of the update protocol: installed copies look for `SimpleAVShow-windows-x86_64-setup.exe` and verify it against the SHA-256 digest GitHub lists for the asset. Without either, they link to the release page instead.
 
-Code signing and notarization are not configured; macOS packages are signed ad-hoc.
+0.x versions and suffixed tags are marked as prereleases and are never offered as updates. Re-running the job for an existing release replaces its assets and notes.
+
+Code signing and notarization are not configured; macOS packages are signed ad-hoc. Updates are protected by HTTPS to GitHub and the digest above, not by a publisher signature.
 
 ## Merge requirements
 

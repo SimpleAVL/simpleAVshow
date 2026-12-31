@@ -54,6 +54,13 @@ cmake --install build --config Release --prefix dist
 dist\bin\simpleavshow.exe
 ```
 
+With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed, build the installer from that folder and test it (this installs, updates, and removes the app for your account, and refuses to run if SimpleAVShow is already installed). A shippable installer also needs the MSVC runtime, manual, and license files that CI stages:
+
+```powershell
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 "/DSourceDir=$pwd\dist" "/O$pwd\artifacts" packaging\simpleavshow.iss
+packaging\test_installer.ps1 -Setup artifacts\SimpleAVShow-windows-x86_64-setup.exe
+```
+
 CI avoids the long source build by using prebuilt Qt 6.8.3 and a checksum-pinned FFmpeg shared SDK from [BtbN](https://github.com/BtbN/FFmpeg-Builds) (pinned in [packaging/ffmpeg-windows.json](packaging/ffmpeg-windows.json)). To do the same locally, run `python packaging/fetch_ffmpeg_windows.py ffmpeg-sdk`, then configure with `-DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON`, `-DCMAKE_PREFIX_PATH=<Qt SDK>`, and `-DSAV_FFMPEG_ROOT=<extracted FFmpeg SDK>`. Copy the SDK's `bin/*.dll` into `build/Release/` before running tests, and add its `bin` directory to PATH for the fixture generator. See the `windows` job in [.github/workflows/build.yml](.github/workflows/build.yml) for the exact steps.
 
 ### Linux
@@ -106,7 +113,7 @@ The optional `SAV_TEST_AUDIO_DEVICE=1` heartbeat should also run on the native
 Windows desktop when the selected backend is ASIO. Keep other test processes
 from opening the same driver at the same time.
 
-The MCP, ACP, and phone-remote suites (`mcp_tests`, `acp_tests`, `remote_tests`) exercise the local MCP HTTP endpoint and stdio proxy, authentication, protocol discovery, shared edits, revision conflicts, atomic rollback/undo, linked trimming, asynchronous media preparation, embedded ACP agent chat (against `mock_acp_agent`), and the local phone remote's transport, cue navigation, and Show mode endpoints. They run offscreen alongside the app tests and need no external agent or service.
+The MCP, ACP, and phone-remote suites (`mcp_tests`, `acp_tests`, `remote_tests`) exercise the local MCP HTTP endpoint and stdio proxy, authentication, protocol discovery, shared edits, revision conflicts, atomic rollback/undo, linked trimming, asynchronous media preparation, embedded ACP agent chat (against `mock_acp_agent`), and the local phone remote's transport, cue navigation, and Show mode endpoints. They run offscreen alongside the app tests and need no external agent or service. `update_tests` covers the update check, download verification, and update dialog against a local stand-in for GitHub.
 
 Clang/GCC builds support `-DSAV_SANITIZE=ON` (AddressSanitizer + UBSan) or `-DSAV_TSAN=ON` (ThreadSanitizer); the two cannot be combined. CI runs the transport tests under ThreadSanitizer.
 

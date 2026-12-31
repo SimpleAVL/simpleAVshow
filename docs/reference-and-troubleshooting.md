@@ -183,6 +183,9 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | **Files go missing after moving a project** | **Save** / **Save as…** keeps external media in place. Move the full media folder tree with the `.savshow`, use **File → Relink missing media…**, or transfer a `.savpack` package instead. |
 | **Package export or open fails** | All Media library items (even unused ones) must be online to export, and the drive needs enough free space. Don't open manually modified/re-zipped archives. |
 | **Edits to an opened package disappeared after restart** | Opened `.savpack` files live in temporary storage and don't autosave until your first normal **File → Save**. Always save a permanent `.savshow` copy after opening a package. |
+| **"SimpleAVShow needs the other files from its ZIP"** | You opened the portable app inside the ZIP. Right-click the ZIP, choose **Extract All…**, and start `SimpleAVShow.exe` from the extracted folder. |
+| **Setup says SimpleAVShow is running** | Setup never closes a show for you. Close every SimpleAVShow window, then continue. |
+| **An update cannot be downloaded** | Check the internet connection and retry, or get the new version from the [releases page](https://github.com/SimpleAVL/simpleAVshow/releases). Your current version keeps working. |
 | **Prompted about a newer autosave on open** | Choose **Recover autosave** to inspect your recovered changes, then **Save** (to update the project) or **Save as…** (to keep a separate copy). |
 
 ---

@@ -1,6 +1,7 @@
 SimpleAVShow 1.1.0 — native show editor and playback engine
 
-Windows: extract the entire ZIP, then run bin/simpleavshow.exe.
+Windows: run SimpleAVShow-windows-x86_64-setup.exe, or extract the entire
+       portable ZIP and run SimpleAVShow.exe in the extracted folder.
 macOS 15 or newer, Apple Silicon: extract the ZIP, then drag simpleavshow.app
        to Applications. Intel Macs are not a supported target.
 Linux: chmod +x SimpleAVShow-*.AppImage, then run it. Built on Ubuntu 24.04
