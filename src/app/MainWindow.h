@@ -64,6 +64,8 @@ private:
     QAction* exportPackageAction_ = nullptr;
     QAction* updateAction_ = nullptr;
     QMenu* recentMenu_ = nullptr;
+    QAction *addPictureTrack_ = nullptr, *addAudioTrack_ = nullptr, *moveTrackUp_ = nullptr, *moveTrackDown_ = nullptr, *deleteTrack_ = nullptr;
+    QPushButton* deleteTrackButton_ = nullptr;
     QString recentRecorded_;
     void addRecentProject(const QString& path);
     void rebuildRecentMenu();
@@ -128,7 +130,10 @@ private:
     void placeAsset(QString id, int track, Frame time);
     void addText();
     void addMarker();
-    void addTrack(bool visual, bool async);
+    void addTrack(bool visual);
+    void deleteTrack();
+    // The track commands at a position; the move and delete commands act on the selected track.
+    void showTrackMenu(QPoint globalPos, bool onTrack);
     void deleteSelection();
     void projectSettings();
     void agentSettings();

@@ -45,7 +45,10 @@ Timeline::Timeline(Controller& c, QWidget* parent) : QAbstractScrollArea(parent)
     connect(&c, &Controller::changed, this, &Timeline::refresh);
     connect(&c, &Controller::tick, this, &Timeline::onTick);
     connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this] { if (!autoScroll_) manual_.start(); viewport()->update(); });
-    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { viewport()->update(); });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (dragHeader_ >= 0 && dragging_) updateDropGap(); // Scrolling moves other rows under a still pointer.
+        viewport()->update();
+    });
     refresh();
 }
 void Timeline::setZoom(double value) {
@@ -81,7 +84,7 @@ QRect Timeline::strip(Frame time) const {
 }
 // Playhead-only ticks repaint two narrow strips; follow pages while playing unless the user just scrolled.
 void Timeline::onTick() {
-    if ((rippleTrim_ || moveAfter_) && !c_.canEdit(false)) { cancelDrag(); viewport()->update(); }
+    if ((rippleTrim_ || moveAfter_ || dragHeader_ >= 0) && !c_.canEdit(false)) { cancelDrag(); viewport()->update(); }
     const Frame now = c_.position(); const State state = c_.transport.state();
     if (follow && (state == State::Playing || state == State::Held) && !dragging_ && !(manual_.isValid() && !manual_.hasExpired(3000))) {
         const double x = xAt(now), width = viewport()->width() - header; const int before = horizontalScrollBar()->value();
@@ -215,6 +218,7 @@ void Timeline::cancelDrag() {
     dragging_ = false; scrubbing_ = false; scrubTarget_ = -1;
     dragClip_ = -1;
     dragMarker_ = -1;
+    dragHeader_ = dropGap_ = -1;
     dragClipId_.clear();
     dragMarkerId_.clear();
     curveDrag_ = CurveDrag::None;
@@ -343,8 +347,12 @@ void Timeline::reveal(Frame time) {
     if (x < header || x > viewport()->width() - 40) { setOffset(offset() + x - header - 60); manual_.restart(); viewport()->update(); }
 }
 void Timeline::keyPressEvent(QKeyEvent* event) {
-    // Up/Down choose a track, Left/Right step through its clips, Home/End move the playhead.
+    // Up/Down choose a track (with Alt: move it), Left/Right step through its clips, Home/End move the playhead.
     const auto& show = c_.project.show;
+    if ((event->modifiers() & ~Qt::KeypadModifier) == Qt::AltModifier && (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)) {
+        moveSelectedTrack(selectedTrack + (event->key() == Qt::Key_Down ? 1 : -1));
+        event->accept(); return;
+    }
     if (event->modifiers() & ~Qt::KeypadModifier) { QAbstractScrollArea::keyPressEvent(event); return; }
     switch (event->key()) {
     case Qt::Key_Up: case Qt::Key_Down: {
@@ -352,7 +360,7 @@ void Timeline::keyPressEvent(QKeyEvent* event) {
         selectedTrack = next; lastTrackedIndex_ = next;
         if (!show.tracks.empty()) selectedTrackId_ = show.tracks[next].id;
         selectedClip.clear(); selectedMarker.clear();
-        verticalScrollBar()->setValue(std::clamp(verticalScrollBar()->value(), (next + 1) * row - viewport()->height() + ruler, next * row));
+        revealTrack(next);
         emit selectionChanged(); viewport()->update(); break;
     }
     case Qt::Key_Left: case Qt::Key_Right: {
@@ -390,6 +398,25 @@ void Timeline::selectTrack(int index) {
     lastTrackedIndex_ = selectedTrack;
     selectedTrackId_ = c_.project.show.tracks[selectedTrack].id;
     selectedClip.clear(); selectedMarker.clear();
+    revealTrack(selectedTrack);
+    emit selectionChanged(); viewport()->update();
+}
+void Timeline::revealTrack(int index) {
+    // Not clamp: a viewport too short for one row would invert its bounds.
+    verticalScrollBar()->setValue(std::min(std::max(verticalScrollBar()->value(), (index + 1) * row - viewport()->height() + ruler), index * row));
+}
+void Timeline::updateDropGap() {
+    // A pointer past the visible rows means the nearest visible gap, where the drop line is drawn.
+    const double y = std::min(std::max<double>(dragY_, ruler), static_cast<double>(viewport()->height()));
+    dropGap_ = std::clamp(trackAt(y + row / 2.), 0, static_cast<int>(c_.project.show.tracks.size()));
+}
+void Timeline::moveSelectedTrack(int to) {
+    const int from = selectedTrack, count = static_cast<int>(c_.project.show.tracks.size());
+    if (from < 0 || from >= count) return;
+    to = std::clamp(to, 0, count - 1);
+    if (to == from || !c_.edit([=](Project& p) { moveTrack(p.show, from, to); })) return;
+    selectedTrack = lastTrackedIndex_ = to; selectedTrackId_ = c_.project.show.tracks[to].id;
+    revealTrack(to);
     emit selectionChanged(); viewport()->update();
 }
 void Timeline::paintEvent(QPaintEvent* event) {
@@ -509,12 +536,19 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.setPen(Qt::NoPen); p.setBrush(track.muted ? theme::muted : trackColor(track)); p.drawEllipse(QPointF(18, y + 19), 3.5, 3.5);
         p.setPen(track.muted ? theme::muted : theme::text);
         QFont font = p.font(); font.setWeight(QFont::DemiBold); font.setPixelSize(13); p.setFont(font);
-        p.drawText(QRect(30, y + 8, header - 40, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(track.name));
+        const QRect name(30, y + 8, header - 54, 22);
+        p.drawText(name, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(QString::fromStdString(track.name), Qt::ElideRight, name.width()));
+        if (show.tracks.size() > 1 && !c_.showMode) {
+            // A grip marks the header as draggable.
+            p.setPen(Qt::NoPen); p.setBrush(theme::muted);
+            for (int dot = 0; dot < 6; ++dot) p.drawEllipse(QPointF(header - 17 + dot % 2 * 4, y + 15 + dot / 2 * 4), 1, 1);
+        }
         font.setWeight(QFont::Normal); font.setPixelSize(11); p.setFont(font); p.setPen(theme::muted);
         const QString route = track.visual ? "Picture" : track.left < 0 && track.right < 0 ? "Output off" :
             QString("Out %1 / %2").arg(track.left < 0 ? "—" : QString::number(track.left + 1)).arg(track.right < 0 ? "—" : QString::number(track.right + 1));
         p.drawText(QRect(30, y + 28, header - 40, 18), Qt::AlignLeft | Qt::AlignVCenter, (track.async ? "Async  ·  " : "") + route + (track.muted ? "  ·  Muted" : ""));
         p.setPen(theme::hairline); p.drawLine(0, y + row - 1, header, y + row - 1);
+        if (dropGap_ >= 0 && static_cast<int>(i) == dragHeader_) p.fillRect(0, y, header - 1, row - 1, QColor(theme::surface.red(), theme::surface.green(), theme::surface.blue(), 150));
     }
     p.restore(); p.save(); p.setClipRect(QRect(header, 0, viewport()->width() - header, ruler));
     QFont font = p.font(); font.setPixelSize(11); font.setWeight(QFont::Normal); p.setFont(font);
@@ -556,6 +590,11 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.drawText(box, Qt::AlignCenter, text);
         p.restore();
     }
+    // Where a dragged track would land; no line while it would stay in place.
+    if (dropGap_ >= 0 && dropGap_ != dragHeader_ && dropGap_ != dragHeader_ + 1) {
+        const int y = std::clamp(ruler + dropGap_ * row - verticalScrollBar()->value() - 1, ruler, viewport()->height() - 2);
+        p.fillRect(0, y - 1, viewport()->width(), 3, theme::accent);
+    }
     // Keyboard focus is visible, so arrow-key navigation has an obvious target.
     if (hasFocus()) { p.setPen(QPen(theme::accent, 1.5)); p.setBrush(Qt::NoBrush); p.drawRect(QRectF(viewport()->rect()).adjusted(1, 1, -1, -1)); }
 }
@@ -564,9 +603,10 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
     cancelDrag();
     press_ = event->position().toPoint(); dragTime_ = timeAt(press_.x());
     if (press_.x() < header) {
-        const int track = trackAt(press_.y());
-        if (track >= 0 && static_cast<std::size_t>(track) < c_.project.show.tracks.size()) {
-            selectedTrack = track; lastTrackedIndex_ = track; selectedTrackId_ = c_.project.show.tracks[track].id; selectedClip.clear(); selectedMarker.clear(); emit selectionChanged(); viewport()->update();
+        const int track = trackAt(press_.y()), count = static_cast<int>(c_.project.show.tracks.size());
+        if (press_.y() >= ruler && track >= 0 && track < count) {
+            selectTrack(track); // Applies pending inspector edits, which refreshes and would cancel a drag begun earlier.
+            if (count > 1 && c_.canEdit(false)) dragHeader_ = track;
         }
         return;
     }
@@ -641,7 +681,18 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
 }
 void Timeline::mouseMoveEvent(QMouseEvent* event) {
     const QPointF pos = event->position();
-    if ((rippleTrim_ || moveAfter_) && !c_.canEdit(false)) { cancelDrag(); viewport()->update(); return; }
+    if ((rippleTrim_ || moveAfter_ || dragHeader_ >= 0) && !c_.canEdit(false)) { cancelDrag(); viewport()->update(); return; }
+    if (dragHeader_ >= 0 && (event->buttons() & Qt::LeftButton)) {
+        if (!dragging_ && std::abs(pos.y() - press_.y()) < 4) return;
+        if (!dragging_) viewport()->setCursor(Qt::ClosedHandCursor);
+        dragging_ = true; dragY_ = pos.y();
+        // Dragging near an edge brings tracks beyond it into view.
+        auto* bar = verticalScrollBar();
+        if (pos.y() < ruler + 12) bar->setValue(bar->value() - 12);
+        else if (pos.y() > viewport()->height() - 12) bar->setValue(bar->value() + 12);
+        updateDropGap();
+        viewport()->update(); return;
+    }
     if (moveAfter_ && (event->buttons() & Qt::LeftButton)) {
         if (!dragging_ && std::abs(pos.x() - press_.x()) < 4) return;
         dragging_ = true;
@@ -680,6 +731,9 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
         Qt::CursorShape shape = Qt::ArrowCursor;
         if (pos.x() >= header && pos.y() < ruler && (event->modifiers() & Qt::ShiftModifier) && c_.canEdit(false))
             shape = Qt::SizeHorCursor;
+        else if (const int track = trackAt(pos.y()); pos.x() < header && pos.y() >= ruler && track >= 0 &&
+                 c_.project.show.tracks.size() > 1 && static_cast<std::size_t>(track) < c_.project.show.tracks.size() && c_.canEdit(false))
+            shape = Qt::OpenHandCursor;
         else if (const int index = clipAt(pos); pos.x() >= header && pos.y() >= ruler && index >= 0 && c_.canEdit(false)) {
             const auto& clip = c_.project.show.clips[index]; const auto hit = curveHit(clip, pos);
             if (hit.point >= 0) shape = Qt::SizeAllCursor;
@@ -732,6 +786,16 @@ void Timeline::mouseMoveEvent(QMouseEvent* event) {
 }
 void Timeline::mouseReleaseEvent(QMouseEvent*) {
     if (rippleTrim_ || moveAfter_) { finishRipple(true); return; }
+    if (dragHeader_ >= 0) {
+        const int from = dragHeader_, gap = dropGap_;
+        cancelDrag();
+        if (gap >= 0) {
+            viewport()->setCursor(Qt::OpenHandCursor);
+            if (selectedTrack != from) selectTrack(from); // A key or an agent selected something else meanwhile.
+            moveSelectedTrack(gap > from ? gap - 1 : gap);
+        }
+        viewport()->update(); return;
+    }
     if (scrubbing_) { scrubbing_ = false; dragging_ = false; return; }
     if (curveDrag_ != CurveDrag::None) {
         const bool valid = curveClip_ >= 0 && static_cast<std::size_t>(curveClip_) < c_.project.show.clips.size() &&
@@ -783,6 +847,14 @@ void Timeline::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->position().x() >= header && !c_.showMode) c_.seek(snap(timeAt(event->position().x()), {}, false));
 }
 void Timeline::contextMenuEvent(QContextMenuEvent* event) {
+    if (event->pos().x() < header) {
+        const int track = trackAt(event->pos().y());
+        if (event->pos().y() < ruler || !c_.canEdit(false)) return;
+        const bool onTrack = track >= 0 && static_cast<std::size_t>(track) < c_.project.show.tracks.size();
+        if (onTrack) selectTrack(track);
+        emit trackMenuRequested(event->globalPos(), onTrack);
+        return;
+    }
     if (event->pos().x() >= header && event->pos().y() < ruler && c_.canEdit(false)) {
         const Frame raw = timeAt(event->pos().x()), at = snap(raw);
         const auto rev = c_.projectRevision();

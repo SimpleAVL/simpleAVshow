@@ -18,6 +18,8 @@ public:
     void selectClip(QString id);
     void selectMarker(QString id);
     void selectTrack(int index);
+    // Reorders the selected track, clamped to the track list. One undo step.
+    void moveSelectedTrack(int to);
     enum class TimeEdit { Insert, Remove, CloseGap };
     void editTime(TimeEdit action, Frame at);
     void refresh();
@@ -29,6 +31,8 @@ signals:
     void selectionChanged();
     void curvePropertyRequested(int property);
     void zoomChanged(double pixelsPerSecond);
+    // Right-click in the header column; onTrack tells whether it selected a track or hit empty space.
+    void trackMenuRequested(QPoint globalPos, bool onTrack);
 protected:
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
@@ -57,6 +61,11 @@ private:
     QPoint press_;
     bool dragging_ = false, scrubbing_ = false, autoScroll_ = false;
     void cancelDrag();
+    // Dragging a header reorders its track (dragHeader_); dropGap_ is the gap it would land in (0 = above the first).
+    int dragHeader_ = -1, dropGap_ = -1;
+    double dragY_ = 0;
+    void updateDropGap();
+    void revealTrack(int index);
     Frame playhead_ = 0, scrubTarget_ = -1;
     // Keyframe editing: the clip and property being edited, its working copy, and the frozen value scale.
     enum class CurveDrag { None, Point, Bend };

@@ -212,6 +212,16 @@ void fitDuration(Project& p) {
     for (const auto& m : p.show.markers) if (m.time > p.show.duration) end = std::max(end, m.time + std::min<Frame>(1, maxFrame - m.time));
     p.show.duration = end;
 }
+void moveTrack(Show& show, int from, int to) {
+    const auto first = show.tracks.begin();
+    if (from < to) std::rotate(first + from, first + from + 1, first + to + 1);
+    else std::rotate(first + to, first + from, first + from + 1);
+    for (auto& clip : show.clips) {
+        if (clip.track == from) clip.track = to;
+        else if (from < to && clip.track > from && clip.track <= to) --clip.track;
+        else if (to < from && clip.track >= to && clip.track < from) ++clip.track;
+    }
+}
 std::vector<std::string> linkedClips(const Project& p, const std::string& id) {
     std::vector<std::string> ids{id}; std::string link;
     for (const auto& c : p.show.clips) if (c.id == id) link = c.link;

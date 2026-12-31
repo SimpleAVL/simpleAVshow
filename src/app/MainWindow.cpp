@@ -298,30 +298,14 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     remoteAction->setObjectName("remoteControlAction");
     outputsAction_ = project->addAction("Outputs…", this, &MainWindow::outputSettings);
     outputsAction_->setObjectName("outputSettingsAction");
-    auto* tracks = project->addMenu("Add track");
-    tracks->addAction("Picture layer", this, [this] { addTrack(true, false); });
-    tracks->addAction("Async picture layer", this, [this] { addTrack(true, true); });
-    tracks->addAction("Audio", this, [this] { addTrack(false, false); });
-    tracks->addAction("Async audio", this, [this] { addTrack(false, true); });
-    project->addAction("Delete selected track…", this, [this] {
-        if (!c_.canEdit()) return;
-        const int index = timeline_->selectedTrack;
-        if (index < 0 || static_cast<std::size_t>(index) >= c_.project.show.tracks.size()) return;
-        const std::string trackId = c_.project.show.tracks[index].id;
-        const quint64 rev = c_.projectRevision();
-        const auto clips = std::count_if(c_.project.show.clips.begin(), c_.project.show.clips.end(), [=](const Clip& clip) { return clip.track == index; });
-        if (QMessageBox::question(this, "Delete track", QString("Delete the track “%1” and its %2 clip%3?").arg(QString::fromStdString(c_.project.show.tracks[index].name))
-                .arg(clips).arg(clips == 1 ? "" : "s"), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
-        if (!c_.canEdit() || c_.projectRevision() != rev) { c_.report("Track deletion cancelled because the show changed."); return; }
-        c_.edit([=](Project& p) {
-            int currentIndex = -1;
-            for (std::size_t i = 0; i < p.show.tracks.size(); ++i) if (p.show.tracks[i].id == trackId) { currentIndex = static_cast<int>(i); break; }
-            if (currentIndex < 0) return;
-            std::erase_if(p.show.clips, [=](const Clip& clip) { return clip.track == currentIndex; });
-            p.show.tracks.erase(p.show.tracks.begin() + currentIndex);
-            for (auto& clip : p.show.clips) if (clip.track > currentIndex) --clip.track;
-        });
-    });
+    project->addSeparator();
+    addPictureTrack_ = project->addAction("Add picture track", this, [this] { addTrack(true); });
+    addPictureTrack_->setToolTip("For images, video and text, in front of the other picture tracks");
+    addAudioTrack_ = project->addAction("Add audio track", this, [this] { addTrack(false); });
+    addAudioTrack_->setToolTip("Plays on outputs 1 and 2 until you change its routing");
+    moveTrackUp_ = project->addAction("Move track up", this, [this] { commitInspector(); timeline_->moveSelectedTrack(timeline_->selectedTrack - 1); });
+    moveTrackDown_ = project->addAction("Move track down", this, [this] { commitInspector(); timeline_->moveSelectedTrack(timeline_->selectedTrack + 1); });
+    deleteTrack_ = project->addAction("Delete selected track…", this, &MainWindow::deleteTrack);
     auto* help = menuBar()->addMenu("Help");
     updateAction_ = help->addAction("Check for updates…", this, [this] {
         manualUpdateCheck_ = true; statusBar()->showMessage("Checking for updates…"); updates_.check();
@@ -346,7 +330,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     help->addAction("Keyboard and playback rules", this, [this] {
         QMessageBox::information(this, "Operating SimpleAVShow",
             "Space: play / pause / resume a hold (outside text fields).\nEscape: Stop All, including async audio and video (press twice in Show mode).\nDelete: delete the selected clip or marker.\n\n"
-            "Import media, then drag it from Media onto a compatible track.\nDrag a clip to move; drag its edges to trim. Click the ruler to seek.\nUse the inspector to edit routing, cues, transformations, and automation.\n\n"
+            "Import media, then drag it from Media onto a compatible track.\nDrag a clip to move; drag its edges to trim. Click the ruler to seek.\nAdd tracks with + Track; drag a track header to reorder it (Alt+Up / Alt+Down).\nUse the inspector to edit routing, cues, transformations, and automation.\n\n"
             "Holds and manual pauses leave running async audio and video playing.\nA seek inside an active async clip preserves its source position.\nA seek outside that clip stops it. Seeking alone sends neither MIDI nor HTTP.\n\n"
             "Guide and Click outputs start disconnected. Route them in the track inspector.\nShow mode locks editing and timeline seeks. Use Stop All before editing.\n"
             "At the end of the project, playback and async media stop.\n\nRehearse the full show on the show machine before a performance.");
@@ -493,6 +477,9 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     auto* text = button(" Text", toolLayout); text->setObjectName("addTextButton"); theme::setRole(text, "ghost");
     text->setIcon(theme::icon(theme::Icon::Plus)); text->setToolTip("Add a text clip at the playhead on a picture track");
     connect(text, &QPushButton::clicked, this, &MainWindow::addText);
+    auto* track = button(" Track", toolLayout); track->setObjectName("addTrackButton"); theme::setRole(track, "ghost");
+    track->setIcon(theme::icon(theme::Icon::Plus)); track->setToolTip("Add a picture or audio track. Drag track headers to reorder them.");
+    connect(track, &QPushButton::clicked, this, [this, track] { showTrackMenu(track->mapToGlobal(QPoint(0, track->height())), false); });
     toolLayout->addSpacing(6); toolLayout->addWidget(theme::hairlineWidget(true)); toolLayout->addSpacing(6);
     auto* snap = button("Snap", toolLayout); snap->setObjectName("snapButton"); theme::setRole(snap, "ghost"); snap->setCheckable(true); snap->setChecked(true);
     snap->setToolTip("Snap clips and cues to edges, cues and the playhead");
@@ -521,6 +508,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(snap, &QPushButton::clicked, this, [this](bool checked) { timeline_->snapping = checked; });
     connect(timeline_, &Timeline::selectionChanged, this, &MainWindow::updateInspector);
     connect(timeline_, &Timeline::assetDropped, this, &MainWindow::placeAsset);
+    connect(timeline_, &Timeline::trackMenuRequested, this, &MainWindow::showTrackMenu);
     connect(timeline_, &Timeline::curvePropertyRequested, this, [this](int property) { curveProperty_->setCurrentIndex(property); });
     // Transport: Play is the one primary action; Stop All sits apart so a hurried press cannot hit it.
     auto* transportBar = new QWidget; auto* controls = new QHBoxLayout(transportBar); controls->setContentsMargins(16, 9, 16, 9); controls->setSpacing(0);
@@ -598,7 +586,12 @@ void MainWindow::buildInspector() {
     trackGain_->setToolTip("1 = full level");
     trackPan_->setToolTip("−1 = left, 0 = center, +1 = right. With one connected output, stereo sources are summed to mono at full level and pan has no effect.");
     addFormRow(audio, "Volume", trackGain_); addFormRow(audio, "Pan", trackPan_); addFormRow(audio, "Left → out", trackLeft_); addFormRow(audio, "Right → out", trackRight_);
-    trackLayout->addWidget(trackAudio_); trackLayout->addStretch(); inspector_->addWidget(trackPage);
+    trackLayout->addWidget(trackAudio_);
+    // Quiet on purpose: red is reserved for Stop All.
+    deleteTrackButton_ = button("Delete track"); deleteTrackButton_->setObjectName("deleteTrackButton");
+    trackLayout->addSpacing(8); trackLayout->addWidget(deleteTrackButton_, 0, Qt::AlignLeft);
+    connect(deleteTrackButton_, &QPushButton::clicked, this, &MainWindow::deleteTrack);
+    trackLayout->addStretch(); inspector_->addWidget(trackPage);
     // Clip panel.
     auto* clipPage = new QWidget; auto* clipLayout = new QVBoxLayout(clipPage); clipLayout->setContentsMargins(0, 0, 0, 0);
     auto* clipForm = formLayout(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart"); clipDuration_->setObjectName("clipDuration");
@@ -985,6 +978,12 @@ void MainWindow::updateInspector() {
     inspectedClip_ = selectedClip() ? selectedClip()->id : std::string(); inspectedMarker_ = !selectedClip() && selectedMarker() ? selectedMarker()->id : std::string();
     if (inspectedMarker_.empty()) httpEditor_->setRequests({}, {});
     inspectedTrack_ = timeline_->selectedTrack;
+    moveTrackUp_->setEnabled(inspectedTrack_ > 0);
+    moveTrackDown_->setEnabled(inspectedTrack_ + 1 < static_cast<int>(c_.project.show.tracks.size()));
+    // A show keeps at least one track.
+    const bool deletable = c_.project.show.tracks.size() > 1;
+    deleteTrack_->setEnabled(deletable); deleteTrackButton_->setEnabled(deletable);
+    deleteTrackButton_->setToolTip(deletable ? "Delete this track and its clips. Undo brings them back." : "A show needs at least one track");
     const auto heading = [this](const QColor& color, const QString& name, const QString& kind) {
         inspectorTitle_->setText(QString("<span style='color:%1;'>●</span>&nbsp; <span style='font-weight:600; font-size:13px;'>%2</span>"
             "&nbsp;&nbsp;<span style='color:%3;'>%4</span>").arg(theme::css(color), name.toHtmlEscaped(), theme::css(theme::muted), kind));
@@ -1345,7 +1344,7 @@ void MainWindow::placeAsset(QString id, int track, Frame time) {
     // An async video's sound goes to an async audio track so both keep playing through holds.
     const auto soundTrack = [=](const Track& t) { return !t.visual && t.async == async; };
     if (visual && async && asset.video && asset.audio && std::none_of(c_.project.show.tracks.begin(), c_.project.show.tracks.end(), soundTrack)) {
-        c_.report("Add an async audio track first so this video's sound keeps playing with it"); return;
+        c_.report("Add an audio track and turn on “Keep playing through pauses / holds” first, so this video's sound keeps playing with it"); return;
     }
     Clip clip; clip.id = newId().toStdString(); clip.assetId = id.toStdString(); clip.track = track; clip.start = time;
     clip.duration = frames(asset.duration); if (clip.duration > maxFrame - clip.start) { c_.report("Media extends beyond representable frame timing"); return; }
@@ -1376,9 +1375,54 @@ void MainWindow::addMarker() {
     Marker marker; marker.id = newId().toStdString(); marker.name = "Hold " + std::to_string(number + 1); marker.time = c_.position();
     if (c_.edit([=](Project& p) { p.show.markers.push_back(marker); })) timeline_->selectMarker(QString::fromStdString(marker.id));
 }
-void MainWindow::addTrack(bool visual, bool async) {
-    Track track; track.id = newId().toStdString(); track.name = visual ? (async ? "Async picture layer" : "Picture layer") : async ? "Async audio" : "Audio"; track.visual = visual; track.async = async;
-    if (c_.edit([=](Project& p) { p.show.tracks.push_back(track); })) { timeline_->selectTrack(static_cast<int>(c_.project.show.tracks.size()) - 1); updateInspector(); }
+void MainWindow::addTrack(bool visual) {
+    if (!c_.canEdit()) return;
+    commitInspector(); // Pending fields belong to the current track positions.
+    const auto& tracks = c_.project.show.tracks;
+    // Number after the highest existing name, like cues, so names stay unique after deletions.
+    const std::string kind = visual ? "Picture " : "Audio "; int number = 0;
+    for (const auto& t : tracks) if (t.name.starts_with(kind)) number = std::max(number, QString::fromStdString(t.name.substr(kind.size())).toInt());
+    Track track; track.id = newId().toStdString(); track.name = kind + std::to_string(number + 1); track.visual = visual;
+    // A new picture track goes in front of the others, a new audio track below everything.
+    int index = static_cast<int>(tracks.size());
+    if (visual) {
+        const auto front = std::find_if(tracks.begin(), tracks.end(), [](const Track& t) { return t.visual; });
+        index = front == tracks.end() ? 0 : static_cast<int>(front - tracks.begin());
+    }
+    if (c_.edit([=](Project& p) {
+            p.show.tracks.push_back(track);
+            moveTrack(p.show, static_cast<int>(p.show.tracks.size()) - 1, index);
+        })) timeline_->selectTrack(index);
+}
+void MainWindow::deleteTrack() {
+    if (!c_.canEdit()) return;
+    commitInspector(); // Pending fields belong to the current track positions.
+    const int index = timeline_->selectedTrack;
+    if (index < 0 || static_cast<std::size_t>(index) >= c_.project.show.tracks.size()) return;
+    const std::string trackId = c_.project.show.tracks[index].id;
+    const quint64 rev = c_.projectRevision();
+    const auto clips = std::count_if(c_.project.show.clips.begin(), c_.project.show.clips.end(), [=](const Clip& clip) { return clip.track == index; });
+    if (QMessageBox::question(this, "Delete track", QString("Delete the track “%1” and its %2 clip%3?").arg(QString::fromStdString(c_.project.show.tracks[index].name))
+            .arg(clips).arg(clips == 1 ? "" : "s"), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+    if (!c_.canEdit() || c_.projectRevision() != rev) { c_.report("Track deletion cancelled because the show changed."); return; }
+    c_.edit([=](Project& p) {
+        int currentIndex = -1;
+        for (std::size_t i = 0; i < p.show.tracks.size(); ++i) if (p.show.tracks[i].id == trackId) { currentIndex = static_cast<int>(i); break; }
+        if (currentIndex < 0) return;
+        std::erase_if(p.show.clips, [=](const Clip& clip) { return clip.track == currentIndex; });
+        p.show.tracks.erase(p.show.tracks.begin() + currentIndex);
+        for (auto& clip : p.show.clips) if (clip.track > currentIndex) --clip.track;
+    });
+}
+void MainWindow::showTrackMenu(QPoint globalPos, bool onTrack) {
+    if (!c_.canEdit()) return;
+    QMenu menu(this); menu.setObjectName("trackMenu"); menu.setToolTipsVisible(true);
+    if (onTrack) { menu.addActions({moveTrackUp_, moveTrackDown_, deleteTrack_}); menu.addSeparator(); }
+    menu.addActions({addPictureTrack_, addAudioTrack_});
+    // The commands act on the selected track, which an agent can change while the menu is open.
+    connect(&c_, &Controller::changed, &menu, &QMenu::close);
+    connect(timeline_, &Timeline::selectionChanged, &menu, &QMenu::close);
+    menu.exec(globalPos);
 }
 void MainWindow::deleteSelection() {
     if (auto* clip = selectedClip()) {

@@ -52,13 +52,15 @@ Click any track header on the left of the timeline to inspect and configure it:
 - **Keep playing through pauses / holds:** Turns a track into an **async** track (see [Synchronous vs. async audio and video](audio-and-outputs.md#synchronous-and-async-audio-and-video)).
 - **Audio routing, volume, and pan:** Covered in [Chapter 3: Audio and outputs](audio-and-outputs.md).
 
-To add more tracks, use **Project → Add track** and choose **Picture layer**, **Async picture layer**, **Audio**, or **Async audio**.
+To add a track, click **+ Track** above the timeline and choose **Add picture track** or **Add audio track**. A new picture track goes in front of the others; a new audio track goes to the bottom. For an async track, turn on **Keep playing through pauses / holds** in the inspector.
+
+To reorder tracks, drag a track header up or down; a line shows where it will land. You can also press **Alt+Up / Down** (Option+Up / Down on macOS) with the timeline focused, or right-click the header and choose **Move track up** or **Move track down**. Clips move with their track, and each move is one Undo step.
 
 > **Warning:** Newly added audio tracks route to outputs **1 and 2** by default. Re-route private tracks (like extra guide or click feeds) immediately so they cannot reach audience speakers.
 
-Picture layers stack like in other timeline editors: the topmost picture track is in front, and each track below it sits further back. **Overlay** draws over **Background**. To crossfade or layer graphics, put the incoming image on a picture track above the outgoing one and animate its opacity. (Shows saved by older versions, which drew the top track at the back, have their picture tracks reordered when opened so they look the same.)
+Reordering audio tracks does not change how existing clips sound, but a video placed on a picture layer sends its sound to the first matching audio track from the top. Picture layers stack like in other timeline editors: the topmost picture track is in front, and each track below it sits further back. **Overlay** draws over **Background**. To crossfade or layer graphics, put the incoming image on a picture track above the outgoing one and animate its opacity. (Shows saved by older versions, which drew the top track at the back, have their picture tracks reordered when opened so they look the same.)
 
-To remove a track, select it (or any clip on it) and choose **Project → Delete selected track…**. The confirmation dialog tells you the track name and how many clips it contains. At least one track must remain in the project, and Undo brings a deleted track right back.
+To remove a track, select it and click **Delete track** in the inspector, or right-click its header and choose **Delete selected track…** (also in the **Project** menu). The confirmation dialog tells you the track name and how many clips it contains. At least one track must remain in the project, and Undo brings a deleted track right back.
 
 ---
 
