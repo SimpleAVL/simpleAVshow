@@ -159,7 +159,7 @@ private slots:
             QTimer::singleShot(0, &window, [] { QApplication::activeModalWidget()->findChild<QPushButton*>("installUpdateButton")->click(); });
             window.findChild<QPushButton*>("updateButton")->click(); return asked;
         };
-        QVERIFY(window.controller().edit([](Project& p) { p.title = "Changed"; }));
+        QVERIFY(window.controller().edit([](Project& p) { p.fps = 30; }));
         QVERIFY(install(QMessageBox::Cancel)); QVERIFY(window.isVisible()); QVERIFY(window.pendingInstaller().isEmpty());
         site.setup = "other"; // A failed download keeps the dialog open with the reason.
         QTimer::singleShot(0, &window, [] { QApplication::activeModalWidget()->findChild<QPushButton*>("installUpdateButton")->click(); });

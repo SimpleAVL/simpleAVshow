@@ -931,7 +931,6 @@ QString AgentChatPanel::currentWorkingDirectory() const {
 QString AgentChatPanel::buildFirstTurnPrompt(const QString& userText) const {
     // ACP has no system prompt, so the session's first message carries it, ahead of the operator's words.
     const auto& show = c_.project.show;
-    const QString title = c_.project.title.isEmpty() ? QString("Untitled") : c_.project.title;
     const QString saved = c_.path.isEmpty() ? QString("not saved yet") : "saved at " + c_.path;
     const QString access = c_.showMode
         ? QString("Show mode is on: the show is live and locked. Only read, inspect and advise; every edit and control tool is refused.")
@@ -964,9 +963,9 @@ QString AgentChatPanel::buildFirstTurnPrompt(const QString& userText) const {
         "</simpleavshow-context>\n"
         "\n"
         "%7")
-        .arg(title, saved)
-        .arg(show.tracks.size()).arg(show.clips.size()).arg(show.markers.size())
-        .arg(access, userText);
+        // One call, so a % in the file name is not taken for a placeholder.
+        .arg(c_.showName(), saved, QString::number(show.tracks.size()), QString::number(show.clips.size()),
+             QString::number(show.markers.size()), access, userText);
 }
 
 void AgentChatPanel::appendEntry(ChatEntry entry) {

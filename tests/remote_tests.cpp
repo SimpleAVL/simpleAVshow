@@ -46,7 +46,7 @@ private slots:
         QCOMPARE(http(server, base).status, 200);
         const auto state = http(server, base + "/state");
         QCOMPARE(state.status, 200); QCOMPARE(state.json()["state"].toString(), "stopped");
-        QCOMPARE(state.json()["clock"].toString(), "00:00:00:00"); QCOMPARE(state.json()["title"].toString(), c.project.title);
+        QCOMPARE(state.json()["clock"].toString(), "00:00:00:00"); QCOMPARE(state.json()["title"].toString(), c.showName());
         QCOMPARE(server.clients(), 1);
         // Unknown keys, paths and methods.
         QCOMPARE(http(server, "/").status, 404);

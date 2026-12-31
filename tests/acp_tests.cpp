@@ -137,7 +137,7 @@ private slots:
 
     void acpStdioFallbackAndMcpProxyEndToEnd() {
         Controller c;
-        c.replace(demoProject());
+        c.replace(demoProject(), {}, false, {}, demoName);
         McpServer server(c);
         QVERIFY(server.start(0));
 
@@ -816,8 +816,7 @@ private slots:
 
     void chatPanelFramesTheFirstMessageAndFollowsOutput() {
         MainWindow window;
-        auto project = demoProject(); project.title = "Lighthouse Rehearsal";
-        window.controller().replace(project);
+        window.controller().replace(demoProject(), {}, false, {}, "Lighthouse 100%4K");
         window.show();
         window.findChild<QPushButton*>("agentChatButton")->click();
         auto* panel = window.findChild<AgentChatPanel*>("agentChatPanel");
@@ -844,7 +843,7 @@ private slots:
         QTRY_VERIFY(replies.contains("prompt="));
         QVERIFY(replies.contains("<simpleavshow-context>"));
         QVERIFY(replies.contains("instructions about the show open in SimpleAVShow"));
-        QVERIFY(replies.contains("show \"Lighthouse Rehearsal\""));
+        QVERIFY(replies.contains("show \"Lighthouse 100%4K\""));
         QVERIFY(replies.contains("Edits and controls are off"));
         QVERIFY(replies.trimmed().endsWith("Add a hold at the end"));
         QTRY_COMPARE(panel->acpClient().state(), AcpState::Ready);

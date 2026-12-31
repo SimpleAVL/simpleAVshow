@@ -92,9 +92,9 @@ private slots:
         c.undo(); QVERIFY(c.project.show.clips.empty()); QVERIFY(c.project.show.markers.empty());
         c.redo(); QCOMPARE(c.project.show.clips.front().text, std::string("Welcome"));
         const auto r = revision(server);
-        QVERIFY(c.edit([](Project& p) { p.title = "Operator title"; }));
+        QVERIFY(c.edit([](Project& p) { p.fps = 30; }));
         QVERIFY(edits(server, {operation("marker", "stale", {{"time", 0}})}, r)["isError"].toBool());
-        QCOMPARE(c.project.title, QString("Operator title")); QCOMPARE(c.project.show.markers.size(), size_t(1));
+        QCOMPARE(c.project.fps, 30.); QCOMPARE(c.project.show.markers.size(), size_t(1));
         const auto before = projectJson(c.project);
         QVERIFY(edits(server, {operation("marker", "would-add", {{"time", 0}}), operation("clip", "bad", {{"text", "overlap"}, {"track", 0}, {"duration", frameJson(3)}})})["isError"].toBool());
         QCOMPARE(projectJson(c.project), before);
@@ -115,9 +115,13 @@ private slots:
         p.bins.insert("fx", MediaBin{"Effects", "act"});
         p.assets["demo-click"].binId = "fx";
         c.replace(p);
-        const QJsonObject change{{"type", "project"}, {"fields", QJsonObject{{"title", "New title"}}}};
+        const QJsonObject change{{"type", "project"}, {"fields", QJsonObject{{"width", 1000}}}};
         QVERIFY(!edits(server, {change})["isError"].toBool());
-        QCOMPARE(c.project.title, QString("New title")); QVERIFY(c.project.bins == p.bins);
+        QCOMPARE(c.project.width, 1000); QVERIFY(c.project.bins == p.bins);
+        // The file names the show; there is no title to edit.
+        const auto unchanged = projectJson(c.project);
+        QVERIFY(edits(server, {QJsonObject{{"type", "project"}, {"fields", QJsonObject{{"title", "New title"}}}}})["isError"].toBool());
+        QCOMPARE(projectJson(c.project), unchanged);
         QCOMPARE(c.project.assets.value("demo-click").binId, QString("fx"));
         const auto project = call(server, "get_show")["structuredContent"].toObject()["project"].toObject();
         QCOMPARE(project["bins"].toArray(), projectJson(p)["bins"].toArray());
@@ -242,10 +246,10 @@ private slots:
         const auto started = call(server, "import_media", {{"expected_revision", revision(server)}, {"paths", QJsonArray{path}}});
         QVERIFY(!started["isError"].toBool());
         const auto job = started["structuredContent"].toObject()["job_id"].toString(); QVERIFY(!job.isEmpty());
-        QVERIFY(c.edit([](Project& p) { p.title = "Operator keeps editing"; }));
+        QVERIFY(c.edit([](Project& p) { p.fps = 30; }));
         QTRY_COMPARE(call(server, "get_import", {{"job_id", job}})["structuredContent"].toObject()["state"].toString(), QString("ready"));
         QVERIFY(c.project.assets.isEmpty()); const auto r = revision(server);
-        QVERIFY(c.edit([](Project& p) { p.title = "More operator work"; }));
+        QVERIFY(c.edit([](Project& p) { p.fps = 50; }));
         QVERIFY(call(server, "commit_import", {{"job_id", job}, {"expected_revision", r}})["isError"].toBool());
         // Staged media belongs to the Audio sources choice it was prepared under.
         const auto preparation = audioPreparation();
@@ -253,7 +257,7 @@ private slots:
         QVERIFY(call(server, "commit_import", {{"job_id", job}, {"expected_revision", revision(server)}})["isError"].toBool());
         setAudioPreparation(preparation);
         QVERIFY(!call(server, "commit_import", {{"job_id", job}, {"expected_revision", revision(server)}})["isError"].toBool());
-        QCOMPARE(c.project.assets.size(), 1); QCOMPARE(c.project.title, QString("More operator work"));
+        QCOMPARE(c.project.assets.size(), 1); QCOMPARE(c.project.fps, 50.);
         const auto id = c.project.assets.first().id;
         QVERIFY(!edits(server, {operation("clip", "backdrop", {{"track", 0}, {"asset", id}, {"duration", frameJson(10)}})})["isError"].toBool());
         QCOMPARE(c.project.show.clips.size(), size_t(1)); c.undo(); c.undo(); QVERIFY(c.project.assets.isEmpty());
@@ -302,7 +306,7 @@ private slots:
     }
     void previewPreflightAndExtendedEditOperations() {
         Controller c;
-        c.replace(demoProject());
+        c.replace(demoProject(), {}, false, {}, demoName);
         McpServer server(c);
         QVERIFY(server.start(0));
 
@@ -563,8 +567,16 @@ private slots:
         QVERIFY(call(server, "project_action", {{"action", "new_show"}, {"expected_revision", revision(server) - 1}, {"discard_unsaved", true}})["isError"].toBool());
         QVERIFY(!call(server, "project_action", {{"action", "new_show"}, {"expected_revision", revision(server)}})["isError"].toBool());
         QVERIFY(window.controller().project.show.clips.empty());
+        // Shows without a file of their own still have a name.
+        const auto openedTitle = [&](QJsonObject arguments) {
+            arguments.insert("expected_revision", revision(server)); arguments.insert("discard_unsaved", true);
+            return call(server, "project_action", arguments)["structuredContent"].toObject()["project"].toObject()["title"].toString();
+        };
+        QCOMPARE(openedTitle({{"action", "open_project"}, {"path", packPath}}), QString("agent-show")); QVERIFY(window.controller().path.isEmpty());
+        QCOMPARE(openedTitle({{"action", "open_demo"}}), QString("The opening scene"));
+        QCOMPARE(openedTitle({{"action", "new_show"}}), QString("Untitled show"));
         QVERIFY(!call(server, "project_action", {{"action", "open_project"}, {"path", showPath}, {"expected_revision", revision(server)}})["isError"].toBool());
-        QCOMPARE(window.controller().project.title, QString("agent-show"));
+        QCOMPARE(call(server, "get_show")["structuredContent"].toObject()["project"].toObject()["title"].toString(), QString("agent-show"));
 
         // Simulate colliding basenames: unique relative suffix relinks, ambiguous stays offline and is reported.
         QVERIFY(QDir(dir.path()).mkpath("act1"));
@@ -935,7 +947,7 @@ private slots:
             window.controller().preflightLock = true;
             const auto lockedEdit = call(server, "apply_edits", {
                 {"expected_revision", revision(server)},
-                {"operations", QJsonArray{QJsonObject{{"type", "project"}, {"fields", QJsonObject{{"title", "Blocked"}}}}}}
+                {"operations", QJsonArray{QJsonObject{{"type", "project"}, {"fields", QJsonObject{{"width", 1000}}}}}}
             });
             QVERIFY(lockedEdit["isError"].toBool());
             QVERIFY(window.remoteServer().command("stop"));

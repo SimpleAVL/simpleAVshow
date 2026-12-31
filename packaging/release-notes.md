@@ -1,23 +1,14 @@
-SimpleAVShow 1.5.0 adds splitting all crossing clips at the selected cue, fixes the live start-trim preview on the timeline, and updates the show title when saving under a new filename.
+SimpleAVShow 1.6.0 names every show after its file and removes the separate title.
 
-## Split all clips at the selected cue
+## The filename is the show name
 
-- Choose **Edit → Split clips at selected cue** (**Ctrl+Shift+B** / **Command+Shift+B** on macOS), or right-click a cue flag on the ruler and choose **Split clips at this cue**, to cut every non-looping clip crossing that cue across all tracks—including muted and hidden tracks—in one **Undo** step.
-- Looping clips and their linked partners stay whole. The status bar summarizes how many clips were split and flags any skipped loops or curved fades whose shape changed at the cut.
-- Clicking between closely spaced cue flags on the ruler now picks the nearest flag.
+- The window title, top bar, phone remote and agent tools now show the filename without `.savshow`. It can no longer drift from a separate title when you use **Save as…** or rename the file outside the app.
+- **Project settings…** no longer has a **Title** field. An opened `.savpack` goes by its own filename, and a new show is called **Untitled show**, until you save it.
+- Agents still read the name from `get_show` and `get_preflight`, but can no longer set a title with `apply_edits`. Use `project_action` `save_as` to rename a show.
 
-## Accurate start-trim preview
+Existing shows open and play unchanged. If you gave a show a title that differs from its filename, you now see the filename; rename the file to change it. Shows saved in this version still open in older ones.
 
-- Dragging a clip's left edge now keeps its waveform and automation curves anchored to the clip content while dragging (including linked partners), matching the committed edit on release instead of sliding until mouse-up.
-
-## Show title follows Save as…
-
-- Saving a show under a new filename with **File → Save as…** (or the MCP `project_action` `save_as` command) updates the show title to match the new filename and keeps it consistent across **Undo / Redo** history.
-- On a first save, an untouched **Untitled show** takes the chosen filename as its title, while any custom title set beforehand in **Project settings…** is preserved.
-
-Existing shows open and play unchanged.
-
-See [Copy, duplicate, split, and delete](https://github.com/SimpleAVL/simpleAVshow/blob/v1.5.0/docs/editing-a-show.md#copy-duplicate-split-and-delete), [Navigating and managing cues](https://github.com/SimpleAVL/simpleAVshow/blob/v1.5.0/docs/cues-and-midi.md#navigating-and-managing-cues), and [Save a working project](https://github.com/SimpleAVL/simpleAVshow/blob/v1.5.0/docs/saving-and-recovery.md#save-a-working-project-savshow) in the manual.
+See [Save a working project](https://github.com/SimpleAVL/simpleAVshow/blob/v1.6.0/docs/saving-and-recovery.md#save-a-working-project-savshow) in the manual.
 
 ## Downloads and source
 
@@ -28,8 +19,8 @@ See [Copy, duplicate, split, and delete](https://github.com/SimpleAVL/simpleAVsh
 | macOS 15+ Apple Silicon | `SimpleAVShow-macos-arm64.zip` | Extract and move `simpleavshow.app` to Applications |
 | Linux x64 | `SimpleAVShow-linux-x86_64.AppImage` | `chmod +x`, then run on Ubuntu 24.04 / glibc 2.39 or newer |
 
-Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v1.5.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
+Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v1.6.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
 
-SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-1.5.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
+SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-1.6.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
 
-These builds are unsigned. macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v1.5.0/docs/hardware-validation.md).
+These builds are unsigned. macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v1.6.0/docs/hardware-validation.md).

@@ -131,7 +131,7 @@ QJsonObject RemoteServer::cues() const {
 }
 QJsonObject RemoteServer::state() const {
     const State state = c_.transport.state(); const Frame now = c_.position();
-    QJsonObject result{{"title", c_.project.title}, {"state", stateName(state)}, {"clock", timecode(now, c_.project.fps)},
+    QJsonObject result{{"title", c_.showName()}, {"state", stateName(state)}, {"clock", timecode(now, c_.project.fps)},
         {"left", countdown(c_.project.show.duration - now)}, {"show_mode", c_.showMode}, {"busy", c_.busy},
         {"async", c_.transport.asyncVoices()}, {"problem", c_.playbackProblem},
         {"position", seconds(now)}, {"duration", seconds(c_.project.show.duration)}, {"cues", revisionOf(cueList())}};

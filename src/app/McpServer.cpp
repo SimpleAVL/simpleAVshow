@@ -207,7 +207,7 @@ QJsonObject markerFields() {
         {"message", QJsonObject{{"type", "array"}, {"items", integer(0, 255)}}}};
 }
 QJsonObject projectFields() {
-    return {{"title", field("string")}, {"duration", integer(1)}, {"width", integer(320, 7680)},
+    return {{"duration", integer(1)}, {"width", integer(320, 7680)},
         {"height", integer(240, 4320)}, {"fps", number(1, 120)}};
 }
 QJsonObject splitFields() {
@@ -301,7 +301,7 @@ QJsonArray tools() {
         }), false);
     add("configure_remote", "Enable or disable the local-network phone remote, choose its port, or rotate its secret link key. Blocked in Show mode.",
         objectSchema({{"enabled", field("boolean")}, {"port", integer(1024, 65535)}, {"change_key", field("boolean")}}, {"enabled"}), false);
-    add("project_action", "Save the show (.savshow), save to a new path (a new file name also becomes the show title), export a portable .savpack package, create a new show, open the built-in demo, or open an existing .savshow/.savpack file. Show-replacing actions (new_show, open_demo, open_project) require expected_revision from get_show and refuse to discard unsaved edits unless discard_unsaved is true. save_as and export_package refuse to overwrite an existing file unless overwrite is true. Blocked during playback and Show mode.",
+    add("project_action", "Save the show (.savshow), save to a new path (a show is named after its file), export a portable .savpack package, create a new show, open the built-in demo, or open an existing .savshow/.savpack file. Show-replacing actions (new_show, open_demo, open_project) require expected_revision from get_show and refuse to discard unsaved edits unless discard_unsaved is true. save_as and export_package refuse to overwrite an existing file unless overwrite is true. Blocked during playback and Show mode.",
         objectSchema({
             {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"save", "save_as", "export_package", "new_show", "open_demo", "open_project"}}}},
             {"path", field("string")}, {"discard_unsaved", field("boolean")}, {"overwrite", field("boolean")}, {"expected_revision", integer()}
@@ -661,7 +661,7 @@ QJsonObject McpServer::clientConfig() const {
 QJsonObject McpServer::snapshot() const {
     auto project = projectJson(c_.project); QJsonArray assets;
     for (const auto& a : c_.project.assets) assets.append(assetInfo(a));
-    project.insert("assets", assets);
+    project.insert("assets", assets); project.insert("title", c_.showName());
     return {{"revision", static_cast<double>(revision_)}, {"sample_rate", sampleRate}, {"project", project},
         {"operator", QJsonObject{{"show_mode", c_.showMode}, {"busy", c_.busy}, {"dirty", c_.dirty}, {"path", c_.path},
             {"position", static_cast<double>(c_.position())}, {"transport", stateName(c_.transport.state())},
@@ -830,7 +830,7 @@ QJsonObject McpServer::preflightReport() const {
         {"problems", problemList}, {"missing_media", missingList},
         {"disconnected_audio_tracks", disconnectedTracks}, {"unused_assets", unusedAssets},
         {"needs_midi", c_.needsMidi()}, {"next_cue", nextCueValue},
-        {"summary", QJsonObject{{"title", c_.project.title}, {"duration", static_cast<double>(c_.project.show.duration)},
+        {"summary", QJsonObject{{"title", c_.showName()}, {"duration", static_cast<double>(c_.project.show.duration)},
             {"duration_seconds", seconds(c_.project.show.duration)}, {"duration_timecode", timecode(c_.project.show.duration, c_.project.fps)},
             {"tracks", static_cast<int>(c_.project.show.tracks.size())}, {"clips", static_cast<int>(c_.project.show.clips.size())},
             {"markers", static_cast<int>(c_.project.show.markers.size())}, {"assets", c_.project.assets.size()}}}};
@@ -1717,7 +1717,7 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
             c_.replace(newProject());
             emit showModified("Agent created a new show.");
         } else {
-            c_.replace(demoProject(), {}, true);
+            c_.replace(demoProject(), {}, true, {}, demoName);
             emit showModified("Agent opened the demonstration show.");
         }
         auto result = snapshot(); result.insert("action", action);
@@ -1939,7 +1939,7 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
                     if (!sameFile(path, currentAuto)) QFile::remove(currentAuto);
                     if (!currentRecovered.isEmpty() && !sameFile(path, currentRecovered)) QFile::remove(currentRecovered);
                 }
-                c_.replace(std::move(loaded.project), targetPath, pkg || autosave);
+                c_.replace(std::move(loaded.project), targetPath, pkg || autosave, {}, pkg ? showName(path) : QString());
                 if (autosave && !sameFile(path, c_.autosavePath()))
                     c_.setRecoveredAutosavePath(path);
                 emit showModified("Agent opened " + QFileInfo(path).fileName() + ".");
