@@ -311,6 +311,27 @@ private slots:
         QCOMPARE(c.autosavePath(), show + ".autosave");
         c.path.clear(); QVERIFY(c.autosavePath().endsWith("/Untitled.savshow.autosave"));
     }
+    void savingUnderANewNameUpdatesTheTitle() {
+        QTemporaryDir dir; const QString first = dir.filePath("Act 1.final.savshow"), second = dir.filePath("Act 2.savshow");
+        Controller c; c.replace(newProject()); QVERIFY(c.save(first));
+        QCOMPARE(c.project.title, QString("Act 1.final")); QCOMPARE(readProject(first).title, QString("Act 1.final"));
+        // Saving to the same file, or under the same name elsewhere, keeps a title set in Project settings.
+        QVERIFY(c.edit([](Project& p) { p.title = "My musical"; })); QVERIFY(c.save(first));
+        QVERIFY(QDir(dir.path()).mkpath("copy")); QVERIFY(c.save(dir.filePath("copy/Act 1.final.savshow")));
+        QCOMPARE(c.project.title, QString("My musical"));
+        QVERIFY(c.edit([](Project& p) { p.fps = 25; })); QVERIFY(c.save(second));
+        QCOMPARE(c.project.title, QString("Act 2")); QCOMPARE(readProject(second).title, QString("Act 2"));
+        QCOMPARE(readProject(first).title, QString("My musical"));
+        // Undoing an edit made before the save keeps the new title.
+        c.undo(); QVERIFY(c.project.fps != 25); QCOMPARE(c.project.title, QString("Act 2"));
+        // Undoing the title edit itself still restores the title from before it, and redo follows a new name too.
+        c.undo(); QCOMPARE(c.project.title, QString("Act 1.final")); c.redo(); QCOMPARE(c.project.title, QString("Act 2"));
+        QVERIFY(c.save(dir.filePath("Act 3.savshow"))); c.redo(); QCOMPARE(c.project.fps, 25.0); QCOMPARE(c.project.title, QString("Act 3"));
+        // A failed save leaves the title alone, and a first save keeps a chosen title.
+        QVERIFY(!c.save(dir.filePath("missing/Act 4.savshow"))); QCOMPARE(c.project.title, QString("Act 3"));
+        Project named = newProject(); named.title = "Chosen"; c.replace(named); QVERIFY(c.save(dir.filePath("file.savshow")));
+        QCOMPARE(c.project.title, QString("Chosen"));
+    }
     void readoutShowsNextCueAndTimeLeft() {
         MainWindow window; auto project = newProject(); project.show.duration = frames(90);
         project.show.markers = {{"late", "Finale", frames(75), true}, {"early", "Act one", frames(12), true}};

@@ -45,7 +45,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | Shortcut | Action |
 | --- | --- |
 | **Ctrl+N / Ctrl+O / Ctrl+S** | New show / Open / Save. |
-| **File → Save as…** | Save under a new filename *(platform shortcut)*. |
+| **File → Save as…** | Save under a new filename, which also becomes the show title *(platform shortcut)*. |
 | **Ctrl+I** | Import media into the open bin. |
 | **Up / Down** *(Media list focused)* | Select an item and preview it in **Source**. |
 | **Enter** *(Media list focused)* | Open the selected bin, view a still, or play and pause the selected source. |
