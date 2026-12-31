@@ -28,7 +28,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Ctrl+C / Ctrl+V** | Copy selected clip / paste at playhead on selected compatible track *(normal text clipboard inside fields)*. |
 | **Ctrl+D** | Duplicate selected clip immediately after its end. |
 | **Ctrl+B** | Split selected non-looping clip at the playhead. |
-| **Delete** or **Backspace** | Delete selected clip or cue *(outside editing fields; deletes linked partners together)*. |
+| **Delete** or **Backspace** | Delete the selected clip or cue and its linked partners. Focus the timeline first. The Media list and source viewer protect the timeline selection. |
 | **Alt+Left / Alt+Right** | Nudge selected clip or cue by 1 project frame. |
 | **Alt+Shift+Left / Right** | Nudge selected clip or cue by 1 second. |
 | **Up / Down** *(timeline focused)* | Select previous / next track. |
@@ -46,7 +46,9 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | --- | --- |
 | **Ctrl+N / Ctrl+O / Ctrl+S** | New show / Open / Save. |
 | **File → Save as…** | Save under a new filename *(platform shortcut)*. |
-| **Ctrl+I** | Import media. |
+| **Ctrl+I** | Import media into the open bin. |
+| **Up / Down** *(Media list focused)* | Select an item and preview it in **Source**. |
+| **Enter** *(Media list focused)* | Open the selected bin, view a still, or play and pause the selected source. |
 | **Ctrl+Shift+A** | Show or hide the built-in **Agent chat** panel (`Project → Agent chat`). |
 | **Escape** *(in Filter media…)* | Clear the media search text. |
 | **Tab / Shift+Tab** | Move keyboard focus across controls. |
@@ -136,6 +138,7 @@ The bottom-right readout summarizes engine status and highlights in **orange** a
 | Symptom | Likely cause & fix |
 | --- | --- |
 | **Play does nothing or shows a warning** | Check the banner under **Program** and the status bar: wait for media preparation, relink missing timeline media, select a MIDI destination if cues need one, or check audio device/routing. |
+| **A source preview has no sound** | Check the output pair beside the [Source controls](editing-a-show.md#preview-a-source). Select a connected pair instead of **Muted**. If you see a device warning, reconnect the remembered device or choose another one in **Outputs**, then retry. |
 | **Remembered audio device is missing** | SimpleAVShow won't silently fall back to built-in speakers. Reconnect your interface, click **Refresh devices**, and retry **Play**—or **Stop All**, leave Show mode, and explicitly choose another device in **Outputs**. |
 | **"A track needs more output channels"** | Open enough channels in **Outputs**, reroute the track to an open channel, or mute the unused track. |
 | **No sound from Guide or Click** | Both tracks start with outputs **Off**. Route them to physical outputs, open enough channels in Outputs, check mute/gain/clip timing, and verify your cabling. |

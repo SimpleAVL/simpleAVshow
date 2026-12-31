@@ -28,6 +28,7 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
     arm(0);
     timer_.setInterval(16);
     connect(&timer_, &QTimer::timeout, this, [this] {
+        device.preview.collect();
         // A stream that stops calling back without reporting an error has stalled just the same.
         if (device.callbacks() != heartbeat_ || !device.running()) { heartbeat_ = device.callbacks(); stall_.restart(); }
         if (transport.state() != State::Held) wasHeld_ = false; // Each hold, however short the gap, is a new one.
@@ -128,6 +129,7 @@ void Controller::discardAutosave() {
 }
 quint64 Controller::acquireBusy() {
     if (busy) return 0;
+    emit returnToProgram();
     busy = true;
     busyLease_ = nextBusyLease_++;
     return busyLease_;
@@ -227,6 +229,8 @@ bool Controller::edit(const std::function<void(Project&)>& mutation) {
 }
 void Controller::replace(Project next, QString projectPath, bool markDirty, QString readyMessage) {
     validate(next);
+    // Drop the previous show's audition before arming can resume the shared stream.
+    emit returnToProgram();
     // Readers hold extracted package files open; Windows cannot remove them while open. The previous
     // project and its history (which may own an extraction) outlive re-arming, which releases the
     // transport's streamed decoders, and are destroyed at the end of this function.
@@ -299,6 +303,9 @@ void Controller::armOrThrow(std::optional<Frame> position) {
     commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear();
     if (keep && device.resume()) stall_.restart();
     else if (configured_) {
+        // Reopening detaches the preview player. Cancel pending preparation too,
+        // so an old audition cannot start on the replacement stream.
+        emit returnToProgram();
         QString error;
         bool reopened = false;
         if (!audioName.isEmpty()) {
@@ -398,6 +405,7 @@ bool Controller::routesValid() const {
 }
 bool Controller::play(CommandSource source) {
     if (busy) return false;
+    emit returnToProgram();
     emit aboutToPlay();
     // Hold agent Play/Continue until the audio thread acknowledges any pending Operator Stop All
     // so an agent cannot restart playback in the same callback as an Operator Stop All.
@@ -510,6 +518,7 @@ bool Controller::toggle() {
 }
 bool Controller::seek(Frame time, CommandSource source) {
     if (busy || showMode) { report(showMode ? "Leave show mode to jump on the timeline" : "Media is loading"); return false; }
+    emit returnToProgram();
     // Disarmed after a failed arm: the transport cannot take the seek, so it is where Play arms again.
     if (armFailed_) { pendingPosition_ = std::clamp(time, Frame{0}, maxFrame); lastComposed_ = -1; pausedLive_ = false; return true; }
     const std::uint64_t ep = source == CommandSource::ExternalAgent ? transport.externalAgentEpoch()
@@ -520,6 +529,7 @@ bool Controller::seek(Frame time, CommandSource source) {
     return true;
 }
 bool Controller::stopAll(CommandSource source) {
+    emit returnToProgram();
     // Nothing is armed after a failed arm, so nothing plays; the transport could not take the command.
     if (armFailed_) { http_.cancelTests(); cancelPendingTestMidi(); return true; }
     pausedLive_ = false; resetMediaState();
@@ -544,10 +554,12 @@ bool Controller::stopAll(CommandSource source) {
 }
 bool Controller::configureAudio(RtAudio::Api api, unsigned id, QString name, unsigned channels, unsigned buffer) {
     if (!canEdit()) return false;
+    emit returnToProgram();
     return openAudio(api, id, std::move(name), channels, buffer);
 }
 bool Controller::configureAudioByName(RtAudio::Api api, const QString& wantedName, unsigned channels, unsigned buffer) {
     if (!canEdit()) return false;
+    emit returnToProgram();
     const bool hadStream = configured_ && device.running();
     const RtAudio::Api prevApi = api_;
     const QString prevName = audioName;
@@ -863,7 +875,7 @@ bool Controller::prepareMidi() {
     } else report(error);
     return false;
 }
-bool Controller::prepareAudio() {
+bool Controller::prepareAudio(bool forPreview) {
     if (device.running()) return true;
     if (busy || transport.state() == State::Playing || transport.state() == State::Held || transport.asyncVoices()) {
         report("Use Stop All before reconnecting audio in Outputs."); return false;
@@ -880,6 +892,9 @@ bool Controller::prepareAudio() {
         unsigned required = 1;
         for (const auto& track : project.show.tracks) if (!track.visual && !track.muted)
             required = std::max(required, static_cast<unsigned>(std::max(track.left, track.right) + 1));
+        // A multichannel show can still be edited on a laptop. An audition needs
+        // only its own channels; Play still checks every show route before starting.
+        if (forPreview && required > selected->channels) required = 1;
         if (required > selected->channels) {
             report(QString("%1 has %2 outputs, but a track is routed to output %3. Choose a larger interface in Outputs or change track routing.")
                 .arg(selected->name).arg(selected->channels).arg(required)); return false;
@@ -958,6 +973,7 @@ const Marker* Controller::adjacentCue(bool forward) const {
     return target;
 }
 void Controller::setShowMode(bool enabled) {
+    if (enabled) emit returnToProgram();
     showMode = enabled;
     showModeAtomic_.store(enabled, std::memory_order_release);
     if (enabled) {

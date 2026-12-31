@@ -59,6 +59,8 @@ public:
     State effectiveState() const;
     Frame effectivePosition() const;
     bool playInFlight() const;
+    // Auditioning uses the selected audio device, without preparing cue outputs or starting the show.
+    bool preparePreviewAudio() { return canEdit() && !preflightLock && prepareAudio(true); }
     bool configureAudio(RtAudio::Api api, unsigned id, QString name, unsigned channels, unsigned buffer);
     bool configureAudioByName(RtAudio::Api api, const QString& wantedName, unsigned channels, unsigned buffer);
     RtAudio::Api activeAudioApi() const { return api_; }
@@ -126,6 +128,8 @@ signals:
     // Emitted when Play or Continue is requested from any source, before anything starts, so pending
     // inspector input (typed without Enter or leaving the field) is saved while editing is still allowed.
     void aboutToPlay();
+    // All transport callers, including the phone and agents, take priority over an editor audition.
+    void returnToProgram();
     void changed();
     void tick();
     void message(QString message);
@@ -209,7 +213,7 @@ private:
     void startMidiThread();
     void watchMidi();
     void stopMidiThread();
-    bool prepareAudio();
+    bool prepareAudio(bool forPreview = false);
     bool prepareMidi();
     bool openAudio(RtAudio::Api api, unsigned id, QString name, unsigned channels, unsigned buffer);
     bool openMidi(int port);

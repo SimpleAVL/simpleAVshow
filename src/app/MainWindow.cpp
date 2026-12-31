@@ -1,4 +1,6 @@
 #include "app/MainWindow.h"
+#include "app/MediaPool.h"
+#include "app/SourceMonitor.h"
 #include "app/AgentChatPanel.h"
 #include "app/HttpCueEditor.h"
 #include "app/SimpleAUHostSettings.h"
@@ -13,7 +15,6 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
-#include <QCollator>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -40,6 +41,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QProgressDialog>
@@ -64,22 +66,15 @@
 #include <QVBoxLayout>
 #include <QValidator>
 #include <QtConcurrent>
-#include <QDrag>
 #include <QWindow>
 
 namespace sav {
 namespace {
-class LibraryList : public QListWidget {
-public:
-    using QListWidget::QListWidget;
+class SourceName : public QLabel {
 protected:
-    void startDrag(Qt::DropActions) override {
-        if (!currentItem()) return;
-        const QString id = currentItem()->data(Qt::UserRole).toString();
-        if (id.isEmpty()) return;
-        auto* data = new QMimeData;
-        data->setData("application/x-simpleavshow-asset", id.toUtf8());
-        auto* drag = new QDrag(this); drag->setMimeData(data); drag->exec(Qt::CopyAction);
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this); painter.setPen(theme::text);
+        painter.drawText(rect(), Qt::AlignVCenter | Qt::AlignLeft, fontMetrics().elidedText(text(), Qt::ElideMiddle, width()));
     }
 };
 QDoubleSpinBox* realSpin(double min, double max, double step, QWidget* parent = nullptr) {
@@ -330,7 +325,8 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     help->addAction("Keyboard and playback rules", this, [this] {
         QMessageBox::information(this, "Operating SimpleAVShow",
             "Space: play / pause / resume a hold (outside text fields).\nEscape: Stop All, including async audio and video (press twice in Show mode).\nDelete: delete the selected clip or marker.\n\n"
-            "Import media, then drag it from Media onto a compatible track.\nDrag a clip to move; drag its edges to trim. Click the ruler to seek.\nAdd tracks with + Track; drag a track header to reorder it (Alt+Up / Alt+Down).\nUse the inspector to edit routing, cues, transformations, and automation.\n\n"
+            "Select a file in Media to preview it in Source. Check the output, then press Enter in the list to play or pause it.\nDrag it onto a compatible track or double-click to place it at the playhead.\n"
+            "Drag a clip to move, or drag its edges to trim. Click the ruler to seek.\nAdd tracks with + Track and drag a track header to reorder it (Alt+Up / Alt+Down).\nUse the inspector to edit routing, cues, transformations, and automation.\n\n"
             "Holds and manual pauses leave running async audio and video playing.\nA seek inside an active async clip preserves its source position.\nA seek outside that clip stops it. Seeking alone sends neither MIDI nor HTTP.\n\n"
             "Guide and Click outputs start disconnected. Route them in the track inspector.\nShow mode locks editing and timeline seeks. Use Stop All before editing.\n"
             "At the end of the project, playback and async media stop.\n\nRehearse the full show on the show machine before a performance.");
@@ -372,91 +368,34 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     auto* libraryPane = new QWidget; libraryPane->setObjectName("pane"); libraryPane->setAttribute(Qt::WA_StyledBackground);
     auto* libraryLayout = new QVBoxLayout(libraryPane); libraryLayout->setContentsMargins(0, 4, 0, 0);
     auto* tabs = new QTabWidget; tabs->tabBar()->setExpanding(false); libraryLayout->addWidget(tabs, 1);
-    auto* mediaTab = new QWidget; auto* mediaLayout = new QVBoxLayout(mediaTab);
-    mediaLayout->setContentsMargins(0, 8, 0, 0); mediaLayout->setSpacing(6);
-    mediaSearch_ = new QLineEdit; mediaSearch_->setObjectName("mediaSearch");
-    mediaSearch_->setPlaceholderText("Filter media…"); mediaSearch_->setClearButtonEnabled(true); mediaSearch_->setAccessibleName("Filter media");
-    auto* mediaTools = new QVBoxLayout; mediaTools->setContentsMargins(12, 0, 12, 0); mediaTools->setSpacing(6); mediaLayout->addLayout(mediaTools);
-    mediaTools->addWidget(mediaSearch_);
-    auto* mediaControls = new QHBoxLayout; mediaControls->setContentsMargins(0, 0, 0, 0); mediaControls->setSpacing(4);
-    mediaSort_ = new QComboBox; mediaSort_->setObjectName("mediaSort");
-    mediaSort_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    mediaSort_->setMinimumContentsLength(6);
-    mediaSort_->setToolTip("Sort media library"); mediaSort_->setAccessibleName("Sort media library");
-    mediaSort_->addItem("Name", "name");
-    mediaSort_->addItem("Type", "type");
-    mediaSort_->addItem("Duration", "duration");
-    mediaSort_->addItem("Timeline", "timeline");
-    mediaSort_->addItem("Usage", "usage");
-    mediaSortDir_ = new QToolButton; mediaSortDir_->setObjectName("mediaSortDir");
-    mediaSortDir_->setCursor(Qt::PointingHandCursor); mediaSortDir_->setFocusPolicy(Qt::TabFocus);
-    mediaSortDir_->setFixedWidth(26); mediaSortDir_->setProperty("role", "ghost");
-    mediaSortDir_->setStyleSheet("padding: 4px 0;");
-    mediaFilter_ = new QComboBox; mediaFilter_->setObjectName("mediaFilter");
-    mediaFilter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    mediaFilter_->setMinimumContentsLength(5);
-    mediaFilter_->setToolTip("Filter media by type or status"); mediaFilter_->setAccessibleName("Filter media by type or status");
-    mediaFilter_->addItem("All", "all");
-    mediaFilter_->addItem("Audio", "audio");
-    mediaFilter_->addItem("Video", "video");
-    mediaFilter_->addItem("Image", "image");
-    mediaFilter_->addItem("Used", "used");
-    mediaFilter_->addItem("Unused", "unused");
-    mediaFilter_->addItem("Offline", "offline");
-    mediaControls->addWidget(mediaSort_, 1);
-    mediaControls->addWidget(mediaSortDir_);
-    mediaControls->addWidget(mediaFilter_, 1);
-    mediaTools->addLayout(mediaControls);
-    library_ = new LibraryList; library_->setObjectName("mediaLibrary"); library_->setDragEnabled(true);
-    mediaLayout->addWidget(library_, 1);
-    mediaEmpty_ = new QLabel("No matching media"); mediaEmpty_->setObjectName("mediaEmpty");
-    mediaEmpty_->setAlignment(Qt::AlignCenter);
-    mediaEmpty_->setProperty("tone", "muted");
-    mediaEmpty_->setVisible(false);
-    mediaLayout->addWidget(mediaEmpty_, 1);
-    tabs->addTab(mediaTab, "Media");
-    library_->setToolTip("Drag media onto a track, or double-click to place it at the playhead on the selected track.");
+    mediaPool_ = new MediaPool(c_); tabs->addTab(mediaPool_, "Media");
+    connect(mediaPool_, &MediaPool::aboutToEdit, this, &MainWindow::commitInspector);
+    connect(mediaPool_, &MediaPool::placeRequested, this, [this](const QString& id) { placeAsset(id, timeline_->selectedTrack, c_.position()); });
     cues_ = new QListWidget; tabs->addTab(cues_, "Cues");
     cues_->setToolTip("Click to select a cue; double-click to jump to it.");
-    theme::useTwoLineRows(library_); theme::useTwoLineRows(cues_);
+    theme::useTwoLineRows(cues_);
     tabs->setStyleSheet("QTabBar::tab:first { margin-left: 12px; }");
     auto* import = button(QString()); import->setObjectName("importMediaButton"); theme::setRole(import, "ghost");
     import->setIcon(theme::icon(theme::Icon::Plus)); import->setToolTip("Import media… (Ctrl+I). You can also drop files on the window.");
     import->setFixedSize(26, 24); import->setAccessibleName("Import media"); tabs->setCornerWidget(import, Qt::TopRightCorner);
     connect(import, &QPushButton::clicked, this, &MainWindow::importMedia);
-    const QString savedSort = QSettings().value("media/sort", "name").toString();
-    if (const int idx = mediaSort_->findData(savedSort); idx >= 0) mediaSort_->setCurrentIndex(idx);
-    mediaSortDescending_ = QSettings().value("media/sortDescending", false).toBool();
-    auto updateSortDirButton = [this] {
-        mediaSortDir_->setText(mediaSortDescending_ ? "↓" : "↑");
-        mediaSortDir_->setToolTip(mediaSortDescending_ ? "Descending order — click for ascending" : "Ascending order — click for descending");
-        mediaSortDir_->setAccessibleName(mediaSortDescending_ ? "Descending order" : "Ascending order");
-    };
-    updateSortDirButton();
-    connect(mediaSearch_, &QLineEdit::textChanged, this, [this] { refreshLibrary(); });
-    connect(mediaSort_, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue("media/sort", mediaSort_->currentData().toString());
-        refreshLibrary(true);
-    });
-    connect(mediaSortDir_, &QToolButton::clicked, this, [this, updateSortDirButton] {
-        mediaSortDescending_ = !mediaSortDescending_;
-        QSettings().setValue("media/sortDescending", mediaSortDescending_);
-        updateSortDirButton();
-        refreshLibrary(true);
-    });
-    connect(mediaFilter_, &QComboBox::currentIndexChanged, this, [this] { refreshLibrary(); });
-    connect(library_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-        if (!item) return;
-        const QString id = item->data(Qt::UserRole).toString();
-        if (!id.isEmpty()) placeAsset(id, timeline_->selectedTrack, c_.position());
-    });
     connect(cues_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { if (item->data(Qt::UserRole).isValid()) timeline_->selectMarker(item->data(Qt::UserRole).toString()); });
     connect(cues_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         for (const auto& m : c_.project.show.markers) if (m.id == item->data(Qt::UserRole).toString().toStdString()) c_.seek(m.time);
     });
-    libraryPane->setMinimumWidth(210); upper->addWidget(libraryPane);
+    libraryPane->setMinimumWidth(226); upper->addWidget(libraryPane);
     auto* previewPane = new QWidget; auto* previewLayout = new QVBoxLayout(previewPane); previewLayout->setContentsMargins(16, 8, 16, 12); previewLayout->setSpacing(8);
-    auto* previewTop = new QHBoxLayout; previewTop->setSpacing(0); previewTop->addWidget(theme::sectionTitle("Program")); previewTop->addStretch();
+    auto* previewTop = new QHBoxLayout; previewTop->setSpacing(0);
+    programButton_ = button("Program", previewTop); programButton_->setObjectName("programMonitorButton");
+    programButton_->setToolTip("Show the timeline picture");
+    sourceButton_ = button("Source", previewTop); sourceButton_->setObjectName("sourceMonitorButton");
+    sourceButton_->setToolTip("Select an item in Media to preview the original source");
+    for (auto* monitor : {programButton_, sourceButton_}) { theme::setRole(monitor, "ghost"); monitor->setCheckable(true); }
+    programButton_->setChecked(true);
+    previewTop->addSpacing(10);
+    sourceName_ = new SourceName; sourceName_->setObjectName("sourceName"); sourceName_->setTextFormat(Qt::PlainText);
+    sourceName_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    previewTop->addWidget(sourceName_, 1);
     // One click puts the program on the audience display; the arrow picks another display or opens Outputs.
     showOutputButton_ = button(" Open show output", previewTop); showOutputButton_->setObjectName("showOutputButton"); theme::setRole(showOutputButton_, "ghost");
     connect(showOutputButton_, &QPushButton::clicked, this, &MainWindow::toggleOutput);
@@ -465,10 +404,22 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 4px 0;");
     connect(showOutputMenuButton_, &QPushButton::clicked, this, &MainWindow::showOutputMenu); previewLayout->addLayout(previewTop);
     // Clicking the preview takes focus out of inspector fields, which applies what was typed there.
-    preview_ = new ProgramView; preview_->setFocusPolicy(Qt::ClickFocus); previewLayout->addWidget(preview_, 1);
+    monitors_ = new QStackedWidget; previewLayout->addWidget(monitors_, 1);
+    preview_ = new ProgramView; preview_->setObjectName("programView"); preview_->setFocusPolicy(Qt::ClickFocus);
+    monitors_->addWidget(preview_);
+    source_ = new SourceMonitor(c_); monitors_->addWidget(source_);
+    connect(mediaPool_, &MediaPool::previewRequested, this, &MainWindow::showSource);
+    connect(mediaPool_, &MediaPool::playRequested, this, [this](const QString& id) {
+        showSource(id);
+        if (source_->active()) source_->togglePlayback();
+    });
+    connect(programButton_, &QPushButton::clicked, this, [this] { showSource(); });
+    connect(sourceButton_, &QPushButton::clicked, this, [this] { showSource(mediaPool_->selectedAsset()); });
+    connect(&c_, &Controller::returnToProgram, this, [this] { if (source_->active()) showSource(); });
+    connect(tabs, &QTabWidget::currentChanged, this, [this](int index) { if (index != 0) showSource(); });
     hint_ = new QLabel; hint_->setObjectName("programHint"); hint_->setWordWrap(true); previewLayout->addWidget(hint_);
     upper->addWidget(previewPane);
-    buildInspector(); upper->addWidget(inspectorScroll_); upper->setSizes({250, 780, 330});
+    buildInspector(); upper->addWidget(inspectorScroll_); upper->setSizes({292, 738, 330});
     auto* lower = new QWidget; auto* lowerLayout = new QVBoxLayout(lower); lowerLayout->setContentsMargins(0, 0, 0, 0); lowerLayout->setSpacing(0);
     auto* tools = new QWidget; auto* toolLayout = new QHBoxLayout(tools); toolLayout->setContentsMargins(10, 5, 10, 5); toolLayout->setSpacing(4);
     auto* hold = button(" Cue", toolLayout); hold->setObjectName("addCueButton"); theme::setRole(hold, "ghost");
@@ -507,6 +458,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(follow, &QPushButton::toggled, this, [this](bool on) { timeline_->follow = on; });
     connect(snap, &QPushButton::clicked, this, [this](bool checked) { timeline_->snapping = checked; });
     connect(timeline_, &Timeline::selectionChanged, this, &MainWindow::updateInspector);
+    connect(timeline_, &Timeline::selectionChanged, this, [this] { if (source_->active()) showSource(); });
     connect(timeline_, &Timeline::assetDropped, this, &MainWindow::placeAsset);
     connect(timeline_, &Timeline::trackMenuRequested, this, &MainWindow::showTrackMenu);
     connect(timeline_, &Timeline::curvePropertyRequested, this, [this](int property) { curveProperty_->setCurrentIndex(property); });
@@ -544,6 +496,8 @@ MainWindow::~MainWindow() {
     // Its slots must not run on a MainWindow whose destructor has already run (Qt 6.12 asserts on it).
     for (auto* child : findChildren<QObject*>()) disconnect(child, nullptr, this, nullptr);
     // Destroy child widgets that hold references to mcp_/c_ before member destructors run.
+    delete source_;
+    delete mediaPool_;
     if (agentChat_) {
         agentChat_->shutdown();
         delete agentChat_;
@@ -717,125 +671,20 @@ void placeholder(QListWidget* list, const QString& text) {
     auto* item = new QListWidgetItem(text, list); item->setFlags(Qt::NoItemFlags); item->setForeground(theme::muted);
 }
 }
-void MainWindow::refreshLibrary(bool revealSelection) {
-    const int libraryScroll = library_->verticalScrollBar()->value();
-    const QString selectedId = library_->currentItem() ? library_->currentItem()->data(Qt::UserRole).toString() : QString();
-    QHash<QString, int> usageCount;
-    QHash<QString, Frame> firstUse;
-    for (const auto& clip : c_.project.show.clips) {
-        if (clip.assetId.empty()) continue;
-        const QString id = QString::fromStdString(clip.assetId);
-        usageCount[id] += 1;
-        const auto it = firstUse.find(id);
-        if (it == firstUse.end() || clip.start < it.value()) firstUse.insert(id, clip.start);
-    }
-    const QString query = mediaSearch_ ? mediaSearch_->text().trimmed() : QString();
-    const QString filter = mediaFilter_ ? mediaFilter_->currentData().toString() : QString("all");
-    const QString sortKey = mediaSort_ ? mediaSort_->currentData().toString() : QString("name");
-    const bool desc = mediaSortDescending_;
-    enum class MediaKind { Audio = 0, Image = 1, Video = 2, Unknown = 3 };
-    auto mediaKind = [](const MediaAsset& a) -> MediaKind {
-        if (a.image) return MediaKind::Image;
-        if (a.video) return MediaKind::Video;
-        if (!a.offline) return MediaKind::Audio;
-        const QString ext = QFileInfo(a.path.isEmpty() ? a.name : a.path).suffix().toLower();
-        if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "bmp" || ext == "webp") return MediaKind::Image;
-        if (ext == "mp4" || ext == "mov" || ext == "mkv" || ext == "webm" || ext == "avi") return MediaKind::Video;
-        if (ext == "wav" || ext == "aiff" || ext == "aif" || ext == "flac" || ext == "mp3" || ext == "ogg" || ext == "m4a") return MediaKind::Audio;
-        return MediaKind::Unknown;
-    };
-    auto typeLabel = [&](const MediaAsset& a) -> QString {
-        switch (mediaKind(a)) {
-        case MediaKind::Image: return QStringLiteral("Image");
-        case MediaKind::Video: return QStringLiteral("Video");
-        case MediaKind::Audio: return QStringLiteral("Audio");
-        case MediaKind::Unknown: return QStringLiteral("Offline");
-        }
-        return QStringLiteral("Audio");
-    };
-    auto typeRank = [&](const MediaAsset& a) -> int { return static_cast<int>(mediaKind(a)); };
-    std::vector<const MediaAsset*> items;
-    items.reserve(static_cast<std::size_t>(c_.project.assets.size()));
-    for (const auto& a : c_.project.assets) {
-        const MediaKind kind = mediaKind(a);
-        if (filter == "audio" && kind != MediaKind::Audio) continue;
-        if (filter == "video" && kind != MediaKind::Video) continue;
-        if (filter == "image" && kind != MediaKind::Image) continue;
-        if (filter == "used" && usageCount.value(a.id) == 0) continue;
-        if (filter == "unused" && usageCount.value(a.id) > 0) continue;
-        if (filter == "offline" && !a.offline) continue;
-        if (!query.isEmpty()) {
-            const bool matches = a.name.contains(query, Qt::CaseInsensitive)
-                || (!a.path.isEmpty() && QFileInfo(a.path).fileName().contains(query, Qt::CaseInsensitive))
-                || typeLabel(a).contains(query, Qt::CaseInsensitive)
-                || (a.offline && QStringLiteral("offline").contains(query, Qt::CaseInsensitive));
-            if (!matches) continue;
-        }
-        items.push_back(&a);
-    }
-    QCollator collator;
-    // Qt ignores numeric mode and case folding in the C locale, which minimal Linux setups use.
-    if (collator.locale().language() == QLocale::C) collator.setLocale(QLocale(QLocale::English));
-    collator.setNumericMode(true);
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    auto compareName = [&](const MediaAsset* a, const MediaAsset* b) -> int {
-        if (const int c = collator.compare(a->name, b->name); c != 0) return c;
-        if (const int c = a->name.compare(b->name); c != 0) return c;
-        return a->id.compare(b->id);
-    };
-    std::sort(items.begin(), items.end(), [&](const MediaAsset* a, const MediaAsset* b) {
-        if (sortKey == "type") {
-            const int ra = typeRank(*a), rb = typeRank(*b);
-            if (ra != rb) return desc ? ra > rb : ra < rb;
-            return compareName(a, b) < 0;
-        }
-        if (sortKey == "duration") {
-            if (a->duration != b->duration) return desc ? a->duration > b->duration : a->duration < b->duration;
-            return compareName(a, b) < 0;
-        }
-        if (sortKey == "timeline") {
-            const bool ua = firstUse.contains(a->id), ub = firstUse.contains(b->id);
-            if (ua != ub) return ua;
-            if (ua && ub) {
-                const Frame fa = firstUse.value(a->id), fb = firstUse.value(b->id);
-                if (fa != fb) return desc ? fa > fb : fa < fb;
-            }
-            return compareName(a, b) < 0;
-        }
-        if (sortKey == "usage") {
-            const int ca = usageCount.value(a->id), cb = usageCount.value(b->id);
-            if (ca != cb) return desc ? ca > cb : ca < cb;
-            return compareName(a, b) < 0;
-        }
-        const int c = compareName(a, b);
-        return desc ? c > 0 : c < 0;
-    });
-    const QSignalBlocker guard(library_);
-    library_->clear();
-    QListWidgetItem* restored = nullptr;
-    for (const auto* a : items) {
-        const int uses = usageCount.value(a->id);
-        const QString usageSuffix = uses > 0 ? QString(" · %1 %2").arg(uses).arg(uses == 1 ? "clip" : "clips") : QString();
-        const QString subtitle = a->offline
-            ? QString("Offline · relink from File")
-            : typeLabel(*a) + " · " + QString::number(a->duration, 'f', 1) + " s" + usageSuffix;
-        auto* item = new QListWidgetItem(a->name + "\n" + subtitle, library_);
-        item->setData(Qt::UserRole, a->id);
-        item->setToolTip(a->path.isEmpty() ? "Generated demonstration media" : a->offline ? a->path + "\n" + a->problem : a->path);
-        if (a->offline) item->setForeground(theme::warning);
-        if (!selectedId.isEmpty() && a->id == selectedId) restored = item;
-    }
-    if (restored) library_->setCurrentItem(restored);
-    if (c_.project.assets.isEmpty()) placeholder(library_, "No media yet\nClick + or drop files on the window");
-    const bool filteredEmpty = items.empty() && !c_.project.assets.isEmpty();
-    library_->setVisible(!filteredEmpty);
-    if (mediaEmpty_) mediaEmpty_->setVisible(filteredEmpty);
-    if (revealSelection && restored) library_->scrollToItem(restored, QAbstractItemView::EnsureVisible);
-    else library_->verticalScrollBar()->setValue(libraryScroll);
+void MainWindow::showSource(const QString& id) {
+    source_->setSource(id);
+    const bool active = source_->active();
+    programButton_->setChecked(!active); sourceButton_->setChecked(active);
+    monitors_->setCurrentIndex(active ? 1 : 0);
+    const auto name = active ? c_.project.assets.value(id).name : QString();
+    sourceName_->setText(name); sourceName_->setToolTip(name);
+    sourceButton_->setEnabled(c_.canEdit(false) && !mediaPool_->selectedAsset().isEmpty());
+    if (active) hint_->hide();
 }
 
 void MainWindow::refresh() {
-    refreshLibrary();
+    mediaPool_->refresh();
+    if (source_->active()) showSource(mediaPool_->selectedAsset());
     const int cueScroll = cues_->verticalScrollBar()->value();
     cues_->clear(); std::vector<const Marker*> sorted;
     for (const auto& marker : c_.project.show.markers) sorted.push_back(&marker);
@@ -854,8 +703,6 @@ void MainWindow::refresh() {
              theme::css(theme::muted)).arg(c_.project.width).arg(c_.project.height).arg(c_.project.fps));
     setWindowTitle(c_.project.title + (c_.dirty ? " *" : "") + " — SimpleAVShow");
     if (c_.path != recentRecorded_) { recentRecorded_ = c_.path; if (!c_.path.isEmpty()) addRecentProject(c_.path); }
-    // A focused search field would swallow Space, which must stay play/pause during a performance.
-    mediaSearch_->setEnabled(!c_.showMode);
     showButton_->setChecked(c_.showMode); theme::setRole(showButton_, c_.showMode ? "locked" : "ghost");
     showButton_->setIcon(theme::icon(theme::Icon::Lock, c_.showMode ? theme::warning : theme::secondary));
     showButton_->setToolTip(c_.showMode ? "Show mode is on: editing and timeline seeks are locked. Click to unlock." : "Lock editing for the performance");
@@ -873,6 +720,9 @@ void setState(QPushButton* button, const QString& state, const QString& tip) { b
 }
 void MainWindow::updatePlayback() {
     refreshUpdate();
+    const bool editable = c_.canEdit(false) && !c_.preflightLock;
+    if (!editable && source_->active()) showSource();
+    sourceButton_->setEnabled(editable && !mediaPool_->selectedAsset().isEmpty());
     const QString agentState = !mcp_.running() ? "Agent · off" : !mcp_.editingEnabled() ? "Agent · read only" : c_.canEdit(false) ? "Agent · editing" : "Agent · locked";
     setDot(agentButton_, !mcp_.running() ? QColor() : !mcp_.editingEnabled() ? theme::accent : c_.canEdit(false) ? theme::success : theme::warning);
     setState(agentButton_, agentState, "Connect an agent to help build this show through MCP");
@@ -942,12 +792,13 @@ void MainWindow::updatePlayback() {
     } else if (problem) hint = "⚠  " + c_.playbackProblem + (c_.showMode ? " Leave Show mode to change Outputs." : "");
     else if (c_.project.show.clips.empty() && c_.project.show.markers.empty()) hint = "Import media with + in Media or drop files here, or add a Text clip. Play uses your speakers automatically.";
     else if (c_.showMode) hint = "Space: play / pause  ·  Escape twice: Stop All";
-    hint_->setText(hint); hint_->setVisible(!hint.isEmpty());
+    hint_->setText(hint); hint_->setVisible(!hint.isEmpty() && !source_->active());
     setSheet(hint_, state == State::Held ? QString("color: %1; font-weight: 600;").arg(theme::css(theme::warning)) :
         problem ? QString("color: #ffd7d2; background: %1; border-radius: 4px; padding: 6px 8px;").arg(theme::css(theme::dangerDim)) :
         QString("color: %1;").arg(theme::css(theme::muted)));
     setSheet(health_, QString("color: %1; font-size: 11px;").arg(theme::css(c_.transport.clipped() || c_.device.underruns() || c_.transport.bufferWaits() || c_.transport.audioGaps() || c_.transport.readRetries() || c_.lateFrames ? theme::warning : theme::muted)));
     inspector_->setEnabled(c_.canEdit(false));
+    mediaPool_->setEditingEnabled(editable);
     const auto picture = c_.compose(); preview_->setPicture(picture); if (output_) output_->setPicture(picture);
 }
 void MainWindow::updateRoutingPresets() {
@@ -1166,14 +1017,14 @@ void MainWindow::importPaths(const QStringList& paths) {
     connect(watcher, &QFutureWatcher<MediaResult>::finished, this, [this, watcher, progress, lease] {
         const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
         if (!c_.canEdit()) { c_.report("Media import discarded because editing was locked."); return; }
-        c_.edit([&](Project& p) { for (const auto& a : result.assets) { p.assets.insert(a.id, a); } });
+        if (!result.assets.empty() && !c_.edit([&](Project& p) { for (const auto& a : result.assets) p.assets.insert(a.id, a); })) return;
         if (!result.errors.isEmpty()) QMessageBox::warning(this, "Some media could not be imported", result.errors.join("\n\n"));
         else c_.report(QString("Imported %1 media files. Drag them onto the timeline.").arg(result.assets.size()));
     });
-    watcher->setFuture(QtConcurrent::run([paths]() {
+    watcher->setFuture(QtConcurrent::run([paths, bin = mediaPool_->currentBin()]() {
         MediaResult result;
         for (const auto& path : paths) {
-            try { auto a = loadMedia(path); result.assets.push_back(std::move(a)); }
+            try { auto a = loadMedia(path); a.binId = bin; result.assets.push_back(std::move(a)); }
             catch (const std::exception& e) { result.errors << QFileInfo(path).fileName() + ": " + QString::fromUtf8(e.what()); }
         }
         return result;
@@ -1273,7 +1124,7 @@ void MainWindow::relinkMedia(bool afterOpening) {
             found.insert(key);
             try {
                 auto a = loadMedia(path); const auto& entry = offline[wanted.value(key)];
-                a.id = entry.id; a.name = entry.name; result.assets.push_back(std::move(a));
+                a.id = entry.id; a.name = entry.name; a.binId = entry.binId; result.assets.push_back(std::move(a));
             } catch (const std::exception& e) { result.errors << QFileInfo(path).fileName() + ": " + QString::fromUtf8(e.what()); }
         }
         return result;
@@ -1761,6 +1612,7 @@ QStringList MainWindow::showModeProblems() {
     return problems;
 }
 void MainWindow::requestShowMode(bool enabled) {
+    if (enabled) showSource();
     if (enabled) commitInspector(); // Preflight and its revision check must see what is typed in the inspector.
     const State state = c_.transport.state();
     if (enabled) {
@@ -2141,12 +1993,6 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
     // Agent Chat panel boundary, consume them there so they never bubble out to MainWindow.
     const bool focusInAgentChat = agentChat_ && focusWidget && (focusWidget == agentChat_ || agentChat_->isAncestorOf(focusWidget));
     const bool targetInAgentChat = agentChat_ && (widget == agentChat_ || agentChat_->isAncestorOf(widget));
-    // Escape in the media filter clears the query first, then returns focus to the list (outside Show mode).
-    if (key->key() == Qt::Key_Escape && !key->isAutoRepeat() && !c_.showMode && widget == mediaSearch_) {
-        if (!mediaSearch_->text().isEmpty()) mediaSearch_->clear();
-        else if (library_) library_->setFocus();
-        return true;
-    }
     // Outside Show mode Escape is Stop All unless it cancels a field edit. In Show mode a stray press
     // must not end the performance: two presses within 600 ms stop everything (the button still takes one click).
     if (key->key() == Qt::Key_Escape && !key->isAutoRepeat() && (c_.showMode || !editing)) {
@@ -2164,6 +2010,8 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
         return QMainWindow::eventFilter(object, event);
     }
     if (isTransportSpace && !editing) { if (!key->isAutoRepeat()) c_.toggle(); return true; }
+    // Managing media must never accidentally delete a selected timeline clip.
+    if (isDeleteKey && !editing && (mediaPool_->isAncestorOf(widget) || monitors_->isAncestorOf(widget))) return true;
     if (isDeleteKey && !editing && !qobject_cast<QTableWidget*>(widget)) { if (!key->isAutoRepeat()) deleteSelection(); return true; }
     return QMainWindow::eventFilter(object, event);
 }

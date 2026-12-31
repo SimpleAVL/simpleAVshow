@@ -36,6 +36,7 @@ Read the **[SimpleAVShow User Manual](docs/README.md)** for step-by-step guides 
 
 ## What SimpleAVShow does
 
+- **[Media pool](docs/editing-a-show.md#import-and-place-media)** — Organize files in nested bins, identify them by thumbnails and waveforms, and preview a source without moving the show playhead.
 - **Timeline editing:** Combine audio, video, still images, and text with snapping, trimming, [ripple editing across tracks](docs/editing-a-show.md#ripple-editing-across-all-tracks), splitting, copy/paste, nudging, and 32-step undo/redo.
 - **Layered audience display:** Compose multiple picture layers into one program output and send it fullscreen to a remembered audience monitor or projector.
 - **Holds and async playback:** Freeze show time and the stage picture until the operator continues, while already-running async audio and video (ambience beds, loops, projections) keep playing smoothly underneath.

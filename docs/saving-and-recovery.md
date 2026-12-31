@@ -10,7 +10,7 @@ Understanding the difference between a **working project** and a **portable pack
 
 | File extension | What's inside | When to use it |
 | --- | --- | --- |
-| **`.savshow`** | Timeline, tracks, clips, automation, cues, project settings, and **links** to your media files. | Everyday editing on one computer (or inside one self-contained folder). |
+| **`.savshow`** | Timeline, tracks, clips, automation, cues, media bins, project settings, and **links** to your media files. | Everyday editing on one computer (or inside one self-contained folder). |
 | **`.savpack`** | The show **plus every file in your Media library** (even unused items). | Moving a show to another computer, handing off to a colleague, or archiving a full backup. |
 | **`.savshow.autosave`** | Automatic crash-recovery snapshot of the project (still references external media). | Recovering recent edits after an unexpected crash—not a backup of media files. |
 
@@ -26,6 +26,7 @@ Choose **File → Save** (or **Save as…** for a new copy). If the project is u
 
 ### Where your media lives after Save
 
+- **[Media bins](editing-a-show.md#organize-media-in-bins) travel with your show.** Both formats preserve the hierarchy, including empty bins. Relinking a missing file keeps it in its bin. Thumbnails are generated locally.
 - **External imported files stay where they are.** SimpleAVShow stores relative paths to them whenever possible so you can move a whole project folder together, but **Save** and **Save as…** do **not** copy external media into one folder.
 - **Generated demo media and extracted package media** get written into a sibling `.media` folder named after your project:
 

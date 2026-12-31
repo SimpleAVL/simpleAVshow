@@ -36,7 +36,7 @@ inline const QColor asyncAudio{"#4cbfa6"};
 inline const QColor audio{"#ab8ddb"};
 inline const QColor cue{"#e3b85c"};
 
-enum class Icon { Play, Pause, Stop, Plus, Minus, Display, Lock, Chat, Close, Folder, Fit, ChevronDown };
+enum class Icon { Play, Pause, Stop, Plus, Minus, Display, Lock, Chat, Close, Folder, NewFolder, Up, Fit, ChevronDown };
 
 // Fusion with flat chevrons and checkboxes, the dark palette, and the system UI font.
 void apply(QApplication& app);

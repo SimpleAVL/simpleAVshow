@@ -1,5 +1,5 @@
 #pragma once
-#include "core/Transport.h"
+#include "core/PreviewOutput.h"
 #include <RtAudio.h>
 #include <QString>
 #include <atomic>
@@ -37,6 +37,7 @@ public:
     unsigned channels() const { return channels_; }
     unsigned bufferFrames() const { return buffer_; }
     unsigned underruns() const { return underruns_.load(); }
+    PreviewOutput preview;
 private:
     Transport& transport_;
     std::unique_ptr<RtAudio> audio_;

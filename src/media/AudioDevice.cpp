@@ -101,18 +101,21 @@ bool AudioDevice::openByName(RtAudio::Api api, const QString& wantedName, const 
     } catch (const std::exception& e) { error = QString::fromUtf8(e.what()); close(); return false; }
 }
 void AudioDevice::close() {
+    preview.set({});
     if (audio_) {
         if (audio_->isStreamRunning()) audio_->stopStream();
         if (audio_->isStreamOpen()) audio_->closeStream();
         audio_.reset();
     }
     channels_ = 0;
+    preview.collect();
 }
 int AudioDevice::callback(void* output, void*, unsigned frames, double, RtAudioStreamStatus status, void* context) {
     auto& device = *static_cast<AudioDevice*>(context);
     device.callbacks_.fetch_add(1, std::memory_order_relaxed);
     if (status) device.underruns_.fetch_add(1, std::memory_order_relaxed);
     device.transport_.render(static_cast<float*>(output), frames, device.channels_);
+    device.preview.render(device.transport_, static_cast<float*>(output), frames, device.channels_);
     return 0;
 }
 }
