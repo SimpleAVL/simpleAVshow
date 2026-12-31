@@ -2,7 +2,7 @@
 
 Developer notes for the [user manual](../docs/README.md) screenshots in `docs/screenshots/`.
 
-The original set was recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100. Dialog, control and timeline images use their own dimensions. The three cue images were captured on 27 December 2026 with the same setup. No audio playback, MIDI or HTTP sends were used for those captures.
+The original set was recaptured on 24 December 2026 from the native Qt widgets of the flat 1.0 editor design (SimpleAVShow 1.0.0). The capture used macOS, the application's theme (`src/app/Theme.cpp`), an isolated settings directory, and Qt's offscreen platform, driving the editor into each state below programmatically. The desktop editor images are 1600 × 1100. Dialog, control and timeline images use their own dimensions. The three cue images were captured on 27 December 2026 with the same setup. Images 05 and 13 were captured on 31 December 2026 for loop crossfades. No audio playback, MIDI or HTTP sends were used for those captures.
 
 The full editor views and the Source monitor were captured on 31 December 2026 with the same setup. The Source view uses a temporary copy of the bundled Lighthouse demo. Its bins exist only in the example capture.
 
@@ -26,6 +26,7 @@ Offscreen capture exposes a virtual 800 × 800 display in Outputs. The audio lis
 | [10-show-mode.png](../docs/screenshots/10-show-mode.png) | Same held transport with Show mode locked. |
 | [11-automation-controls.png](../docs/screenshots/11-automation-controls.png) | Entire native automation group, including Apply curve and fade helpers normally reached by inspector scrolling. |
 | [12-timeline-keyframes.png](../docs/screenshots/12-timeline-keyframes.png) | Timeline at 35 pixels/s during an example drag of the ambience's 12 s Volume point to 10 s and 0.75. The in-progress label uses clip-relative seconds; the clip stays in place. |
+| [13-loop-crossfade.png](../docs/screenshots/13-loop-crossfade.png) | Top of the demo ambience inspector with Crossfade enabled at its default 0.5 s. |
 
 ## Refreshing the screenshots
 

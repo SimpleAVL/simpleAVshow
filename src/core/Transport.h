@@ -101,6 +101,7 @@ private:
     // so a file ending mid-waveform ramps to silence rather than stepping there with a click.
     struct Release { Frame source = 0; double gain = 0, leftGain = 1, rightGain = 1; int frames = 0; float left = 0, right = 0; bool hold = false; };
     std::shared_ptr<const Show> show_;
+    std::vector<SourceRange> ranges_;
     std::vector<Voice> voices_;
     std::vector<Release> releases_;
     std::vector<std::size_t> starts_, markers_, active_, releasing_, pictures_;

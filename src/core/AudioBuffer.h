@@ -12,7 +12,7 @@ public:
     static constexpr std::size_t slotCount = 4;
     // Transient read failures retry within the read-ahead; they latch once they persist this long.
     static constexpr std::chrono::milliseconds retryInterval{25}, retryWindow{2000};
-    AudioBuffer(std::shared_ptr<const AudioData> data, Frame offset, bool loop, Frame initial);
+    AudioBuffer(std::shared_ptr<const AudioData> data, SourceRange range, Frame initial);
     bool sample(Frame frame, float& left, float& right) noexcept { requested_.store(frame / blockFrames * blockFrames, std::memory_order_release); return read(current_, tail_, frame, left, right); }
     // Callback only: a release tail reads resident blocks without moving the read-ahead; a miss never waits.
     bool peek(Frame frame, float& left, float& right) noexcept { return read(tail_, current_, frame, left, right); }
@@ -27,9 +27,8 @@ public:
     // While the callback and worker are stopped: read ahead from a new entry, keeping resident
     // blocks. Returns whether the entry block is already resident.
     bool retarget(Frame frame) noexcept;
-    bool matches(const AudioData* data, Frame offset, bool loop) const noexcept { return data_.get() == data && offset_ == offset && loop_ == loop; }
-    bool matchesContent(const AudioData* data, Frame offset, bool loop) const noexcept {
-        if (offset_ != offset || loop_ != loop || !data || !data_) return false;
+    bool matchesContent(const AudioData* data, SourceRange range) const noexcept {
+        if (range_ != range || !data || !data_) return false;
         if (data_.get() == data) return true;
         const void* oldId = data_->storage ? data_->storage->contentIdentity() : nullptr;
         const void* newId = data->storage ? data->storage->contentIdentity() : nullptr;
@@ -45,14 +44,14 @@ private:
         std::array<float, blockFrames * 2> samples{};
     };
     std::shared_ptr<const AudioData> data_;
-    Frame offset_;
-    bool loop_;
+    SourceRange range_;
     std::array<Slot, slotCount> slots_;
     std::atomic<Frame> requested_;
     std::atomic<bool> failed_{false};
     int current_ = -1, tail_ = -1; // Callback only: slots held by the voice and its release tail (possibly the same).
     std::chrono::steady_clock::time_point firstFailure_{}, retryAt_{}; // Worker only.
     bool failing_ = false, strict_ = false;
+    void fillBlock(Frame block, float* stereo) const;
     void release(int& held, int other) noexcept;
     bool read(int& held, int other, Frame frame, float& left, float& right) noexcept;
 };

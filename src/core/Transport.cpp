@@ -20,13 +20,9 @@ double level(const Envelope& envelope, Frame time, double fallback, std::size_t&
     if (key == p.size()) return p.back().value;
     return segment(p[key - 1], p[key], time);
 }
-// An async picture clip is clocked by its video, even when the video carries sound.
-Frame sourceLength(const Clip& clip) noexcept { return clip.videoLength > 0 ? clip.videoLength : clip.audio->length(); }
-// The source frame to play, wrapping loops to the source-in point; -1 once a one-shot source ends.
-Frame wrap(const Clip& clip, Frame source) noexcept {
-    const Frame length = sourceLength(clip);
-    if (source < length) return source;
-    return clip.loop && length > clip.offset ? clip.offset + (source - clip.offset) % (length - clip.offset) : -1;
+void residentSample(const AudioData& audio, const SourceRange& range, Frame source, float& left, float& right) noexcept {
+    left = audio.samples[source * 2]; right = audio.samples[source * 2 + 1];
+    if (source >= range.fadeStart()) range.blend(source, left, right, audio.samples.data() + range.head(source) * 2);
 }
 // One connected leg carries the whole source at full level; pan has no meaning there.
 void route(float* frame, unsigned channels, const Track& track, bool mono, float left, float right, double gain, double leftGain, double rightGain) noexcept {
@@ -55,9 +51,8 @@ void Transport::locate(Frame position) noexcept {
 }
 Frame Transport::entry(std::size_t i, Frame position) const noexcept {
     const auto& c = show_->clips[i];
-    Frame source = c.offset + (c.contains(position) ? position - c.start : 0);
-    if (source >= sourceLength(c)) source = c.loop ? c.offset + (source - c.offset) % std::max(Frame{1}, sourceLength(c) - c.offset) : c.offset;
-    return source;
+    const Frame source = ranges_[i].wrap(c.offset + (c.contains(position) ? position - c.start : 0));
+    return source < 0 ? c.offset : source;
 }
 // Point every disk source at the frame it will play next, so clips that already
 // played read ahead again after a seek or Stop All instead of missing on entry.
@@ -70,7 +65,7 @@ void Transport::cut(std::size_t i) noexcept {
     auto& voice = voices_[i];
     if (!voice.audible) return;
     voice.audible = false; voice.attack = 0;
-    const Frame source = wrap(show_->clips[i], voice.next);
+    const Frame source = ranges_[i].wrap(voice.next);
     auto& release = releases_[i];
     if (release.frames == 0) releasing_.push_back(i);
     release = {source, voice.gain, voice.leftGain, voice.rightGain, fadeFrames, voice.left, voice.right, source < 0};
@@ -88,7 +83,7 @@ void Transport::configure(std::shared_ptr<const Show> show, Frame position) {
 }
 void Transport::disarm() noexcept {
     stopAudioWorker();
-    show_.reset(); buffers_.clear(); voices_.clear(); releases_.clear(); releasing_.clear();
+    show_.reset(); buffers_.clear(); ranges_.clear(); voices_.clear(); releases_.clear(); releasing_.clear();
     starts_.clear(); markers_.clear(); active_.clear(); pictures_.clear();
     publishedSourceCount_ = 0; publishedSources_.reset(); state_ = State::Stopped; heldMarker_ = -1;
     publishedState_.store(State::Stopped); publishedVoices_.store(0); armed_.store(false);
@@ -111,6 +106,7 @@ void Transport::load(std::shared_ptr<const Show> show, Frame position) {
     const auto httpCues = show_->httpCueCount();
     http_.reset(httpCues ? std::max<std::size_t>(1024, httpCues) : 0);
     httpOverflow_.store(false);
+    ranges_.assign(show_->clips.size(), {});
     voices_.assign(show_->clips.size(), {}); releases_.assign(show_->clips.size(), {});
     releasing_.clear(); releasing_.reserve(show_->clips.size());
     starts_.clear(); pictures_.clear(); active_.clear(); active_.reserve(show_->clips.size());
@@ -123,20 +119,23 @@ void Transport::load(std::shared_ptr<const Show> show, Frame position) {
         if (c.track < 0 || static_cast<std::size_t>(c.track) >= show_->tracks.size()) continue;
         if (show_->tracks[c.track].visual) {
             // An async video gets a silent voice: the same clock as async audio, without mixing.
-            if (show_->tracks[c.track].async && c.videoLength > c.offset) { starts_.push_back(i); pictures_.push_back(i); }
+            if (show_->tracks[c.track].async && c.videoLength > c.offset) {
+                ranges_[i] = c.sourceRange(c.videoLength); starts_.push_back(i); pictures_.push_back(i);
+            }
             continue;
         }
         if (!c.audio) continue;
+        ranges_[i] = c.sourceRange(c.audio->length());
         starts_.push_back(i);
         if (c.audio->storage) {
             const Frame from = entry(i, position_); bool resident = false;
             // A source rebound to the same content (a save that moved its file) keeps its read-ahead too.
             if (const auto found = previous.find(c.id); found != previous.end() && reusable[found->second] &&
-                reusable[found->second]->matchesContent(c.audio.get(), c.offset, c.loop)) {
+                reusable[found->second]->matchesContent(c.audio.get(), ranges_[i])) {
                 buffers_[i] = std::move(reusable[found->second]);
                 buffers_[i]->rebindData(c.audio);
                 resident = buffers_[i]->retarget(from);
-            } else buffers_[i] = std::make_unique<AudioBuffer>(c.audio, c.offset, c.loop, from);
+            } else buffers_[i] = std::make_unique<AudioBuffer>(c.audio, ranges_[i], from);
             if (!resident) buffers_[i]->prebuffer(); // Before opening the device.
             if (buffers_[i]->failed()) audioReadFailed_.store(true);
         }
@@ -291,13 +290,8 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
                     if (state_ != State::Playing || holdHere || !clip.contains(position_)) continue;
                     source = clip.offset + position_ - clip.start;
                 }
-                const Frame length = sourceLength(clip);
-                if (length <= 0) continue;
-                if (source >= length) {
-                    if (clip.loop) source = clip.offset + (source - clip.offset) % std::max(Frame{1}, length - clip.offset);
-                    else { if (track.async) voice.state = VoiceState::Finished; continue; }
-                }
-                if (source < 0 || source >= length) continue;
+                source = ranges_[i].wrap(source);
+                if (source < 0) { if (track.async) voice.state = VoiceState::Finished; continue; }
                 if (track.async) voice.source = source; // Keep loops' cursors bounded, including long holds.
                 if (track.muted || track.visual) continue;
                 if (buffers_[i]) {
@@ -305,9 +299,7 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
                         if (gap) { voice.missed = gapped = true; continue; }
                         ready = false; continue;
                     }
-                } else {
-                    voice.left = clip.audio->samples[source * 2]; voice.right = clip.audio->samples[source * 2 + 1];
-                }
+                } else residentSample(*clip.audio, ranges_[i], source, voice.left, voice.right);
                 // Entering mid-source, or returning after a gap, fades in.
                 if (!voice.audible && ((!track.async && source != clip.offset) || voice.missed)) voice.attack = fadeFrames;
                 voice.missed = false;
@@ -330,7 +322,10 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
             for (const auto i : active_) if (waiting || !voices_[i].ready) cut(i);
             if (!waiting) for (const auto i : active_) {
                 const auto& clip = show_->clips[i]; const auto& track = show_->tracks[clip.track]; auto& voice = voices_[i];
-                if (track.async && voice.state == VoiceState::Running) ++voice.source;
+                if (track.async && voice.state == VoiceState::Running) {
+                    ++voice.source;
+                    if (clip.loop && voice.source == ranges_[i].end) voice.source = ranges_[i].restart();
+                }
                 if (!voice.ready) continue;
                 voice.audible = true; voice.next = voice.at + 1;
                 const Frame local = position_ - clip.start;
@@ -350,11 +345,11 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
         // Release tails never wait: a disk miss ends the fade. They leave show time and async cursors alone.
         for (std::size_t r = 0; r < releasing_.size();) {
             const auto i = releasing_[r]; const auto& clip = show_->clips[i]; auto& release = releases_[i];
-            const Frame source = release.hold ? -1 : wrap(clip, release.source);
+            const Frame source = release.hold ? -1 : ranges_[i].wrap(release.source);
             release.hold = source < 0; // Past a one-shot's end the tail holds its last frame.
             float& left = release.left; float& right = release.right; bool read = true;
             if (!release.hold && buffers_[i]) read = buffers_[i]->peek(source, left, right);
-            else if (!release.hold) { left = clip.audio->samples[source * 2]; right = clip.audio->samples[source * 2 + 1]; }
+            else if (!release.hold) residentSample(*clip.audio, ranges_[i], source, left, right);
             if (read) {
                 release.source = source + 1; --release.frames;
                 if (frame) route(frame, channels, show_->tracks[clip.track], clip.audio->mono, left, right,

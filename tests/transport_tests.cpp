@@ -179,6 +179,40 @@ int main() {
             p = show(); p->markers.push_back({"hold", "Hold", 1, true}); t.configure(p); play(t); render(t, 8 + fade, out);
             near(out[16], .8 * (fade - 1) / fade, "one-shot ramps down from its last sample"); near(out[(8 + fade - 1) * 2], 0, "one-shot ends"); expect(t.asyncVoices() == 0, "one-shot is finished"); play(t); render(t, 1, out); near(out[0], 0, "one-shot does not restart on resume");
         }},
+        {"loop crossfade overlaps both channels, then continues past the played head", [] {
+            auto p = show(false); auto& clip = p->clips[0];
+            auto stereo = std::make_shared<AudioData>();
+            for (int i = 0; i < 10; ++i) { stereo->samples.push_back(i / 10.f); stereo->samples.push_back(.25f - i / 10.f); }
+            clip.audio = stereo; clip.offset = 2; clip.loop = clip.crossfade = true; clip.crossfadeLength = 3;
+            clip.volume.points = {{0, 1}, {16, .5}};
+            Transport t; t.configure(p); play(t);
+            float out[32]; checkedRender(t, out, 6, 2); checkedRender(t, out + 12, 10, 2);
+            const double expected[] = {.2, .3, .4, .5, .6, .7, (.8 * 2 + .3) / 3, (.9 + .4 * 2) / 3,
+                                        .5, .6, .7, (.8 * 2 + .3) / 3, (.9 + .4 * 2) / 3, .5, .6, .7};
+            for (int i = 0; i < 16; ++i) {
+                const double gain = 1. - i / 32.;
+                near(out[i * 2], expected[i] * gain, "left blends before show-time automation");
+                near(out[i * 2 + 1], (.25 - expected[i]) * gain, "right uses the same phase");
+            }
+            expect(t.position() == 16, "a crossfade does not change show time");
+            t.command({Action::StopAll}); checkedRender(t, out, 3, 2);
+            for (int i = 0; i < 3; ++i)
+                near(out[i * 2], expected[6 + i] * (1. - 15. / 32.) * (fade - i - 1) / fade, "release continues the blend through a wrap");
+        }},
+        {"loop crossfade is opt-in and limited to half the available source", [] {
+            auto p = show(false); auto& c = p->clips[0];
+            c.offset = 2; c.crossfade = true; c.crossfadeLength = maxFrame;
+            Transport t; float out[24]; t.configure(p); play(t); checkedRender(t, out, 7, 2);
+            near(out[10], .8, "one-shot does not mix in its start"); near(out[12], .8 * (fade - 1) / fade, "one-shot ends normally");
+            c.loop = true; c.crossfade = false; t.configure(p); play(t); checkedRender(t, out, 7, 2);
+            near(out[10], .8, "hard loop keeps its tail"); near(out[12], .3, "hard loop returns to source in");
+            c.crossfade = true; t.configure(p); play(t); checkedRender(t, out, 12, 2);
+            for (int i = 3; i < 12; ++i) near(out[i * 2], .6, "overlong fade limited to three frames");
+            c.offset = 6; t.configure(p); play(t); checkedRender(t, out, 12, 2);
+            for (int i = 1; i < 12; ++i) near(out[i * 2], .75, "a single overlap sample blends both sides");
+            c.offset = 7; t.configure(p); play(t); checkedRender(t, out, 12, 2);
+            for (int i = 0; i < 12; ++i) near(out[i * 2], .8, "one-frame loop remains playable");
+        }},
         {"HTTP and MIDI share frame timing but use independent queues", [] {
             const HttpRequest post{"POST", "http://127.0.0.1:52719/api/v1/actions/tune/apply", "{}"};
             auto p = show(false);
@@ -490,6 +524,36 @@ int main() {
             t.command({Action::StopAll}); checkedRender(t, out.data(), fade + 1, 2); near(out[fade * 2], 0, "disk voice stops after its fade");
             near(out[0], PatternStorage::value(8131 + 40002 % (17003 - 8131)) * (fade - 1) / fade, "disk voice fades out");
             expect(!storage->callbackReads.load() && !t.bufferWaits(), "short loop is fully prebuffered");
+        }},
+        {"disk crossfades span blocks, follow held picture clocks and invalidate on edit", [] {
+            auto storage = std::make_shared<PatternStorage>(32011);
+            auto p = show(); p->duration = frames(60); p->tracks.push_back({"v", "Video", true, true});
+            auto& audioClip = p->clips[0]; audioClip.audio = diskAudio(storage); audioClip.offset = 1021;
+            audioClip.loop = audioClip.crossfade = true; audioClip.duration = p->duration;
+            Clip video = audioClip; video.id = "video"; video.track = 1; video.videoLength = storage->length(); p->clips.push_back(video);
+            const Frame at = 1000000, span = 32011 - 1021;
+            p->markers.push_back({"hold", "Hold", at, true});
+            Transport t; std::vector<float> out(80000 * 2);
+            for (Frame overlap : {12700, 8600, 0}) {
+                for (auto& clip : p->clips) { clip.crossfade = overlap > 0; if (overlap) clip.crossfadeLength = overlap; }
+                const Frame period = span - overlap;
+                const auto source = [&](Frame local) { return 1021 + overlap + (local - span) % period; };
+                t.configure(p, at); play(t);
+                const Frame untilWrap = storage->length() - source(at);
+                checkedRender(t, out.data(), static_cast<unsigned>(untilWrap), 2);
+                expect(t.asyncSource(1) == 1021 + overlap, "the published cursor is wrapped even at a callback boundary");
+                checkedRender(t, out.data() + untilWrap * 2, static_cast<unsigned>(80000 - untilWrap), 2);
+                for (Frame i = 0; i < 80000; ++i) {
+                    const Frame tail = source(at + i), remaining = storage->length() - tail;
+                    double expected = PatternStorage::value(tail);
+                    if (remaining < overlap) expected += (PatternStorage::value(tail - period) - expected) * (1. - double(remaining) / overlap);
+                    near(out[i * 2], expected, "read-ahead contains the correct overlap after re-arming");
+                }
+                expect(t.position() == at && t.state() == State::Held && t.asyncSource(1) == source(at + 80000), "held audio and video advance together");
+                t.command({Action::Seek, 100}); checkedRender(t, out.data(), 16, 2);
+                expect(t.asyncSource(1) == source(at + 80016), "interior seek keeps the crossfaded loop phase");
+                expect(!storage->callbackReads && !t.audioReadFailed() && !t.bufferWaits(), "blending avoids callback I/O and waits");
+            }
         }},
         {"unreadable disk cache is reported outside the callback", [] {
             auto storage = std::make_shared<PatternStorage>(frames(10)); storage->fail.store(true);

@@ -935,7 +935,7 @@ void VideoReader::run() {
                 std::lock_guard lock(mutex_); cache_.clear(); eof_ = false;
             }
             // Near a loop end, decode the whole tail so the loop head can be prerolled before the wrap.
-            const bool tail = loopStart >= 0 && target >= loopStart && target >= loopEnd - 15. / rate;
+            const bool tail = loopStart >= 0 && target >= loopStart && target >= loopEnd - prerollSeconds(rate);
             auto wanted = [&] {
                 if (eof) return false;
                 if (last < target + lookahead) return true;

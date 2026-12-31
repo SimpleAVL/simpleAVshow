@@ -20,6 +20,97 @@ QString videoFallback(bool hadPicture) {
 }
 }
 
+VideoSample videoSampleAt(const Clip& clip, const MediaAsset& asset, Frame local, Frame asyncSource) {
+    const auto range = clip.sourceRange(frames(asset.duration));
+    const double last = std::max(0., asset.duration - 1. / std::max(1., asset.fps));
+    const Frame source = asyncSource == Transport::dormantSource ? range.wrap(clip.offset + local) : asyncSource;
+    if (source < 0) return {last}; // A finished one-shot holds its last picture.
+    VideoSample sample{std::min(seconds(source), last), seconds(clip.offset)};
+    if (range.crossfade > 0 && source >= range.fadeStart()) {
+        sample.headTime = std::min(seconds(range.head(source)), last);
+        sample.mix = range.mix(source);
+    }
+    return sample;
+}
+
+QImage VideoSample::blend(const QImage& outgoing, const QImage& incoming) const {
+    if (mix <= 0) return outgoing;
+    if (outgoing.isNull() || incoming.isNull()) return {};
+    // At fractional opacity, Source interpolates premultiplied colors and
+    // alpha together. Expand a 1x1 blank (before the first video timestamp)
+    // first: Qt treats drawing a single pixel as a solid fill instead.
+    QImage result(outgoing.size().expandedTo(incoming.size()), QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&result);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.drawImage(result.rect(), outgoing);
+    painter.setOpacity(mix);
+    painter.drawImage(0, 0, incoming.size() == result.size() ? incoming : incoming.scaled(result.size()));
+    painter.end();
+    return result;
+}
+
+// The incoming reader is already decoding past the overlap. Let it carry
+// on at the wrap instead of seeking back into a potentially long GOP.
+struct Controller::ClipVideoReader {
+    std::unique_ptr<VideoReader> main, head, standby;
+    VideoSample previous;
+    const QString path;
+    const QSize maximum;
+    const SourceRange range;
+    bool needsHead = false, needsStandby = false;
+
+    std::unique_ptr<VideoReader> open() const {
+        auto reader = std::make_unique<VideoReader>(path, maximum);
+        if (range.loop) reader->setLoop(seconds(range.start), seconds(range.end));
+        reader->imageAt(seconds(range.start));
+        return reader;
+    }
+
+    ClipVideoReader(const Clip& clip, const MediaAsset& asset, QSize bounds, bool async)
+        : path(asset.path), maximum(bounds), range(clip.sourceRange(frames(asset.duration))) {
+        main = open();
+        const Frame period = range.end - range.restart();
+        needsHead = range.crossfade > 0 && (async || clip.duration > period);
+        if (!needsHead) return;
+        // A trimmed loop may need to decode from a keyframe as far back as
+        // zero. Give the first picture priority when the first pass leaves
+        // time to prepare the incoming reader after entry.
+        const double start = seconds(range.start), preroll = VideoReader::prerollSeconds(asset.fps);
+        if (start == 0 || seconds(period) <= start + preroll) head = open();
+        // If the gap between dissolves is too short to prepare Source in,
+        // give the retiring reader an extra pass.
+        const double gap = seconds(period - range.crossfade);
+        needsStandby = (async || clip.duration > 2 * period) && seconds(range.end - range.start) > preroll && start > gap + preroll;
+    }
+    QImage imageAt(const VideoSample& sample) {
+        if (!needsHead) return main->imageAt(sample.time);
+        // A wrap lands near the incoming cursor. A small backward scrub
+        // stays near the outgoing one and should keep its cached frames.
+        if (head && std::abs(sample.time - previous.headTime) < std::abs(sample.time - previous.time)) {
+            main.swap(head);
+            if (standby) { head.swap(standby); standby->imageAt(seconds(range.start)); }
+        }
+        previous = sample;
+        const auto picture = main->imageAt(sample.time);
+        // A seek straight into a dissolve needs both pictures immediately.
+        if (!head && (!picture.isNull() || sample.mix > 0)) head = open();
+        if (!head) return picture;
+        const auto incoming = head->imageAt(sample.headTime);
+        // On normal entry let the visible readers warm up first. After a
+        // live seek into the overlap the next pass is already due.
+        if (needsStandby && !standby && (sample.mix > 0 || (!picture.isNull() && !incoming.isNull())))
+            standby = open();
+        return sample.blend(picture, incoming);
+    }
+    QString error() const {
+        for (const auto* reader : {main.get(), head.get(), standby.get()}) {
+            if (!reader) continue;
+            if (const auto error = reader->error(); !error.isEmpty()) return error;
+        }
+        return {};
+    }
+};
+
 Controller::Controller(QObject* parent) : QObject(parent), project(newProject()), device(transport) {
     connect(&http_, &HttpOutput::message, this, &Controller::report);
     midiName_ = QSettings().value("midi/port").toString();
@@ -775,9 +866,9 @@ void Controller::promoteVideoWarning() {
     if (!playbackProblem.isEmpty()) return;
     for (const auto& [clip, problem] : videoProblems_) if (!recovering_.contains(clip)) { playbackProblem = problem; return; } // Not one reopening.
 }
-void Controller::closeVideo(std::unique_ptr<VideoReader> reader) {
+void Controller::closeVideo(std::unique_ptr<ClipVideoReader> reader) {
     if (!reader) return;
-    auto holder = std::make_shared<std::unique_ptr<VideoReader>>(std::move(reader));
+    auto holder = std::make_shared<std::unique_ptr<ClipVideoReader>>(std::move(reader));
     try { std::thread([holder] { holder->reset(); }).detach(); } catch (...) {} // Otherwise it closes here.
 }
 void Controller::retireVideo(const std::string& clip) {
@@ -995,9 +1086,15 @@ QImage Controller::compose() {
             const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
             if (asset == project.assets.cend() || !asset->video) continue;
             if (clip.contains(position)) needed.insert(clip.id);
-            else if (clip.start > position && clip.start <= position + frames(1) && (!upcoming || clip.start < upcoming->start)) upcoming = &clip;
+            else if (clip.start > position && (!upcoming || clip.start < upcoming->start)) upcoming = &clip;
         }
-        if (upcoming) needed.insert(upcoming->id);
+        if (upcoming) {
+            // Seeking to a trimmed loop may require decoding a long GOP.
+            // Give only the closest clip on the layer up to one extra second.
+            const Frame lead = upcoming->loop && upcoming->crossfade
+                ? std::clamp(upcoming->offset, Frame{sampleRate}, Frame{2 * sampleRate}) : sampleRate;
+            if (upcoming->start - position <= lead) needed.insert(upcoming->id);
+        }
     }
     for (auto it = videos_.begin(); it != videos_.end();) {
         if (!needed.contains(it->first)) { videoErrors_.erase(it->first); closeVideo(std::move(it->second)); it = videos_.erase(it); }
@@ -1018,19 +1115,21 @@ QImage Controller::compose() {
         if (!needed.contains(clip.id)) continue;
         const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
         if (asset != project.assets.cend() && asset->video && !videos_.contains(clip.id)) {
-            videos_[clip.id] = std::make_unique<VideoReader>(asset->path, QSize(project.width, project.height));
-            videos_[clip.id]->imageAt(seconds(clip.offset));
+            videos_[clip.id] = std::make_unique<ClipVideoReader>(clip, *asset, QSize(project.width, project.height), project.show.tracks[clip.track].async);
         }
     }
     // Async videos keep their own clock through pauses and holds; their pictures change while show time stands still.
+    // Multiply first so exact picture boundaries (e.g. 2.28 s at 25 fps)
+    // don't round back into the previous cached frame during a dissolve.
+    const auto pictureFrame = [this](Frame at) { return static_cast<Frame>(std::floor(at * project.fps / sampleRate)); };
     std::vector<Frame> clocks;
     for (std::size_t i = 0; i < project.show.clips.size(); ++i) {
         const auto& clip = project.show.clips[i]; const auto& track = project.show.tracks[clip.track];
         if (!track.visual || !track.async || track.muted || !clip.contains(position)) continue;
         const Frame source = transport.asyncSource(i);
-        clocks.push_back(source < 0 ? source : static_cast<Frame>(std::floor(seconds(source) * project.fps)));
+        clocks.push_back(source < 0 ? source : pictureFrame(source));
     }
-    const Frame frame = static_cast<Frame>(std::floor(seconds(position) * project.fps));
+    const Frame frame = pictureFrame(position);
     // A reopened video that is drawn is polled until it has a picture, even while show time stands still (a hold).
     // recoveringDrawn_: the last pass polled a recovering clip's reader (it is visible, not skipped).
     // A reader that failed since the last pass (decoding ahead during a hold) is reported, not hidden by the cache.
@@ -1062,19 +1161,11 @@ QImage Controller::compose() {
                 const auto& a = project.assets[QString::fromStdString(c.assetId)];
                 QImage source = a.still;
                 if (a.video) {
-                    double time = seconds(c.offset + local);
-                    if (c.loop) time = seconds(c.offset) + std::fmod(seconds(local), std::max(.001, a.duration - seconds(c.offset)));
-                    if (project.show.tracks[track].async) {
-                        // A finished one-shot keeps its last frame until show time leaves the clip.
-                        const Frame source = transport.asyncSource(index);
-                        if (source == Transport::finishedSource) time = a.duration;
-                        else if (source >= 0) time = seconds(source);
-                    }
+                    const Frame cursor = project.show.tracks[track].async ? transport.asyncSource(index) : Transport::dormantSource;
                     auto it = videos_.find(c.id);
                     QString error; // One reading: the reader's worker can fail at any moment.
                     if (it != videos_.end()) {
-                        it->second->setLoop(c.loop ? seconds(c.offset) : -1, a.duration);
-                        source = it->second->imageAt(std::min(time, std::max(0., a.duration - 1. / a.fps)));
+                        source = it->second->imageAt(videoSampleAt(c, a, local, cursor));
                         // A failed reader freezes its picture; audio and cues continue.
                         error = it->second->error();
                         if (!error.isEmpty() && !videoErrors_.contains(c.id)) {
@@ -1139,7 +1230,8 @@ QImage Controller::composeProjectAt(const Project& project, Frame position, QSiz
     QPainter painter(&picture); painter.setRenderHint(QPainter::SmoothPixmapTransform); painter.setRenderHint(QPainter::TextAntialiasing);
     painter.scale(static_cast<double>(outSize.width()) / std::max(1, project.width),
                   static_cast<double>(outSize.height()) / std::max(1, project.height));
-    for (std::size_t track = 0; track < project.show.tracks.size(); ++track) {
+    // Match the live program: draw the background first and track 0 last.
+    for (std::size_t track = project.show.tracks.size(); track-- > 0;) {
         if (!project.show.tracks[track].visual || project.show.tracks[track].muted) continue;
         for (const auto& c : project.show.clips) {
             if (c.track != static_cast<int>(track) || !c.contains(position)) continue;
@@ -1163,9 +1255,9 @@ QImage Controller::composeProjectAt(const Project& project, Frame position, QSiz
                         if (videoFrames) {
                             source = videoFrames->value(c.id);
                         } else {
-                            double time = seconds(c.offset + local);
-                            if (c.loop) time = seconds(c.offset) + std::fmod(seconds(local), std::max(.001, asset->duration - seconds(c.offset)));
-                            source = videoFrameAt(asset->path, std::min(time, std::max(0., asset->duration - 1. / std::max(1., asset->fps))), outSize);
+                            const auto sample = videoSampleAt(c, *asset, local);
+                            source = videoFrameAt(asset->path, sample.time, outSize);
+                            if (sample.mix > 0) source = sample.blend(source, videoFrameAt(asset->path, sample.headTime, outSize));
                         }
                     }
                     if (!source.isNull()) {

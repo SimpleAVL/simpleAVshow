@@ -185,7 +185,8 @@ QJsonObject trackFields() {
 QJsonObject clipFields() {
     QJsonObject fields{{"asset", field("string")}, {"text", field("string")}, {"link", field("string")},
         {"track", integer(0, 2147483646)}, {"start", integer()}, {"duration", integer(1)}, {"offset", integer()},
-        {"loop", field("boolean")}, {"gain", number(0, 4)}, {"pan", number(-1, 1)},
+        {"loop", field("boolean")}, {"crossfade", field("boolean")}, {"crossfadeLength", integer(1)},
+        {"gain", number(0, 4)}, {"pan", number(-1, 1)},
         {"x", number(-2, 2)}, {"y", number(-2, 2)}, {"scale", number(.01, 8)}, {"opacity", number(0, 1)}};
     for (const char* key : {"volume", "balance", "positionX", "positionY", "size", "alpha"})
         fields.insert(key, QJsonObject{{"type", "array"}, {"description", "Ordered [time in 48000 Hz audio frames, value] keyframes, relative to clip start. "
@@ -372,7 +373,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             continue;
         }
         if (!op["fields"].isObject()) fail("Missing operation fields");
-        const auto patch = op["fields"].toObject();
+        auto patch = op["fields"].toObject();
         if (kind == "split_clip") {
             knownFields(patch, splitFields());
             const auto t = patch["time"];
@@ -407,6 +408,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
         else fail("Unknown operation type: " + kind);
         knownFields(patch, allowed);
         auto root = projectJson(p);
+        int joiningClip = -1;
         if (kind == "project") {
             if (op.contains("id")) fail("Project operation does not accept an ID");
             for (auto it = patch.begin(); it != patch.end(); ++it) root.insert(it.key(), it.value());
@@ -414,18 +416,31 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             const QString collection = kind == "track" ? "tracks" : kind == "clip" ? "clips" : "markers";
             auto entries = root[collection].toArray(); int index = -1;
             for (int i = 0; i < entries.size(); ++i) if (entries[i].toObject()["id"] == id) { index = i; break; }
-            // Looping comes first: it decides how the retiming below treats automation.
-            if (kind == "clip" && index >= 0 && patch["loop"].isBool()) {
-                setLinkedLoop(p, id.toStdString(), patch["loop"].toBool());
-                root = projectJson(p); entries = root[collection].toArray();
+            if (kind == "clip" && patch.value("link").isString()) {
+                const QString link = patch.value("link").toString();
+                if (index < 0 || p.show.clips[index].link != link.toStdString()) {
+                    // A simultaneous edit must not retime or change the loop of the group being left.
+                    if (index >= 0) p.show.clips[index].link.clear();
+                    if (!link.isEmpty()) for (const auto& value : entries) {
+                        const auto partner = value.toObject();
+                        if (partner["link"] != link) continue;
+                        for (const char* key : {"loop", "crossfade", "crossfadeLength"})
+                            if (!patch.contains(key)) patch.insert(key, partner[key]);
+                        joiningClip = index < 0 ? static_cast<int>(entries.size()) : index;
+                        break;
+                    }
+                }
             }
-            // Retiming follows the operator's linked-clip and trim automation rules.
-            if (kind == "clip" && index >= 0 && (patch.contains("start") || patch.contains("duration") || patch.contains("offset"))) {
+            const bool looping = patch.contains("loop") || patch.contains("crossfade") || patch.contains("crossfadeLength");
+            const bool retiming = patch.contains("start") || patch.contains("duration") || patch.contains("offset");
+            if (kind == "clip" && index >= 0 && (looping || retiming)) {
                 auto trial = entries[index].toObject();
                 for (auto it = patch.begin(); it != patch.end(); ++it) trial.insert(it.key(), it.value());
                 auto testRoot = root; auto testEntries = entries; testEntries[index] = trial; testRoot.insert(collection, testEntries);
                 const auto parsed = parseCandidate(testRoot, p).show.clips[index];
-                retimeLinked(p, id.toStdString(), parsed.start, parsed.duration, parsed.offset);
+                // Looping comes first: it decides how retiming treats automation.
+                if (looping) setLinkedLoop(p, parsed);
+                if (retiming) retimeLinked(p, id.toStdString(), parsed.start, parsed.duration, parsed.offset);
                 root = projectJson(p); entries = root[collection].toArray();
             }
             QJsonObject entry;
@@ -441,6 +456,8 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             root.insert(collection, entries);
         }
         p = parseCandidate(root, p);
+        // After joining, explicit overrides also apply to the destination group.
+        if (joiningClip >= 0) setLinkedLoop(p, p.show.clips[joiningClip]);
     }
 }
 }
@@ -849,9 +866,10 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
     const quint64 rev = revision_;
     const quint64 jobGen = generation_;
 
-    struct VideoRequest { std::string clipId; QString path; double sourceTime; QString cacheKey; };
+    using VideoKey = std::pair<QString, double>;
+    struct VideoRequest { std::string clipId; QString path; VideoSample sample; };
     std::vector<VideoRequest> videoRequests;
-    QSet<QString> uniqueVideoKeys;
+    std::set<VideoKey> uniqueVideoKeys;
     constexpr int maxPreviewVideoDecodes = 16;
     QJsonArray activeClips, activeMarkers;
     bool hasActiveText = false;
@@ -871,22 +889,13 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
                 } else {
                     const auto asset = projectSnapshot.assets.constFind(QString::fromStdString(clip.assetId));
                     if (asset != projectSnapshot.assets.cend() && asset->video && !asset->offline) {
-                        double t = seconds(clip.offset + local);
-                        if (clip.loop) t = seconds(clip.offset) + std::fmod(seconds(local), std::max(.001, asset->duration - seconds(clip.offset)));
-                        // For default live-position previews, match the audience display's advancing async video cursor.
-                        if (liveCursor && track.async) {
-                            const Frame asyncSrc = c_.transport.asyncSource(index);
-                            if (asyncSrc == Transport::finishedSource) t = asset->duration;
-                            else if (asyncSrc >= 0) t = seconds(asyncSrc);
-                        }
-                        t = std::min(t, std::max(0., asset->duration - 1. / std::max(1., asset->fps)));
-                        const QString cacheKey = QString("%1@%2").arg(asset->path).arg(t, 0, 'g', 17);
-                        if (!uniqueVideoKeys.contains(cacheKey)) {
-                            if (uniqueVideoKeys.size() >= maxPreviewVideoDecodes)
-                                fail("Too many distinct active video layers at this time for a single preview frame (maximum 16)");
-                            uniqueVideoKeys.insert(cacheKey);
-                        }
-                        videoRequests.push_back({clip.id, asset->path, t, cacheKey});
+                        const Frame cursor = liveCursor && track.async ? c_.transport.asyncSource(index) : Transport::dormantSource;
+                        const auto sample = videoSampleAt(clip, *asset, local, cursor);
+                        uniqueVideoKeys.emplace(asset->path, sample.time);
+                        if (sample.mix > 0) uniqueVideoKeys.emplace(asset->path, sample.headTime);
+                        if (uniqueVideoKeys.size() > maxPreviewVideoDecodes)
+                            fail("Too many distinct video frames to decode for a single preview (maximum 16)");
+                        videoRequests.push_back({clip.id, asset->path, sample});
                     }
                 }
             }
@@ -931,6 +940,30 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
             {"structuredContent", meta}, {"isError", false}});
     };
 
+    // Both preview paths decode each distinct frame once, including loop heads.
+    struct DecodedVideos { QMap<std::string, QImage> frames; QString error; };
+    const bool needsVideo = !videoRequests.empty();
+    auto decodeVideos = [requests = std::move(videoRequests), keys = std::move(uniqueVideoKeys), targetSize, previewAborted] {
+        DecodedVideos result;
+        QMap<VideoKey, QImage> cache;
+        for (const auto& key : keys) {
+            if (previewAborted()) return result;
+            QImage frame = videoFrameAt(key.first, key.second, targetSize, &result.error, previewAborted);
+            if (frame.isNull()) {
+                if (result.error.isEmpty()) result.error = QString("Failed to decode preview frame for %1").arg(QFileInfo(key.first).fileName());
+                return result;
+            }
+            cache.insert(key, std::move(frame));
+        }
+        for (const auto& req : requests) {
+            if (previewAborted()) return result;
+            auto frame = cache.value({req.path, req.sample.time});
+            if (req.sample.mix > 0) frame = req.sample.blend(frame, cache.value({req.path, req.sample.headTime}));
+            result.frames.insert(req.clipId, std::move(frame));
+        }
+        return result;
+    };
+
     // Image/video-only frames compose, PNG-encode, and Base64-encode entirely on the worker thread.
     if (!hasActiveText) {
         auto* watcher = new QFutureWatcher<Encoded>(this);
@@ -938,29 +971,13 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
             const auto encoded = watcher->result(); watcher->deleteLater();
             finishEncoded(encoded);
         });
-        watcher->setFuture(QtConcurrent::run([projectSnapshot, time, targetSize, videoRequests = std::move(videoRequests), previewAborted] {
+        watcher->setFuture(QtConcurrent::run([projectSnapshot, time, targetSize, decodeVideos = std::move(decodeVideos), previewAborted] {
             Encoded out;
-            QMap<std::string, QImage> frames;
-            QMap<QString, QImage> decodedCache;
-            for (const auto& req : videoRequests) {
-                if (previewAborted()) return out;
-                auto cached = decodedCache.constFind(req.cacheKey);
-                if (cached != decodedCache.cend()) {
-                    frames.insert(req.clipId, cached.value());
-                    continue;
-                }
-                QString err;
-                QImage frame = videoFrameAt(req.path, req.sourceTime, targetSize, &err, previewAborted);
-                if (frame.isNull()) {
-                    out.error = err.isEmpty() ? QString("Failed to decode preview frame for %1").arg(QFileInfo(req.path).fileName()) : err;
-                    return out;
-                }
-                decodedCache.insert(req.cacheKey, frame);
-                frames.insert(req.clipId, std::move(frame));
-            }
+            auto decoded = decodeVideos();
+            if (!decoded.error.isEmpty()) { out.error = decoded.error; return out; }
             if (previewAborted()) return out;
-            const QImage image = Controller::composeProjectAt(projectSnapshot, time, targetSize, &frames);
-            frames.clear(); decodedCache.clear();
+            const QImage image = Controller::composeProjectAt(projectSnapshot, time, targetSize, &decoded.frames);
+            decoded.frames.clear();
             if (previewAborted()) return out;
             out.width = image.width(); out.height = image.height();
             QByteArray png;
@@ -1001,13 +1018,12 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
         }));
     };
 
-    if (videoRequests.empty()) {
+    if (!needsVideo) {
         QMap<std::string, QImage> emptyVideos;
         encodeAndFinish(Controller::composeProjectAt(projectSnapshot, time, targetSize, &emptyVideos));
         return;
     }
 
-    struct DecodedVideos { QMap<std::string, QImage> frames; QString error; };
     auto* watcher = new QFutureWatcher<DecodedVideos>(this);
     connect(watcher, &QFutureWatcher<DecodedVideos>::finished, this,
         [this, watcher, projectSnapshot, time, targetSize, rev, jobGen, cancelled, showCancelled, sharedFinish, releaseJob, encodeAndFinish = std::move(encodeAndFinish)]() mutable {
@@ -1029,27 +1045,7 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
             }
             encodeAndFinish(Controller::composeProjectAt(projectSnapshot, time, targetSize, &decoded.frames));
         });
-    watcher->setFuture(QtConcurrent::run([videoRequests = std::move(videoRequests), targetSize, previewAborted] {
-        DecodedVideos result;
-        QMap<QString, QImage> decodedCache;
-        for (const auto& req : videoRequests) {
-            if (previewAborted()) return result;
-            auto cached = decodedCache.constFind(req.cacheKey);
-            if (cached != decodedCache.cend()) {
-                result.frames.insert(req.clipId, cached.value());
-                continue;
-            }
-            QString err;
-            QImage frame = videoFrameAt(req.path, req.sourceTime, targetSize, &err, previewAborted);
-            if (frame.isNull()) {
-                result.error = err.isEmpty() ? QString("Failed to decode preview frame for %1").arg(QFileInfo(req.path).fileName()) : err;
-                return result;
-            }
-            decodedCache.insert(req.cacheKey, frame);
-            result.frames.insert(req.clipId, std::move(frame));
-        }
-        return result;
-    }));
+    watcher->setFuture(QtConcurrent::run(std::move(decodeVideos)));
 }
 
 QJsonObject McpServer::appGuide(const QJsonObject& arguments) const {

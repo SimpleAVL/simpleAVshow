@@ -101,6 +101,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 ### Key conventions for agent callers
 
 - **Timing unit = 48,000 Hz audio frames:** Multiply seconds by `48000` and round to an integer (independent of picture fps).
+- For a [loop crossfade](editing-a-show.md#crossfade-a-loop), set the clip's `loop` and `crossfade` to `true`. Set `crossfadeLength` in positive audio frames (default `24000` for half a second). A clip joining a link inherits its partners’ loop settings. Explicit values for these fields apply to the whole link.
 - **Zero-based indices:** Track indices and physical audio output numbers are zero-based; `-1` disconnects an audio leg.
 - **Automation points:** Ordered `[clip_relative_frame, value]` pairs, optionally followed by segment shape and bend for the segment to the next point: `[96000, 1, "curve", 0.5]` (shapes: `"linear"`, `"hold"`, `"curve"`, `"scurve"`; bend `−1…1`, `0` = straight).
 - **Create vs. patch:** `track`, `clip`, and `marker` operations patch an existing ID (leaving omitted fields intact) or create a new entry if the ID doesn't exist yet. Creating a clip requires `track`, `duration`, and either `text` or an imported `asset` ID—asset file paths cannot be set through `apply_edits`.

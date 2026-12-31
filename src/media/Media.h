@@ -44,7 +44,7 @@ std::shared_ptr<const AudioData> rebindAudioSource(const std::shared_ptr<const A
 QImage videoFrameAt(const QString& path, double time, QSize maximum = QSize(1920, 1080), QString* error = nullptr,
                     const std::function<bool()>& isCancelled = {});
 
-// One worker per video clip. No decoding or disk access on the audio thread.
+// One worker per reader. No decoding or disk access on the audio thread.
 // Corrupt packets and transient read/seek failures are skipped and counted; only
 // unopenable media or a long run of consecutive failures sets error(). After an
 // error, imageAt keeps returning the last good frame.
@@ -56,6 +56,7 @@ public:
     // Looping clips wrap from end back to start; the worker prerolls the frames
     // after start before the wrap. A negative start disables looping. Idempotent.
     void setLoop(double start, double end);
+    static double prerollSeconds(double fps) noexcept { return 15. / (fps > 0 ? fps : 24.); }
     QString error() const;
     unsigned skipped() const;
 private:

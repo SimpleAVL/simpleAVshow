@@ -985,6 +985,7 @@ private slots:
     void generatedPackageCanBeOpenedEditedAndSavedAsProject() {
         QTemporaryDir dir;
         Project generated = demoProject(); const auto package = dir.filePath("demo.savpack");
+        generated.show.clips[2].crossfade = true; generated.show.clips[2].crossfadeLength = 12345;
         writeProjectPackage(generated, package);
         for (const auto& asset : generated.assets) QVERIFY(asset.path.isEmpty());
         MainWindow window; window.openPath(package); QTRY_VERIFY_WITH_TIMEOUT(!window.controller().busy, 15000);
@@ -1008,6 +1009,9 @@ private slots:
         c.replace(newProject());
         const auto restored = readProject(dir.filePath("edited.savshow")); QCOMPARE(restored.title, QString("An edited copy"));
         const auto original = readProject(package); QCOMPARE(original.title, generated.title);
+        for (const Project* p : {&original, &restored}) {
+            QVERIFY(p->show.clips[2].crossfade); QCOMPARE(p->show.clips[2].crossfadeLength, Frame{12345});
+        }
     }
     void savingAnOpenedPackageCopiesMediaOffTheGuiThread() {
         QTemporaryDir dir; const auto package = dir.filePath("demo.savpack"); writeProjectPackage(demoProject(), package);
@@ -1102,10 +1106,11 @@ private slots:
         // Optional fields omitted by hand-written version-1 files keep their defaults.
         auto sparse = saved;
         for (const char* key : {"name", "muted", "gain", "pan"}) sparse = edited(sparse, "tracks", 2, key, QJsonValue::Undefined);
-        for (const char* key : {"text", "loop", "gain", "scale", "opacity"}) sparse = edited(sparse, "clips", 0, key, QJsonValue::Undefined);
+        for (const char* key : {"text", "loop", "crossfade", "crossfadeLength", "gain", "scale", "opacity"}) sparse = edited(sparse, "clips", 0, key, QJsonValue::Undefined);
         QCOMPARE(failure(sparse), QString());
         const auto loaded = readProject(dir.filePath("typed.savshow"));
         QCOMPARE(loaded.show.tracks[2].gain, 1.); QVERIFY(!loaded.show.tracks[2].muted); QCOMPARE(loaded.show.clips[0].scale, 1.);
+        QVERIFY(!loaded.show.clips[0].crossfade); QCOMPARE(loaded.show.clips[0].crossfadeLength, frames(.5));
         // Every asset is unreachable, so structural errors must be reported before any media is opened.
         auto missing = saved; auto assets = missing["assets"].toArray();
         for (auto&& value : assets) { auto asset = value.toObject(); asset["path"] = "absent/" + asset["path"].toString(); value = asset; }
@@ -1118,10 +1123,14 @@ private slots:
         const struct { const char* array; int index; const char* key; QJsonValue value; } cases[] = {
             {"tracks", 2, "gain", "x"}, {"tracks", 2, "left", 1e10}, {"tracks", 2, "right", 1.5}, {"tracks", 2, "muted", 1},
             {"tracks", 0, "name", QJsonValue::Null}, {"clips", 0, "loop", "yes"}, {"clips", 0, "track", "0"}, {"clips", 0, "opacity", true},
+            {"clips", 2, "crossfade", 1},
             {"markers", 0, "hold", "true"}, {"markers", 0, "timing", 1}, {"assets", 0, "name", 5}, {"assets", 0, "path", QJsonValue::Null}
         };
         for (const auto& c : cases)
             QCOMPARE(failure(edited(missing, c.array, c.index, c.key, c.value)), QString("Invalid project field: ") + c.key);
+        for (const QJsonValue& bad : QJsonArray{"24000", -1, 1.25, 1e17, QJsonValue::Null})
+            QCOMPARE(failure(edited(missing, "clips", 2, "crossfadeLength", bad)), QString("Invalid frame field: crossfadeLength"));
+        QCOMPARE(failure(edited(missing, "clips", 2, "crossfadeLength", 0)), QString("Invalid loop crossfade length"));
         auto tracks = missing["tracks"].toArray(); tracks[0] = 5; auto entry = missing; entry["tracks"] = tracks;
         QCOMPARE(failure(entry), QString("Invalid project entry"));
         missing["width"] = 1920.5; QCOMPARE(failure(missing), QString("Invalid project field: width"));
@@ -1428,6 +1437,143 @@ private slots:
             c.transport.render(nullptr, static_cast<unsigned>(frames(1)), 0);
             QCOMPARE(c.transport.asyncSource(0), async ? Transport::finishedSource : Transport::dormantSource);
             if (async) QTRY_VERIFY_WITH_TIMEOUT(c.compose().pixelColor(160, 120).blue() > 200, 3000); // A finished one-shot keeps its last frame.
+        }
+    }
+    void loopCrossfadeInterpolatesVideoAlpha() {
+        QImage solid(4, 3, QImage::Format_RGBA8888); solid.fill(Qt::red);
+        QImage blank(1, 1, QImage::Format_RGBA8888); blank.fill(Qt::transparent);
+        const VideoSample quarter{0, 0, .25};
+        const auto out = quarter.blend(solid, blank), in = quarter.blend(blank, solid);
+        QCOMPARE(out.size(), solid.size()); QCOMPARE(in.size(), solid.size());
+        QVERIFY(std::abs(out.pixelColor(2, 1).alpha() - 191) <= 1);
+        QVERIFY(std::abs(in.pixelColor(2, 1).alpha() - 64) <= 1);
+        QCOMPARE(out.pixelColor(2, 1).red(), 255); QCOMPARE(in.pixelColor(2, 1).red(), 255);
+        QCOMPARE(quarter.blend(solid, solid).pixelColor(2, 1), QColor(Qt::red));
+    }
+    void loopCrossfadeBlendsVideoInProgramAndPreview() {
+        const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg"); if (ffmpeg.isEmpty()) QSKIP("ffmpeg fixture generation unavailable");
+        QTemporaryDir dir; const auto path = dir.filePath("dissolve.mkv");
+        QProcess process; process.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=160x90:r=24:d=3",
+            "-vf", "drawbox=color=yellow:t=fill:enable='gte(t,1.5)',drawbox=color=blue:t=fill:enable='gte(t,2)'", "-c:v", "ffv1", path});
+        QVERIFY(process.waitForFinished(15000)); QCOMPARE(process.exitCode(), 0);
+        Project p = newProject(); p.width = 320; p.height = 240;
+        const auto asset = loadMedia(path); p.assets.insert(asset.id, asset);
+        Clip clip; clip.id = "picture"; clip.assetId = asset.id.toStdString(); clip.offset = frames(.5);
+        clip.loop = clip.crossfade = true; clip.crossfadeLength = frames(1); clip.opacity = .75;
+        p.show.clips.push_back(clip);
+        MediaAsset background; background.id = "background"; background.image = true;
+        background.still = QImage(16, 9, QImage::Format_RGB32); background.still.fill(Qt::green);
+        p.assets.insert(background.id, background);
+        Clip layer; layer.id = layer.assetId = "background"; layer.track = 1; p.show.clips.push_back(layer);
+        Controller c; c.replace(p);
+        const auto matches = [](const QImage& image, QColor target) {
+            const auto pixel = image.pixelColor(160, 120);
+            return std::abs(pixel.red() - target.red()) <= 5 && std::abs(pixel.green() - target.green()) <= 5 && std::abs(pixel.blue() - target.blue()) <= 5;
+        };
+        // The blue tail dissolves into red. At the wrap the next pass has
+        // already used its first second, so it continues on yellow.
+        const QColor purple(95, 64, 95), yellow(190, 254, 0);
+        for (const auto& [time, color] : std::vector<std::pair<double, QColor>>{
+                 {0, {190, 64, 0}}, {1.5, {0, 64, 190}}, {2, purple}, {2.5, yellow}, {3.5, purple}, {4, yellow}}) {
+            const auto still = c.composeAt(frames(time));
+            QVERIFY2(matches(still, color), qPrintable(QString("At %1 s, expected %2, got %3")
+                .arg(time).arg(color.name(), still.pixelColor(160, 120).name())));
+            QVERIFY(c.seek(frames(time)));
+            QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), color), 3000);
+        }
+        // Even a very short async clip needs both readers during a long hold.
+        p.show.clips[0].duration = frames(.25);
+        p.fps = 25; p.show.tracks[0].async = true; p.show.markers.push_back({"hold", "Hold", 0, true});
+        c.replace(p); QVERIFY(c.transport.command({Action::Play}));
+        c.transport.render(nullptr, static_cast<unsigned>(frames(1.74)), 0);
+        QCOMPARE(c.transport.state(), State::Held); QCOMPARE(c.position(), Frame{0});
+        QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), QColor(46, 64, 145)), 3000);
+        // The next async frame is exactly 2.28 s into the source. It must not
+        // reuse the cached frame at 2.24 s due to floating-point rounding.
+        c.transport.render(nullptr, static_cast<unsigned>(frames(.04)), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), QColor(53, 64, 137)), 3000);
+        c.transport.render(nullptr, static_cast<unsigned>(frames(.22)), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), purple), 3000);
+        c.transport.render(nullptr, static_cast<unsigned>(frames(.5)), 0);
+        QCOMPARE(c.transport.asyncSource(0), frames(1.5));
+        QTRY_VERIFY_WITH_TIMEOUT(matches(c.compose(), yellow), 3000);
+    }
+    void longGopVideoContinuesFromTheIncomingReader() {
+        const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg"); if (ffmpeg.isEmpty()) QSKIP("ffmpeg fixture generation unavailable");
+        QTemporaryDir dir; const auto path = dir.filePath("long-gop.mp4");
+        // Only the first frame is a keyframe. The first frame after each
+        // dissolve changes color so a stale composition cannot pass.
+        QProcess process; process.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=30:d=8",
+            "-vf", "drawbox=color=yellow:t=fill:enable='gte(t,2)',drawbox=color=blue:t=fill:enable='gte(t,4)',drawbox=color=lime:t=fill:enable='gte(t,6)'",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "300", "-sc_threshold", "0", path});
+        QVERIFY(process.waitForFinished(15000));
+        const auto errors = process.readAllStandardError();
+        if (errors.contains("Unknown encoder")) QSKIP("libx264 unavailable");
+        QVERIFY2(process.exitCode() == 0, errors.constData());
+        Project p = newProject(); p.width = 320; p.height = 240; p.fps = 30;
+        const auto asset = loadMedia(path); p.assets.insert(asset.id, asset);
+        Clip clip; clip.id = "pic"; clip.assetId = asset.id.toStdString(); clip.start = frames(5); clip.duration = frames(20);
+        clip.loop = clip.crossfade = true;
+        const auto closeTo = [](QColor actual, QColor expected) {
+            return std::abs(actual.red() - expected.red()) < 25 && std::abs(actual.green() - expected.green()) < 25 &&
+                std::abs(actual.blue() - expected.blue()) < 25;
+        };
+        const struct { int offset, overlap; QColor before, after; } cases[] = {
+            {0, 2, Qt::red, Qt::yellow}, {0, 4, Qt::yellow, Qt::blue}, {4, 2, Qt::blue, Qt::green}};
+        for (const auto& test : cases) {
+            clip.offset = frames(test.offset); clip.crossfadeLength = frames(test.overlap); p.show.clips = {clip};
+            Controller c; c.replace(p);
+            QVERIFY(c.transport.command({Action::Play}));
+            c.transport.render(nullptr, sampleRate, 0); c.compose(); // Play before the clip's preroll window.
+            for (int pass = 0; pass < 2; ++pass) {
+                const Frame span = frames(8) - clip.offset;
+                const Frame wrap = clip.start + span + pass * (span - clip.crossfadeLength);
+                QVERIFY(c.seek(wrap - frames(.085)));
+                if (pass == 0 && test.offset > 0) {
+                    // A live seek into an overlap must start preparing the
+                    // next pass on the first request, even with cold readers.
+                    c.compose();
+#ifndef Q_OS_WIN
+                    QTRY_COMPARE_WITH_TIMEOUT(descriptorsOn(QFileInfo(path).canonicalFilePath()), 3, 3000);
+#endif
+                }
+                const auto beforeWrap = [&] { return closeTo(c.compose().pixelColor(160, 120), test.before); };
+                QTRY_VERIFY_WITH_TIMEOUT(beforeWrap(), 3000);
+                QTest::qWait(100); // Let the incoming reader finish its lookahead.
+                const unsigned late = c.lateFrames;
+                // A tiny backwards scrub within the same frame is not a wrap.
+                QVERIFY(c.seek(wrap - frames(.09))); QVERIFY(beforeWrap()); QCOMPARE(c.lateFrames, late);
+                QVERIFY(c.transport.command({Action::Play}));
+                c.transport.render(nullptr, static_cast<unsigned>(frames(.09)), 0);
+                QCOMPARE(c.position(), wrap);
+                QVERIFY(closeTo(c.compose().pixelColor(160, 120), test.after));
+                QCOMPARE(c.lateFrames, late);
+            }
+        }
+        // A mid-show entry prioritizes the first picture. A short first
+        // pass also needs the incoming reader early, but never the standby.
+        for (const int offset : {2, 4}) {
+            clip.offset = frames(offset); clip.crossfadeLength = frames((8 - offset) / 2);
+            p.show.clips = {clip};
+            Controller c; c.replace(p); QVERIFY(c.seek(frames(2)));
+            QVERIFY(c.transport.command({Action::Play}));
+            c.transport.render(nullptr, sampleRate, 0); QCOMPARE(c.position(), frames(3));
+            c.compose(); // The trimmed loop gets two seconds of entry preroll.
+            QTest::qWait(300);
+#ifndef Q_OS_WIN
+            const auto canonical = QFileInfo(path).canonicalFilePath();
+            QCOMPARE(descriptorsOn(canonical), offset == 2 ? 1 : 2);
+#endif
+            c.transport.render(nullptr, 2 * sampleRate, 0); QCOMPARE(c.position(), frames(5));
+            QVERIFY(closeTo(c.compose().pixelColor(160, 120), offset == 2 ? Qt::yellow : Qt::blue));
+            QCOMPARE(c.lateFrames, 0u);
+#ifndef Q_OS_WIN
+            // Advance playback while the remaining readers start.
+            QTRY_VERIFY_WITH_TIMEOUT(([&] {
+                c.transport.render(nullptr, sampleRate / 30, 0); c.compose();
+                return descriptorsOn(canonical) == 3;
+            }()), 3000);
+#endif
         }
     }
     void asyncPictureLayersNeedAsyncLinkedSound() {
@@ -2069,6 +2215,36 @@ private slots:
         // Reopening reuses the waveform summary.
         QCOMPARE(loadMedia(file).audio->peaks, streamed->peaks);
         QCOMPARE(caches.entryList({"*.stream"}, QDir::Files).isEmpty(), false);
+    }
+    void crossfadeLongerThanAudioReadAhead() {
+        QTemporaryDir dir;
+        // Direct WAV and resampled audio, both streamed and prepared. Advance
+        // the worker deterministically so the test doesn't depend on disk speed.
+        for (const int rate : {48000, 44100}) {
+            const auto path = dir.filePath(QString("%1.wav").arg(rate));
+            writeBytes(path, waveBytes(16, 1, 2, rate, false, 4 * rate));
+            const auto prepared = loadMedia(path, AudioPreparation::Prepared).audio;
+            const Frame end = prepared->length(), offset = 12347, overlap = 55221;
+            const Frame period = end - offset - overlap;
+            std::vector<float> raw(end * 2); prepared->storage->read(0, raw.data(), static_cast<std::size_t>(end));
+            for (const auto& audio : {prepared, loadMedia(path, AudioPreparation::Stream).audio}) {
+                Clip clip; clip.offset = offset; clip.loop = clip.crossfade = true; clip.crossfadeLength = overlap;
+                const Frame from = end - overlap - 10;
+                auto buffer = std::make_unique<AudioBuffer>(audio, clip.sourceRange(end), from);
+                buffer->prebuffer(); QVERIFY(!buffer->failed());
+                for (Frame i = 0; i < period * 2; ++i) {
+                    if (i % 1024 == 0) QVERIFY(buffer->service());
+                    const Frame tail = offset + overlap + (from - offset - overlap + i) % period;
+                    float sample[2]; QVERIFY(buffer->sample(tail, sample[0], sample[1]));
+                    for (int channel = 0; channel < 2; ++channel) {
+                        const float a = raw[tail * 2 + channel];
+                        const double weight = std::max(0., 1. - double(end - tail) / overlap);
+                        const double expected = weight == 0 ? a : a + weight * (raw[(tail - period) * 2 + channel] - a);
+                        if (std::abs(sample[channel] - expected) > 1e-5) QFAIL("Incorrect stereo loop blend across a disk block");
+                    }
+                }
+            }
+        }
     }
     void streamedAudioPlaysAndDetectsChanges() {
         setAudioPreparation(AudioPreparation::Stream);
@@ -3040,6 +3216,44 @@ private slots:
         c.undo(); QVERIFY(c.edit([](Project& p) { p.show.clips[0].loop = true; }));
         send(QEvent::MouseButtonPress, 288, Qt::LeftButton); send(QEvent::MouseMove, 800, Qt::LeftButton); send(QEvent::MouseButtonRelease, 800, Qt::NoButton);
         QVERIFY(c.project.show.clips[0].duration > frames(10)); c.dirty = false;
+    }
+    void crossfadeInspectorFollowsLinkedLoopAndUndo() {
+        MainWindow window; window.resize(1400, 900); window.show(); auto& c = window.controller();
+        MediaAsset video; video.id = "video"; video.name = "Clip.mov"; video.video = true; video.duration = 4;
+        video.audio = std::make_shared<AudioData>(AudioData{std::vector<float>(static_cast<std::size_t>(frames(3)) * 2)});
+        QVERIFY(c.edit([&](Project& p) {
+            p.assets.insert(video.id, video);
+            Clip picture; picture.id = "pic"; picture.assetId = "video"; picture.offset = frames(.5); picture.duration = frames(2); picture.link = "L";
+            Clip sound = picture; sound.id = "snd"; sound.track = 2; p.show.clips = {picture, sound};
+        }));
+        auto* timeline = window.findChild<Timeline*>(); timeline->selectClip("pic");
+        QCheckBox* loop = nullptr;
+        for (auto* box : window.findChildren<QCheckBox*>()) if (box->text() == "Loop source") loop = box;
+        auto* crossfade = window.findChild<QCheckBox*>("clipCrossfade");
+        auto* length = window.findChild<QDoubleSpinBox*>("clipCrossfadeLength");
+        QVERIFY(loop && crossfade && length); QVERIFY(!crossfade->isVisible()); QVERIFY(!length->isVisible());
+        loop->click(); QVERIFY(crossfade->isVisible()); QVERIFY(!crossfade->isChecked());
+        QVERIFY(length->isVisible()); QVERIFY(!length->isEnabled()); QCOMPARE(length->value(), .5);
+        QCOMPARE(length->maximum(), 1.25); // Half the shorter linked source after Source in.
+        crossfade->click(); QVERIFY(length->isEnabled());
+        timeline->selectClip("snd"); QVERIFY(crossfade->isChecked());
+        const auto before = c.undoCount();
+        length->setLocale(QLocale::c()); length->setFocus(); length->selectAll(); QTest::keyClicks(length, "0.375"); QTest::keyClick(length, Qt::Key_Return);
+        QCOMPARE(c.undoCount(), before + 1);
+        for (const auto& clip : c.project.show.clips) {
+            QVERIFY(clip.loop && clip.crossfade); QCOMPARE(clip.crossfadeLength, frames(.375));
+            const auto range = clip.sourceRange(ownSourceLength(c.project, clip));
+            QCOMPARE(range.end, frames(3)); QCOMPARE(range.restart(), frames(.875));
+            QCOMPARE(clip.duration, frames(2));
+        }
+        c.undo(); QCOMPARE(length->value(), .5); c.redo(); QCOMPARE(length->value(), .375);
+        timeline->selectClip("pic"); QCOMPARE(length->value(), .375);
+        crossfade->click(); QVERIFY(!length->isEnabled());
+        for (const auto& clip : c.project.show.clips) { QVERIFY(clip.loop && !clip.crossfade); QCOMPARE(clip.crossfadeLength, frames(.375)); }
+        crossfade->click(); loop->click(); QVERIFY(!crossfade->isVisible()); QVERIFY(!length->isVisible());
+        loop->click(); QVERIFY(crossfade->isChecked()); QCOMPARE(length->value(), .375);
+        c.setShowMode(true); QVERIFY(!crossfade->isEnabled()); QVERIFY(!length->isEnabled());
+        c.setShowMode(false); c.dirty = false;
     }
     void loopedVideoWithSoundDragsPastItsSource() {
         MainWindow window; window.resize(1400, 900); window.show(); auto& c = window.controller();

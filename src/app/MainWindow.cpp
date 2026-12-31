@@ -549,7 +549,16 @@ void MainWindow::buildInspector() {
     // Clip panel.
     auto* clipPage = new QWidget; auto* clipLayout = new QVBoxLayout(clipPage); clipLayout->setContentsMargins(0, 0, 0, 0);
     auto* clipForm = formLayout(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart"); clipDuration_->setObjectName("clipDuration");
-    clipLoop_ = new QCheckBox("Loop source"); addFormRow(clipForm, "Start", clipStart_); addFormRow(clipForm, "Length", clipDuration_); addFormRow(clipForm, "Source in", clipOffset_); clipForm->addRow(clipLoop_); clipLayout->addLayout(clipForm);
+    clipLoop_ = new QCheckBox("Loop source");
+    addFormRow(clipForm, "Start", clipStart_); addFormRow(clipForm, "Length", clipDuration_); addFormRow(clipForm, "Source in", clipOffset_); clipForm->addRow(clipLoop_);
+    clipCrossfade_ = new QCheckBox("Crossfade"); clipCrossfade_->setObjectName("clipCrossfade");
+    clipCrossfadeLength_ = realSpin(0, maxSeconds, .05); clipCrossfadeLength_->setObjectName("clipCrossfadeLength");
+    clipCrossfadeLength_->setSuffix(" s"); clipCrossfadeLength_->setAccessibleName("Loop crossfade length in seconds");
+    clipCrossfade_->setToolTip("Blend the end with the next pass from Source in. Each repeat is shorter by the overlap.");
+    clipCrossfadeLength_->setToolTip("Overlap in seconds, up to half the source remaining after Source in.");
+    auto* crossfadeRow = new QHBoxLayout; crossfadeRow->setSpacing(10);
+    crossfadeRow->addWidget(clipCrossfade_); crossfadeRow->addWidget(clipCrossfadeLength_, 1);
+    clipForm->addRow(crossfadeRow); clipLayout->addLayout(clipForm);
     clipText_ = new QTextEdit; clipText_->setObjectName("clipText"); clipText_->setMinimumHeight(64); clipText_->setMaximumHeight(90); clipText_->setPlaceholderText("Text on the program output"); clipLayout->addWidget(clipText_);
     audioTransform_ = new QGroupBox("Audio"); auto* audioForm = formLayout(); audioTransform_->setLayout(audioForm); clipGain_ = realSpin(0, 4, .05); clipPan_ = realSpin(-1, 1, .05);
     addFormRow(audioForm, "Gain", clipGain_); addFormRow(audioForm, "Pan", clipPan_); clipLayout->addWidget(audioTransform_);
@@ -659,7 +668,7 @@ void MainWindow::buildInspector() {
     inspectorScroll_->setFrameShape(QFrame::NoFrame);
     // Fields apply when left (Enter or focus change) and toggles at once; each change is one undo step.
     for (QWidget* field : std::initializer_list<QWidget*>{trackName_, trackMute_, trackAsync_, trackGain_, trackPan_, trackLeft_, trackRight_,
-            clipStart_, clipDuration_, clipOffset_, clipLoop_, clipText_, clipGain_, clipPan_, clipX_, clipY_, clipScale_, clipOpacity_,
+            clipStart_, clipDuration_, clipOffset_, clipLoop_, clipCrossfade_, clipCrossfadeLength_, clipText_, clipGain_, clipPan_, clipX_, clipY_, clipScale_, clipOpacity_,
             markerName_, markerTime_, markerHold_, cueTiming_}) autoApply(field);
 }
 
@@ -836,6 +845,12 @@ void MainWindow::updateInspector() {
         heading(kindColor(track), clip->text.empty() ? c_.project.assets.value(QString::fromStdString(clip->assetId)).name : QString::fromStdString(clip->text).section('\n', 0, 0),
             clip->text.empty() ? "Clip on " + QString::fromStdString(track.name).toHtmlEscaped() : "Text on " + QString::fromStdString(track.name).toHtmlEscaped());
         inspector_->setCurrentIndex(1); clipStart_->setValue(seconds(clip->start)); clipDuration_->setValue(seconds(clip->duration)); clipOffset_->setValue(seconds(clip->offset)); clipLoop_->setChecked(clip->loop);
+        const Frame span = clip->linkedLoopSpan > 0 ? clip->linkedLoopSpan : ownSourceLength(c_.project, *clip) - clip->offset;
+        const bool canCrossfade = clip->loop && clip->text.empty() && span >= 2;
+        clipCrossfade_->setVisible(canCrossfade); clipCrossfadeLength_->setVisible(canCrossfade);
+        clipCrossfade_->setChecked(clip->crossfade); clipCrossfadeLength_->setEnabled(clip->crossfade);
+        clipCrossfadeLength_->setRange(.001, std::max(.001, seconds(span / 2)));
+        clipCrossfadeLength_->setValue(seconds(clip->crossfadeLength));
         const bool visual = c_.project.show.tracks[clip->track].visual; audioTransform_->setVisible(!visual); videoTransform_->setVisible(visual); clipText_->setVisible(!clip->text.empty());
         clipText_->setPlainText(QString::fromStdString(clip->text)); clipGain_->setValue(clip->gain); clipPan_->setValue(clip->pan); clipX_->setValue(clip->x); clipY_->setValue(clip->y); clipScale_->setValue(clip->scale); clipOpacity_->setValue(clip->opacity);
         const int property = curveProperty_->currentIndex(); if (visual && property < 2) curveProperty_->setCurrentIndex(5); if (!visual && property >= 2) curveProperty_->setCurrentIndex(0);
@@ -899,6 +914,8 @@ void MainWindow::applyClip() {
     const auto real = [this](QDoubleSpinBox* field, auto model) { return use(field) ? kept(field, model) : model; };
     edited.start = real(clipStart_, clip->start); edited.duration = real(clipDuration_, clip->duration); edited.offset = real(clipOffset_, clip->offset);
     if (use(clipLoop_)) edited.loop = clipLoop_->isChecked();
+    if (use(clipCrossfade_)) edited.crossfade = clipCrossfade_->isChecked();
+    edited.crossfadeLength = real(clipCrossfadeLength_, clip->crossfadeLength);
     edited.gain = real(clipGain_, clip->gain); edited.pan = real(clipPan_, clip->pan); edited.x = real(clipX_, clip->x); edited.y = real(clipY_, clip->y);
     edited.scale = real(clipScale_, clip->scale); edited.opacity = real(clipOpacity_, clip->opacity);
     if (!edited.text.empty() && use(clipText_)) edited.text = clipText_->toPlainText().toStdString();
@@ -912,8 +929,9 @@ void MainWindow::applyClip() {
         const auto it = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == edited.id; });
         if (it == p.show.clips.end()) return;
         Clip properties = edited; properties.start = it->start; properties.duration = it->duration; properties.offset = it->offset;
-        const bool loopChanged = it->loop != edited.loop; *it = properties;
-        if (loopChanged) setLinkedLoop(p, edited.id, edited.loop);
+        const bool loopChanged = it->loop != edited.loop || it->crossfade != edited.crossfade || it->crossfadeLength != edited.crossfadeLength;
+        *it = properties;
+        if (loopChanged) setLinkedLoop(p, edited);
         retimeLinked(p, edited.id, edited.start, edited.duration, edited.offset);
         if (fits) limited = fitLinkedToSource(p, edited.id) || limited;
     };
@@ -922,7 +940,8 @@ void MainWindow::applyClip() {
     Project result = c_.project; apply(result);
     const auto& before = c_.project.show.clips; const auto& after = result.show.clips;
     const bool sameTimes = std::equal(before.begin(), before.end(), after.begin(), after.end(), [](const Clip& x, const Clip& y) {
-        return x.start == y.start && x.duration == y.duration && x.offset == y.offset && x.loop == y.loop; });
+        return x.start == y.start && x.duration == y.duration && x.offset == y.offset && x.loop == y.loop &&
+               x.crossfade == y.crossfade && x.crossfadeLength == y.crossfadeLength; });
     if (sameTimes && edited.gain == clip->gain && edited.pan == clip->pan && edited.x == clip->x && edited.y == clip->y &&
         edited.scale == clip->scale && edited.opacity == clip->opacity && edited.text == clip->text) {
         const QSignalBlocker block(clipDuration_); clipDuration_->setValue(seconds(clip->duration)); // Drop a length that was refused.
