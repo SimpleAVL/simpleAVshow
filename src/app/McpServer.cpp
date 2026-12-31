@@ -396,17 +396,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             if (from < 0) fail("Unknown track ID");
             const double toDouble = idxVal.toDouble();
             if (toDouble < 0 || toDouble >= static_cast<double>(p.show.tracks.size())) fail("Target track index is out of range");
-            const int to = static_cast<int>(toDouble);
-            if (from != to) {
-                Track moved = std::move(p.show.tracks[from]);
-                p.show.tracks.erase(p.show.tracks.begin() + from);
-                p.show.tracks.insert(p.show.tracks.begin() + to, std::move(moved));
-                for (auto& clip : p.show.clips) {
-                    if (clip.track == from) clip.track = to;
-                    else if (from < to && clip.track > from && clip.track <= to) --clip.track;
-                    else if (to < from && clip.track >= to && clip.track < from) ++clip.track;
-                }
-            }
+            moveTrack(p.show, from, static_cast<int>(toDouble));
             continue;
         }
         QJsonObject allowed;

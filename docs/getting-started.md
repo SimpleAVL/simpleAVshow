@@ -48,7 +48,7 @@ To remove the installed Windows app, use **Settings → Apps → Installed apps*
 | **Cues tab** *(upper left)* | Lists holds, MIDI messages and HTTP actions in show-time order. Click a [cue](cues-and-midi.md) to select it or double-click to jump there in edit mode. |
 | **Program** *(center)* | Live preview of the composed audience picture. Click **Open show output** to put it fullscreen on the audience display (the button switches to **Close show output** and its screen icon turns green while open); click the display menu (**▾**) to pick another display or open output settings. |
 | **Inspector** *(right)* | Settings for whatever you have selected—a track, a clip, or a cue. The header names the selection type and label in its track color. Fields apply as soon as you leave them. Scroll down to reach automation and lower controls. |
-| **Timeline toolbar** | **+ Cue**, **+ Text**, the **Snap** and **Follow** toggles (highlighted while on), the zoom slider, and the **Zoom to fit** button at the far right. |
+| **Timeline toolbar** | **+ Cue**, **+ Text**, **+ Track**, the **Snap** and **Follow** toggles (highlighted while on), the zoom slider, and the **Zoom to fit** button at the far right. |
 | **Timeline** *(lower pane)* | Track headers on the left, clips and cue flags in the middle, time ruler across the top, and the playhead line. Scroll horizontally for time and vertically for tracks. |
 | **Transport bar** *(bottom)* | **Play / Pause / Continue**, **Stop All**, main timecode clock, playback state, next cue countdown, remaining show time, and system health indicators. |
 | **Status bar** *(very bottom)* | Confirms imports and saves, and explains why an edit or action was blocked. Playback warnings also appear directly below the **Program** preview. |
