@@ -2,7 +2,7 @@
 
 SimpleAVShow lets you build a stage show on a timeline—combining sound, video, still images, text, holds, MIDI, HTTP and OSC cues—and run it reliably in front of a live audience. This manual walks you through setting up, editing, rehearsing, operating, and moving shows between computers.
 
-*This manual follows the current source tree. For a released build, use the manual bundled with that version. Screenshots show the native macOS editor. Windows and Linux share the same layout and controls, though device names, fonts, decimal separators, and platform shortcuts can differ.*
+*Written for **SimpleAVShow 1.7.0**. Screenshots show the native macOS editor. Windows and Linux share the same layout and controls, though device names, fonts, decimal separators, and platform shortcuts can differ.*
 
 ![SimpleAVShow editor with the demonstration show at six seconds](screenshots/01-editor-overview.png)
 
