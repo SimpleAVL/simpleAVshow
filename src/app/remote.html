@@ -493,8 +493,9 @@ function playhead() {
   if (pinned) return pinned.at;
   if (show.state !== 'playing' || !current()) return show.position; // Outdated cues may lack the next hold.
   const hold = cues.find(cue => cue.hold && cue.seconds >= show.position);
-  const at = Math.min(show.position + Math.min(1.5, (now - sampled) / 1000), hold ? hold.seconds : Infinity, timeline.duration);
-  return at < shown && shown - at < .3 ? shown : at; // Wait out a late reply instead of stepping back.
+  const at = show.position + Math.min(1.5, (now - sampled) / 1000);
+  // Wait out a late reply instead of stepping back, but never stand past the hold.
+  return Math.min(at < shown && shown - at < .3 ? shown : at, hold ? hold.seconds : Infinity, timeline.duration);
 }
 function place(mark, time) {
   const x = xAt(time);
