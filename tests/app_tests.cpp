@@ -645,6 +645,7 @@ private slots:
             QCOMPARE(close(image.pixelColor(inside), theme::cueColor(i < 2)), i % 2 == 0);
         }
         QTRY_VERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().startsWith("Next: 0, holds, sends MIDI, in "));
+        QVERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().endsWith(" left"));
         // The spoken selection follows edits to the cue.
         timeline->selectMarker("1"); QVERIFY(timeline->accessibleDescription().endsWith("holds, sends nothing"));
         QVERIFY(c.edit([](Project& next) { next.show.markers[1].message = {0xC0, 4}; }));
@@ -655,6 +656,14 @@ private slots:
         const QImage stacked = timeline->viewport()->grab().toImage(); const double left = 190 + 2 * 22;
         QVERIFY(close(stacked.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
         QVERIFY(close(stacked.pixelColor(int((left + 4.25) * ratio), int(40 * ratio)), theme::background));
+        // Dragging one out of the stack previews each on its own.
+        auto* view = timeline->viewport(); const QPoint grab(int(left) + 6, 40), to = grab + QPoint(110, 0);
+        QTest::mousePress(view, Qt::LeftButton, {}, grab);
+        QMouseEvent move(QEvent::MouseMove, QPointF(to), view->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(view, &move);
+        const QImage dragged = view->grab().toImage();
+        QVERIFY(!close(dragged.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
+        QTest::mouseRelease(view, Qt::LeftButton, {}, to);
         c.dirty = false;
     }
     void showModeEscapeNeedsTwoPresses() {

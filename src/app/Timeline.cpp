@@ -23,6 +23,7 @@
 #include <QPushButton>
 #include <cmath>
 #include <limits>
+#include <map>
 
 namespace sav {
 namespace {
@@ -564,12 +565,16 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.drawText(QRectF(x + 5, 2, 80, 22), Qt::AlignLeft | Qt::AlignVCenter, QString("%1:%2").arg(static_cast<qint64>(t) / 60, 2, 10, QChar('0')).arg(static_cast<qint64>(t) % 60, 2, 10, QChar('0')));
         p.setPen(QColor("#3a3c40")); p.drawLine(QPointF(x, 22), QPointF(x, 29));
     }
+    // Cues at the same time act as one group, so their stacked flags all show what the group does.
+    const auto shownTime = [&](std::size_t i) { return dragging_ && dragMarker_ == static_cast<int>(i) ? dragStart_ : show.markers[i].time; };
+    struct Group { bool hold = false, sends = false; };
+    std::map<Frame, Group> groups;
     for (std::size_t i = 0; i < show.markers.size(); ++i) {
-        const auto& marker = show.markers[i];
-        const double x = xAt(dragging_ && dragMarker_ == static_cast<int>(i) ? dragStart_ : marker.time); const bool selected = marker.id == selectedMarker.toStdString();
-        // Cues at the same time act as one group, so their stacked flags all show what the group does.
-        bool hold = false, sends = false;
-        for (const auto& other : show.markers) if (other.time == marker.time) { hold |= other.hold; sends |= other.sends(); }
+        auto& group = groups[shownTime(i)]; group.hold |= show.markers[i].hold; group.sends |= show.markers[i].sends();
+    }
+    for (std::size_t i = 0; i < show.markers.size(); ++i) {
+        const auto& marker = show.markers[i]; const auto [hold, sends] = groups[shownTime(i)];
+        const double x = xAt(shownTime(i)); const bool selected = marker.id == selectedMarker.toStdString();
         const QColor color = selected ? theme::cueColor(hold).lighter(125) : theme::cueColor(hold);
         // The flag's left edge runs down as a pole at the exact time.
         p.fillRect(QRectF(x - .7, 34, 1.4, ruler - 34), color);
