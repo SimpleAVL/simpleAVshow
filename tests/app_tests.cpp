@@ -548,6 +548,51 @@ private slots:
         QCOMPARE(c.project.show.markers[0].time, frames(4));
         c.dirty = false;
     }
+    void splitAtPlayheadFromClipMenu() {
+        MainWindow window; window.show(); auto& c = window.controller(); auto* timeline = window.findChild<Timeline*>();
+        QVERIFY(c.edit([](Project& p) {
+            p.show.clips.clear(); p.show.markers.clear();
+            Clip clip; clip.id = "a"; clip.text = "A"; clip.track = 0; clip.start = frames(2); clip.duration = frames(6);
+            clip.alpha.points = {{0, 0}, {frames(6), 1}}; p.show.clips.push_back(clip);
+            clip.id = "other"; clip.track = 1; clip.alpha.points.clear(); p.show.clips.push_back(clip);
+        }));
+        timeline->resize(1200, 400); timeline->setZoom(22); timeline->horizontalScrollBar()->setValue(0);
+        const auto& clips = c.project.show.clips; QStringList texts; bool enabled = false; QString tip;
+        const auto openMenu = [&](QPoint at, bool choose) {
+            texts.clear(); enabled = false; tip.clear();
+            QObject scope; // Drops the timer if no menu opens.
+            QTimer::singleShot(0, &scope, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!menu) return;
+                for (auto* a : menu->actions()) { texts << a->text(); if (a->text() == "Split at playhead") { enabled = a->isEnabled(); tip = a->toolTip(); if (choose) menu->setActiveAction(a); } }
+                if (enabled && choose) QTest::keyClick(menu, Qt::Key_Return); else menu->close();
+            });
+            auto* view = timeline->viewport(); QContextMenuEvent event(QContextMenuEvent::Mouse, at, view->mapToGlobal(at)); QApplication::sendEvent(view, &event);
+        };
+        const auto refused = [&](const char* reason) { return texts.contains("Split at playhead") && !enabled && tip.contains(reason); };
+        const QPoint body(190 + 5 * 22, 58 + 10), point(190 + 2 * 22, 58 + 56 - 5 - 4);
+        // Without a selection the shortcut's command explains itself.
+        timeline->selectTrack(0);
+        for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Split clip at playhead") a->trigger();
+        QVERIFY(c.status.contains("Select a clip")); QCOMPARE(clips.size(), std::size_t{2});
+        // Off the clip, the entry is visible but says what to do. The edges count as outside.
+        c.seek(frames(1)); openMenu(body, true); QCOMPARE(texts, QStringList{"Split at playhead"}); QVERIFY(refused("Move the playhead"));
+        for (const int edge : {2, 8}) { c.seek(frames(edge)); openMenu(body, true); QVERIFY(refused("Move the playhead")); }
+        // An unselected clip splits at the playhead, not at the pointer, and only that clip.
+        c.seek(frames(4)); openMenu(body, true); QVERIFY(enabled);
+        QCOMPARE(clips.size(), std::size_t{3}); QCOMPARE(clips[0].duration, frames(2)); QCOMPARE(clips[2].start, frames(4)); QCOMPARE(clips[2].track, 0);
+        QCOMPARE(timeline->selectedClip, QString::fromStdString(clips[2].id));
+        c.undo(); QCOMPARE(clips.size(), std::size_t{2});
+        // Keyframe commands stay available next to it.
+        openMenu(point, false); QVERIFY(texts.contains("Delete point") && texts.contains("Split at playhead"));
+        timeline->selectClip("a"); openMenu(QPoint(190 + 5 * 22, (58 + 5 + 18 + 58 + 56 - 5 - 4) / 2), false);
+        QVERIFY(texts.contains("S-curve") && !texts.contains("Delete point") && texts.contains("Split at playhead"));
+        // Looping clips, and clips linked to one, are refused up front.
+        QVERIFY(c.edit([](Project& p) { p.show.clips[0].loop = true; })); openMenu(body, true); QVERIFY(refused("Looping"));
+        QVERIFY(c.edit([](Project& p) { p.show.clips[0].loop = false; p.show.clips[1].loop = true; for (auto& clip : p.show.clips) clip.link = "L"; }));
+        openMenu(body, true); QVERIFY(refused("Looping"));
+        QCOMPARE(clips.size(), std::size_t{2});
+        c.dirty = false;
+    }
     void splitClipsAtSelectedCue() {
         MainWindow window; window.show(); auto& c = window.controller();
         QAction* split = nullptr; for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Split clips at selected cue") split = a;
