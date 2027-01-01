@@ -97,7 +97,7 @@ When playback reaches a hold cue, the primary button turns into **Continue**, th
   - **Stop All** cancels pending HTTP work and queued OSC messages. Anything already sent can still take effect.
   - **Stop All** does **not** send MIDI stop or panic commands to external gear. Silence or reset external synths and lighting separately, or trigger a dedicated cleanup cue.
 
-Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All**, jump between cues during rehearsal, and toggle **Show mode** from a phone or tablet—see [Chapter 6: Phone remote](remote-control.md).
+Need to step away from the desk during tech or run cues from backstage? You can also trigger **Play / Pause / Continue** and **Stop All**, jump between cues or scrub the timeline during rehearsal, and toggle **Show mode** from a phone or tablet—see [Chapter 6: Phone remote](remote-control.md).
 
 ---
 

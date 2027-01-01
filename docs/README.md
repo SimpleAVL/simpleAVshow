@@ -23,7 +23,7 @@ SimpleAVShow lets you build a stage show on a timeline—combining sound, video,
 | [3. Audio and outputs](audio-and-outputs.md) | Connect audio interfaces, route audience/guide/click channels, use async playback, and open the audience display. |
 | [4. Cues, MIDI, HTTP and OSC](cues-and-midi.md) | Combine holds, MIDI, JSON and OSC messages. Set up SimpleAUHost and grandMA3 presets. |
 | [5. Running a show](running-a-show.md) | Rehearse, pass the Show mode preflight, run holds and pauses, and handle faults calmly. |
-| [6. Phone remote](remote-control.md) | Control playback, jump between cues, and toggle Show mode from a phone or tablet browser on the same network. |
+| [6. Phone remote](remote-control.md) | Control playback, jump between cues, and toggle Show mode from a phone or tablet browser on the same network. Follow and scrub the timeline on a tablet. |
 | [7. Saving and recovery](saving-and-recovery.md) | Understand `.savshow` vs. `.savpack`, transfer shows, recover autosaves, and relink missing media. |
 | [8. Agent collaboration](agent-collaboration.md) | Use the built-in Agent chat (ACP) or connect a local MCP agent to co-edit the live show alongside you. |
 | [9. Reference and troubleshooting](reference-and-troubleshooting.md) | Keyboard shortcuts, accessibility notes, command-line options, numeric ranges, health readouts, troubleshooting, cache behavior, and v1 limits. |

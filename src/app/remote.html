@@ -127,12 +127,49 @@
   #review #anyway { background: #8a6131; border-color: #e0b864; color: #fff; }
   .reviewing #panel, .reviewing #nav, .reviewing main ~ #cues { display: none; }
   @media (min-width: 700px) { .reviewing #cues[hidden], .reviewing main ~ #cues { display: block !important; } }
+  /* The timeline needs a tablet-sized screen. It gives up height before the transport does. */
+  #timeline { display: none; }
+  @media (min-width: 700px) and (min-height: 600px) {
+    body:not(.reviewing) { grid-template-rows: auto minmax(100px, min(34vh, var(--lanes, 200px))) minmax(min-content, 1fr) auto; }
+    body:not(.reviewing) #timeline { display: block; }
+    /* A long cue list must not count towards the height of its row. */
+    body:not(.reviewing) main ~ #cues { height: 0; min-height: 100%; }
+    body:not(.reviewing) #track { display: none; }
+    body:not(.reviewing) .panel { padding: 12px 16px; }
+    body:not(.reviewing) #clock { font-size: 40px; }
+    body:not(.reviewing) #next { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Long names are cut and long warnings scroll, instead of pushing Play and Stop All away. */
+    body:not(.reviewing) .banner { flex: none; max-height: 64px; overflow-y: auto; }
+    body:not(.reviewing) .controls { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+    body:not(.reviewing) #nav { grid-column: 1 / -1; }
+    body:not(.reviewing) #go, body:not(.reviewing) #stop { min-height: 72px; max-height: 200px; margin-top: 0; }
+    body:not(.reviewing) #go { font-size: 32px; }
+  }
+  #timeline { grid-column: 1 / -1; position: relative; overflow: hidden; background: var(--panel); border-radius: 12px; transition: opacity .2s; }
+  #timeline.stale { opacity: .4; }
+  #timeline canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: none; -webkit-touch-callout: none; }
+  #zoom { position: absolute; top: 0; left: 0; display: flex; }
+  #zoom button { width: 44px; height: 44px; padding: 0; background: none; border: 0; color: var(--text); font-size: 20px; }
+  #zoom #fit { font-size: 13px; font-weight: 600; }
+  #playhead, #ghost { position: absolute; top: 0; left: -1px; width: 2px; height: 100%; background: #f3a285; pointer-events: none; }
+  #playhead.held { background: var(--held); }
+  #ghost { background: #fff; }
+  #ghost b { position: absolute; top: 2px; left: 6px; padding: 2px 6px; border-radius: 4px; background: #fff; color: #111720; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #ghost.flip b { left: auto; right: 6px; }
+  #jump { position: absolute; width: 190px; height: 48px; padding: 0; border-radius: 12px; background: #8a6131; border-color: #e0b864; color: #fff; font-weight: 600; }
   @media (max-width: 480px) { .brand { display: none; } }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header><div class="brand">SIMPLE<span>AV</span>SHOW</div><div id="title"></div><button id="mode" aria-pressed="false" disabled>Show mode</button><div id="link" role="img" aria-label="Disconnected"></div></header>
+<section id="timeline" class="stale" aria-label="Timeline">
+  <canvas id="lanes" role="img" aria-label="Tracks, clips and cues of the show"></canvas>
+  <div id="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit" aria-label="Show the whole timeline">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button></div>
+  <div id="ghost" hidden><b></b></div>
+  <div id="playhead" hidden></div>
+  <button id="jump" hidden></button>
+</section>
 <main>
 <div id="offline" class="banner" role="alert" hidden></div>
 <section id="panel" class="panel stale" aria-live="polite">
@@ -184,13 +221,13 @@ async function request(path, options = {}, timeout = 1500) {
 const element = (tag, name, text) => { const e = document.createElement(tag); e.className = name; e.textContent = text; return e; };
 
 // The same symbols as on the computer's timeline.
+const markShape = 'M3 1H11A2 2 0 0 1 13 3V11A2 2 0 0 1 11 13H3A2 2 0 0 1 1 11V3A2 2 0 0 1 3 1Z';
+const markGlyph = hold => hold ? 'M4.25 4h2v6h-2ZM7.75 4h2v6h-2Z' : 'M4.75 3.75L10.25 7L4.75 10.25Z';
 function mark(hold, sends) {
   const make = (tag, attributes) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const key in attributes) e.setAttribute(key, attributes[key]); return e; };
-  const shape = 'M3 1H11A2 2 0 0 1 13 3V11A2 2 0 0 1 11 13H3A2 2 0 0 1 1 11V3A2 2 0 0 1 3 1Z';
-  const glyph = hold ? 'M4.25 4h2v6h-2ZM7.75 4h2v6h-2Z' : 'M4.75 3.75L10.25 7L4.75 10.25Z';
   const svg = make('svg', { viewBox: '0 0 14 14', class: 'mark' + (hold ? ' hold' : ''), role: 'img', 'aria-label': (hold ? 'Holds' : 'Does not hold') + (sends ? ', sends an action' : ', sends nothing') });
-  if (sends) svg.append(make('path', { d: shape + glyph, 'fill-rule': 'evenodd' }));
-  else svg.append(make('path', { d: shape, class: 'line' }), make('path', { d: glyph }));
+  if (sends) svg.append(make('path', { d: markShape + markGlyph(hold), 'fill-rule': 'evenodd' }));
+  else svg.append(make('path', { d: markShape, class: 'line' }), make('path', { d: markGlyph(hold) }));
   return svg;
 }
 const sends = cue => cue.midi || cue.http || cue.osc;
@@ -290,15 +327,22 @@ function render() {
     button.querySelector('small').textContent = isArmed(id) ? armed.name : cue ? cue.name : '–';
   }
   $('browse').querySelector('small').textContent = cues.length;
+  $('timeline').classList.toggle('stale', !online);
+  $('jump').hidden = !isArmed('seek'); $('jump').disabled = !online || sending || show.busy || show.show_mode;
+  if (isArmed('seek')) $('jump').textContent = `Tap again: ${armed.name}`;
   if ($('note')) renderCues(online);
   document.title = `${labels[show.state] || ''} ${show.clock} · ${show.title}`;
 }
 
 async function poll() {
   try {
-    show = await request('/state');
+    show = await request('/state'); sampled = performance.now();
+    if (timeline && !current()) { dropScrub(); ++cancelled; if (isArmed('seek')) disarm(); }
+    if (scrub && running()) scrub.confirm = true;
+    if (pinned && !scrub && !seeking && (show.state === 'playing' || Math.abs(show.position - pinned.at) < .05)) pinned = null;
+    loadTimeline();
     render(); // Before waiting for the list, so Previous and Next never act on a cue they do not name yet.
-    if (show.cues !== cuesRevision) { const list = await request('/cues'); cues = list.cues; cuesRevision = list.revision; buildCues(); }
+    if (show.cues !== cuesRevision) { const list = await request('/cues'); cues = list.cues; cuesRevision = list.revision; buildCues(); redraw = true; }
   } catch (error) {}
   polled = true; render();
   setTimeout(poll, document.hidden ? 1000 : 250);
@@ -308,7 +352,12 @@ async function send(command, timeout) {
   let reply = null;
   sending = true; render();
   if (navigator.vibrate) navigator.vibrate(30);
-  try { reply = await request('/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }, timeout); } catch (error) {}
+  // A scrub still on its way goes first: Play starts from its end, and a jump replaces what is left of it.
+  if (command.action === 'go') scrub = null; else dropScrub();
+  if (command.action === 'stop') ++cancelled;
+  const before = cancelled, ready = command.action === 'stop' || !seeking || await seeks || command.action !== 'go';
+  // Play is dropped if that scrub failed, and nothing that waited may follow a Stop All or a change of the show.
+  if (ready && cancelled === before) try { reply = await request('/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }, timeout); } catch (error) {}
   // The reply predates the transport applying the command; wait for a fresh poll before the next tap.
   setTimeout(() => { sending = false; render(); }, 400);
   return reply;
@@ -364,6 +413,218 @@ $('browse').addEventListener('click', () => {
   followed = ''; touchedList = 0; render();
 });
 for (const event of ['touchmove', 'wheel']) $('cues').addEventListener(event, () => { touchedList = Date.now(); }, { passive: true });
+
+// The timeline. The computer sends its contents once per change, and the page draws them. Between polls the
+// playhead runs on by itself, but never past the next hold.
+const roomy = matchMedia('(min-width: 700px) and (min-height: 600px)');
+const headers = 132, ruler = 44, kinds = { picture: '#6f93e8', async: '#4cbfa6', audio: '#ab8ddb' };
+const canvas = $('lanes'), touches = new Map();
+let timeline = null, loading = false, redraw = true, sampled = 0, shown = 0, panned = 0;
+let first = 0, zoom = 1; // The leftmost second, and 1 for the whole show.
+let scrub = null, pinned = null, wanted = null, seeking = false, seeks = null, cancelled = 0;
+
+async function loadTimeline() {
+  if (loading || !roomy.matches || (timeline && timeline.revision === show.timeline)) return;
+  loading = true;
+  try {
+    timeline = await request('/timeline', {}, 5000);
+    for (const clip of timeline.clips) if (clip.levels) clip.levels = Uint8Array.from(clip.levels, level => parseInt(level, 16));
+    document.body.style.setProperty('--lanes', `${ruler + 44 * Math.max(2, timeline.tracks.length)}px`);
+    redraw = true;
+  } catch (error) {}
+  loading = false;
+}
+const laneWidth = () => Math.max(1, canvas.clientWidth - headers);
+const scale = () => laneWidth() * zoom / Math.max(.001, timeline.duration); // Pixels per second.
+const xAt = time => headers + (time - first) * scale();
+const timeAt = x => Math.min(timeline.duration, Math.max(0, first + (Math.max(headers, x) - headers) / scale()));
+function look(start, factor = zoom) {
+  const before = [zoom, first];
+  zoom = Math.min(Math.max(1, factor), Math.max(1, timeline.duration * 60 / laneWidth()));
+  first = Math.min(Math.max(0, start), timeline.duration * (1 - 1 / zoom));
+  redraw = redraw || zoom !== before[0] || first !== before[1];
+}
+// Keeps the time under x in place, or moves it to another x.
+function zoomAt(factor, x, to = x) { const time = first + (x - headers) / scale(); look(first, zoom * factor); look(time - (to - headers) / scale()); }
+function zoomStep(factor) {
+  if (!timeline) return;
+  const x = xAt(shown); zoomAt(factor, x >= headers && x <= canvas.clientWidth ? x : headers + laneWidth() / 2);
+}
+function clock(time, tenths) {
+  const t = Math.floor(time * 10 + 1e-6), two = n => String(n).padStart(2, '0'), h = Math.floor(t / 36000), m = Math.floor(t / 600) % 60, s = Math.floor(t / 10) % 60;
+  return (h ? `${h}:${two(m)}` : m) + ':' + two(s) + (tenths ? '.' + t % 10 : '');
+}
+
+function draw() {
+  const ratio = window.devicePixelRatio || 1, width = canvas.clientWidth, height = canvas.clientHeight;
+  canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
+  const g = canvas.getContext('2d'), pixels = scale(), count = timeline.tracks.length;
+  const lane = Math.min(56, (height - ruler) / Math.max(1, count));
+  g.scale(ratio, ratio); g.textBaseline = 'middle';
+  const font = (size, weight = 400) => { g.font = `${weight} ${size}px -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif`; };
+  const text = (value, x, y, room) => {
+    const needed = g.measureText(value).width;
+    if (needed > room) value = value.slice(0, Math.max(0, Math.floor(value.length * room / needed) - 1)) + '…';
+    if (room > 12) g.fillText(value, x, y);
+  };
+  g.fillStyle = '#16202d'; g.fillRect(headers, ruler, width - headers, height - ruler);
+  timeline.tracks.forEach((track, i) => {
+    const y = ruler + i * lane;
+    g.globalAlpha = track.muted ? .4 : 1;
+    g.fillStyle = kinds[track.kind]; g.fillRect(0, y + 1, 4, lane - 2);
+    if (lane >= 13) { font(12, 600); g.fillStyle = '#dee7f3'; text(track.name, 12, y + lane / 2, headers - 20); }
+    g.globalAlpha = 1;
+    g.fillStyle = '#263448'; g.fillRect(0, y + lane - 1, width, 1);
+  });
+  g.save(); g.beginPath(); g.rect(headers, 0, width - headers, height); g.clip();
+  // Ruler labels at least 70 pixels apart.
+  let step = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600].find(s => s * pixels >= 70) || 3600;
+  while (step * pixels < 70) step *= 2;
+  for (let t = Math.floor(first / step) * step; t <= timeline.duration && xAt(t) < width; t += step) {
+    const x = xAt(t);
+    g.fillStyle = '#263448'; g.fillRect(x, 0, 1, height);
+    font(11); g.fillStyle = '#8499b5'; text(clock(t), x + 5, 11, 70);
+  }
+  for (const clip of timeline.clips) {
+    const x = xAt(clip.start), w = Math.max(2, clip.length * pixels), y = ruler + clip.track * lane + 1, h = lane - 3;
+    if (x > width || x + w < headers) continue;
+    const track = timeline.tracks[clip.track], color = track.muted ? '#7d8ea6' : kinds[track.kind], left = Math.max(x, headers), right = Math.min(x + w - 1, width);
+    g.fillStyle = color; g.globalAlpha = .28; g.fillRect(x, y, w - 1, h);
+    g.globalAlpha = 1; g.fillRect(x, y, w - 1, 2);
+    if (clip.levels) {
+      // The loudest level under each bar, in the lower part of the lane when a name is above it.
+      const named = lane >= 30, middle = named ? y + 16 + (h - 16) / 2 : y + h / 2, reach = (named ? h - 16 : h) / 2 - 1;
+      g.globalAlpha = .6;
+      for (let bar = x + 3 * Math.ceil((left - x) / 3); bar < right - 1; bar += 3) {
+        const from = Math.floor((bar - x) / pixels * timeline.rate), to = Math.ceil((bar + 3 - x) / pixels * timeline.rate);
+        let level = 0;
+        for (let i = from; i < Math.max(from + 1, to) && i < clip.levels.length; ++i) level = Math.max(level, clip.levels[i]);
+        const half = Math.max(.5, reach * level / 15); g.fillRect(bar, middle - half, 2, 2 * half);
+      }
+      g.globalAlpha = 1;
+    }
+    if (lane >= 16) { font(11, 600); g.fillStyle = track.muted ? '#8499b5' : '#dee7f3'; text((clip.loop ? '↻ ' : '') + clip.name, left + 5, lane >= 30 ? y + 10 : y + h / 2 + 1, right - left - 8); }
+  }
+  // Cues at the same time share one flag, which shows what they do together.
+  const groups = new Map();
+  for (const cue of cues) { const group = groups.get(cue.seconds) || {}; groups.set(cue.seconds, { hold: group.hold || cue.hold, acts: group.acts || sends(cue) }); }
+  cues.forEach((cue, i) => {
+    const x = xAt(cue.seconds), end = i + 1 < cues.length ? Math.min(width, xAt(cues[i + 1].seconds)) : width;
+    if (x > width || end < headers) return;
+    const { hold, acts } = groups.get(cue.seconds);
+    g.fillStyle = g.strokeStyle = hold ? '#e5c47d' : '#a3c8f7';
+    g.globalAlpha = .4; g.fillRect(x, ruler, 1, height - ruler); g.globalAlpha = 1;
+    // The flag's left edge runs down as a pole at the exact time.
+    g.fillRect(x, 26, 1.4, ruler - 26);
+    g.save(); g.translate(x - 1, 23);
+    if (acts) g.fill(new Path2D(markShape + markGlyph(hold)), 'evenodd');
+    else { g.fill(new Path2D(markGlyph(hold))); g.lineWidth = 1.4; g.stroke(new Path2D(markShape)); }
+    g.restore();
+    font(11); text(cue.name, x + 17, 31, end - x - 20);
+  });
+  g.restore();
+}
+
+function playhead() {
+  const now = performance.now();
+  if (pinned && now > pinned.until) pinned = null;
+  if (pinned) return pinned.at;
+  if (show.state !== 'playing' || !current()) return show.position; // Outdated cues may lack the next hold.
+  const hold = cues.find(cue => cue.hold && cue.seconds >= show.position);
+  const at = show.position + Math.min(1.5, (now - sampled) / 1000);
+  // Wait out a late reply instead of stepping back, but never stand past the hold.
+  return Math.min(at < shown && shown - at < .3 ? shown : at, hold ? hold.seconds : Infinity, timeline.duration);
+}
+function place(mark, time) {
+  const x = xAt(time);
+  mark.hidden = x < headers - 1 || x > canvas.clientWidth + 1; mark.style.transform = `translateX(${x}px)`;
+}
+function animate() {
+  requestAnimationFrame(animate);
+  if (!timeline || !show || !canvas.clientWidth) return;
+  const at = playhead(), moved = Math.abs(at - shown) > .001; shown = at;
+  // Follow, unless a finger is on the timeline or has just moved it.
+  if (moved && !touches.size && Date.now() - panned > 3000 && (at < first || at > first + timeline.duration / zoom * .95)) look(at - timeline.duration / zoom * .1);
+  if (redraw) { look(first); draw(); redraw = false; }
+  place($('playhead'), at); $('playhead').className = show.state === 'held' ? 'held' : '';
+  const target = scrub ? scrub.at : isArmed('seek') ? armed.command.seconds : null;
+  if (target === null) $('ghost').hidden = true;
+  else {
+    place($('ghost'), target); $('ghost').firstChild.textContent = clock(target, true);
+    $('ghost').classList.toggle('flip', xAt(target) > canvas.clientWidth - 90);
+  }
+}
+
+// The drawing may belong to an older version of the show, or to another one, until the new contents arrive.
+const current = () => !!timeline && timeline.revision === show.timeline && cuesRevision === show.cues;
+function dropScrub() { scrub = null; wanted = null; pinned = null; }
+// Sends one position at a time and then the latest one, so a slow network cannot queue up old ones.
+function seekTo(at) {
+  wanted = at; pinned = { at, until: performance.now() + 2000 };
+  if (!seeking) seeks = sendSeeks();
+}
+async function sendSeeks() {
+  let accepted = true; seeking = true;
+  while (wanted !== null) {
+    const seconds = wanted; wanted = null; let reply = null;
+    try { reply = await request('/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'seek', seconds }) }); } catch (error) {}
+    if (!reply || !reply.accepted) { accepted = false; dropScrub(); break; } // Started or locked on the computer.
+    if (pinned) pinned.until = performance.now() + 700;
+    await new Promise(resolve => setTimeout(resolve, 60));
+  }
+  seeking = false; return accepted;
+}
+// Snaps to the picture frame, or to a cue close by.
+function pick(x) {
+  const time = timeAt(x); let found = Math.min(timeline.duration, Math.round(time * timeline.fps) / timeline.fps), distance = 8 / scale();
+  for (const at of [0, timeline.duration, ...cues.map(cue => cue.seconds)])
+    if (at <= timeline.duration && Math.abs(at - time) < distance) { distance = Math.abs(at - time); found = at; }
+  return found;
+}
+const spread = () => { const [a, b] = [...touches.values()]; return { x: (a + b) / 2, distance: Math.max(20, Math.abs(a - b)) }; };
+canvas.addEventListener('pointerdown', event => {
+  if (!timeline || !show || event.button || touches.size > 1) return;
+  canvas.setPointerCapture(event.pointerId); touches.set(event.pointerId, event.offsetX);
+  const online = Date.now() - lastSeen < 2000;
+  if (touches.size > 1) scrub = null;
+  else if (event.offsetX >= headers && current() && online && !sending && !show.busy && !show.show_mode) { if (isArmed('seek')) { disarm(); render(); } scrub = { at: pick(event.offsetX), from: event.offsetX, moved: false, confirm: running() }; }
+});
+canvas.addEventListener('pointermove', event => {
+  if (!touches.has(event.pointerId)) return;
+  if (touches.size > 1) {
+    const before = spread(); touches.set(event.pointerId, event.offsetX); const after = spread();
+    zoomAt(after.distance / before.distance, before.x, after.x); panned = Date.now(); return;
+  }
+  touches.set(event.pointerId, event.offsetX);
+  // A finger that only rests is a tap, or the first of two.
+  if (!scrub || !(scrub.moved = scrub.moved || Math.abs(event.offsetX - scrub.from) > 4)) return;
+  const at = pick(event.offsetX); if (at === scrub.at) return;
+  scrub.at = at; if (!scrub.confirm) seekTo(at);
+});
+canvas.addEventListener('pointerup', event => {
+  if (!touches.delete(event.pointerId) || !scrub) return;
+  const { at, confirm } = scrub; scrub = null;
+  if (!confirm) { seekTo(at); return; }
+  // If anything played during the drag, the finger only chooses the target. The button comes up under it, so a double tap jumps.
+  $('jump').style.left = `${Math.max(headers, Math.min(canvas.clientWidth - 194, xAt(at) - 95))}px`;
+  $('jump').style.top = `${Math.max(ruler, Math.min(canvas.clientHeight - 50, event.offsetY - 24))}px`;
+  tap('seek', { action: 'seek', seconds: at }, true, clock(at, true));
+});
+// Without this, the browser's click for the same tap would land on the button that has just come up.
+canvas.addEventListener('touchend', event => { if (event.cancelable) event.preventDefault(); }, { passive: false });
+canvas.addEventListener('pointercancel', event => { touches.delete(event.pointerId); scrub = null; });
+canvas.addEventListener('wheel', event => {
+  event.preventDefault(); if (!timeline) return;
+  if (event.ctrlKey) zoomAt(Math.exp(-event.deltaY / 100), Math.max(headers, event.offsetX));
+  else look(first + (event.deltaX || event.deltaY) / scale());
+  panned = Date.now();
+}, { passive: false });
+$('jump').addEventListener('click', () => { if (isArmed('seek')) tap('seek', armed.command, true); });
+$('zoom-in').addEventListener('click', () => zoomStep(2));
+$('zoom-out').addEventListener('click', () => zoomStep(.5));
+$('fit').addEventListener('click', () => { if (timeline) look(0, 1); });
+new ResizeObserver(() => { redraw = true; }).observe(canvas);
+animate();
 
 // Keep the screen awake where the browser allows it (secure contexts only).
 async function stayAwake() { try { if (navigator.wakeLock && !document.hidden) await navigator.wakeLock.request('screen'); } catch (error) {} }
