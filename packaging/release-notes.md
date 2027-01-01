@@ -1,20 +1,28 @@
-SimpleAVShow 1.7.0 adds OSC over UDP. One cue can now change a keyboard patch over MIDI, send an HTTP request and trigger a lighting cue on grandMA3.
+SimpleAVShow 1.8.0 brings an interactive timeline to the tablet phone remote, clearer cue symbols across the app and remote, faster grandMA3 cue entry, and smoother clip splitting.
 
-## Jump to a grandMA3 cue
+## Follow and scrub the timeline on a tablet
 
-In the cue inspector, choose **OSC → grandMA3 · Goto cue**, then enter the cue and sequence numbers. For example, cue `4.5` in sequence `6` sends `Goto Cue 4.5 Sequence 6`.
+On tablet-sized screens (700 × 600 pixels and larger), the phone remote now shows every track, clip, waveform, cue flag, and live playhead alongside the cue list and transport controls.
 
-Use **Console…** to set the IP address, UDP port and optional prefix once for all grandMA3 presets on this computer. On grandMA3, enable OSC input and set **Receive Command** to **Yes** on the matching UDP line.
+- Drag or tap the timeline to scrub while stopped or paused, snapping cleanly to project frames and nearby cues.
+- While playing, holding, or running async tracks, dragging picks a jump target that requires a second tap within three seconds to confirm.
+- Pinch to zoom or use the **−**, **Fit**, and **+** buttons. In **Show mode**, the timeline still follows playback while scrubbing stays locked.
 
-## Send custom OSC messages
+## Clearer cue symbols everywhere
 
-- Choose **Custom OSC** to enter a destination and OSC address. Send a trigger with no arguments, or add integers, floats, quoted strings and booleans.
-- Choose **At this cue** or **After continuing the hold**. MIDI, HTTP and OSC share that timing and run independently.
-- **Test OSC** sends the real message without moving the playhead or firing the other outputs. Check the result on the receiver because UDP does not confirm delivery.
+The timeline, **Cues** tab, **Next** readout, and phone remote now share the same symbols:
 
-Existing shows keep their settings. Review custom OSC destinations before playing a shared show. Use 1.7.0 or later to edit shows with OSC cues because earlier versions can drop those actions on save.
+- **Amber pause** marks a hold; **blue play** marks a timed cue that continues without stopping.
+- **Solid** flags send MIDI, HTTP, or OSC; **outlined** flags send nothing.
+- Point at any timeline flag for a summary of what it does (including stacked cues at the same time), with matching screen-reader announcements.
 
-See [grandMA3 setup](https://github.com/SimpleAVL/simpleAVshow/blob/v1.7.0/docs/cues-and-midi.md#trigger-grandma3) and [custom OSC examples](https://github.com/SimpleAVL/simpleAVshow/blob/v1.7.0/docs/cues-and-midi.md#send-custom-osc) in the manual.
+## Faster lighting cues and cleaner audio splits
+
+- **Auto-incrementing grandMA3 cues:** Choosing **OSC → grandMA3 · Goto cue** on a new cue keeps the previous grandMA3 cue's sequence and adds one to its cue number (for example, `4.5` in sequence `6` suggests `5.5` in sequence `6`).
+- **Right-click to split:** Right-click any clip on the timeline to choose **Split at playhead**, and pressing **Ctrl+B** / **Command+B** with no clip selected now explains what to do in the status bar.
+- **Seamless split audio:** Playing straight across an unedited audio split no longer doubles the level at the cut; abutting halves now hand off seamlessly, or crossfade if you edit one half.
+
+Existing shows open and play unchanged. See [tablet remote timeline](https://github.com/SimpleAVL/simpleAVshow/blob/v1.8.0/docs/remote-control.md#follow-and-scrub-the-timeline-on-a-tablet), [cue symbols](https://github.com/SimpleAVL/simpleAVshow/blob/v1.8.0/docs/cues-and-midi.md#cue-symbols), and [grandMA3 setup](https://github.com/SimpleAVL/simpleAVshow/blob/v1.8.0/docs/cues-and-midi.md#trigger-grandma3) in the manual.
 
 ## Downloads and source
 
@@ -25,8 +33,8 @@ See [grandMA3 setup](https://github.com/SimpleAVL/simpleAVshow/blob/v1.7.0/docs/
 | macOS 15+ Apple Silicon | `SimpleAVShow-macos-arm64.zip` | Extract and move `simpleavshow.app` to Applications |
 | Linux x64 | `SimpleAVShow-linux-x86_64.AppImage` | `chmod +x`, then run on Ubuntu 24.04 / glibc 2.39 or newer |
 
-Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v1.7.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
+Runtime dependencies and the [user manual](https://github.com/SimpleAVL/simpleAVshow/blob/v1.8.0/docs/README.md) are bundled. `SHA256SUMS.txt` contains package and source checksums. If FUSE is unavailable on Linux, set `APPIMAGE_EXTRACT_AND_RUN=1`.
 
-SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-1.7.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
+SimpleAVShow is free software under the GNU GPL, version 3 or later. Every package includes `LICENSE`, third-party notices and an About dialog license notice. The release includes `SimpleAVShow-1.8.0-source.tar.gz`. Windows ASIO support uses Steinberg's ASIO SDK 2.3.4 under its GPLv3 option.
 
-These builds are unsigned. macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v1.7.0/docs/hardware-validation.md).
+These builds are unsigned. macOS uses ad-hoc signing without notarization. Rehearse complete shows on the actual show hardware. See [hardware validation](https://github.com/SimpleAVL/simpleAVshow/blob/v1.8.0/docs/hardware-validation.md).
