@@ -172,7 +172,7 @@ QJsonObject RemoteServer::state() const {
         if (const auto* cue = c_.adjacentCue(forward))
             result.insert(forward ? "jump_next" : "jump_previous", QJsonObject{{"id", QString::fromStdString(cue->id)}, {"name", QString::fromStdString(cue->name)}});
     if (const auto* next = c_.nextCue())
-        result.insert("next", QJsonObject{{"id", QString::fromStdString(next->id)}, {"name", QString::fromStdString(next->name)}, {"hold", next->hold}, {"in", countdown(next->time - now)}});
+        result.insert("next", QJsonObject{{"id", QString::fromStdString(next->id)}, {"name", QString::fromStdString(next->name)}, {"hold", next->hold}, {"sends", next->sends()}, {"in", countdown(next->time - now)}});
     // The phone already shows a playback problem on its own.
     if (!notice_.isEmpty() && !noticeAge_.hasExpired(noticeWindow) && notice_ != c_.playbackProblem) result.insert("notice", notice_);
     const int held = c_.transport.heldMarker();

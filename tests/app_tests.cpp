@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 #include "app/MidiMessageEditor.h"
 #include "app/Project.h"
+#include "app/Theme.h"
 #include "media/Media.h"
 #include "media/AudioSources.h"
 #include "media/MidiOutput.h"
@@ -548,6 +549,51 @@ private slots:
         QCOMPARE(c.project.show.markers[0].time, frames(4));
         c.dirty = false;
     }
+    void splitAtPlayheadFromClipMenu() {
+        MainWindow window; window.show(); auto& c = window.controller(); auto* timeline = window.findChild<Timeline*>();
+        QVERIFY(c.edit([](Project& p) {
+            p.show.clips.clear(); p.show.markers.clear();
+            Clip clip; clip.id = "a"; clip.text = "A"; clip.track = 0; clip.start = frames(2); clip.duration = frames(6);
+            clip.alpha.points = {{0, 0}, {frames(6), 1}}; p.show.clips.push_back(clip);
+            clip.id = "other"; clip.track = 1; clip.alpha.points.clear(); p.show.clips.push_back(clip);
+        }));
+        timeline->resize(1200, 400); timeline->setZoom(22); timeline->horizontalScrollBar()->setValue(0);
+        const auto& clips = c.project.show.clips; QStringList texts; bool enabled = false; QString tip;
+        const auto openMenu = [&](QPoint at, bool choose) {
+            texts.clear(); enabled = false; tip.clear();
+            QObject scope; // Drops the timer if no menu opens.
+            QTimer::singleShot(0, &scope, [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()); if (!menu) return;
+                for (auto* a : menu->actions()) { texts << a->text(); if (a->text() == "Split at playhead") { enabled = a->isEnabled(); tip = a->toolTip(); if (choose) menu->setActiveAction(a); } }
+                if (enabled && choose) QTest::keyClick(menu, Qt::Key_Return); else menu->close();
+            });
+            auto* view = timeline->viewport(); QContextMenuEvent event(QContextMenuEvent::Mouse, at, view->mapToGlobal(at)); QApplication::sendEvent(view, &event);
+        };
+        const auto refused = [&](const char* reason) { return texts.contains("Split at playhead") && !enabled && tip.contains(reason); };
+        const QPoint body(190 + 5 * 22, 58 + 10), point(190 + 2 * 22, 58 + 56 - 5 - 4);
+        // Without a selection the shortcut's command explains itself.
+        timeline->selectTrack(0);
+        for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Split clip at playhead") a->trigger();
+        QVERIFY(c.status.contains("Select a clip")); QCOMPARE(clips.size(), std::size_t{2});
+        // Off the clip, the entry is visible but says what to do. The edges count as outside.
+        c.seek(frames(1)); openMenu(body, true); QCOMPARE(texts, QStringList{"Split at playhead"}); QVERIFY(refused("Move the playhead"));
+        for (const int edge : {2, 8}) { c.seek(frames(edge)); openMenu(body, true); QVERIFY(refused("Move the playhead")); }
+        // An unselected clip splits at the playhead, not at the pointer, and only that clip.
+        c.seek(frames(4)); openMenu(body, true); QVERIFY(enabled);
+        QCOMPARE(clips.size(), std::size_t{3}); QCOMPARE(clips[0].duration, frames(2)); QCOMPARE(clips[2].start, frames(4)); QCOMPARE(clips[2].track, 0);
+        QCOMPARE(timeline->selectedClip, QString::fromStdString(clips[2].id));
+        c.undo(); QCOMPARE(clips.size(), std::size_t{2});
+        // Keyframe commands stay available next to it.
+        openMenu(point, false); QVERIFY(texts.contains("Delete point") && texts.contains("Split at playhead"));
+        timeline->selectClip("a"); openMenu(QPoint(190 + 5 * 22, (58 + 5 + 18 + 58 + 56 - 5 - 4) / 2), false);
+        QVERIFY(texts.contains("S-curve") && !texts.contains("Delete point") && texts.contains("Split at playhead"));
+        // Looping clips, and clips linked to one, are refused up front.
+        QVERIFY(c.edit([](Project& p) { p.show.clips[0].loop = true; })); openMenu(body, true); QVERIFY(refused("Looping"));
+        QVERIFY(c.edit([](Project& p) { p.show.clips[0].loop = false; p.show.clips[1].loop = true; for (auto& clip : p.show.clips) clip.link = "L"; }));
+        openMenu(body, true); QVERIFY(refused("Looping"));
+        QCOMPARE(clips.size(), std::size_t{2});
+        c.dirty = false;
+    }
     void splitClipsAtSelectedCue() {
         MainWindow window; window.show(); auto& c = window.controller();
         QAction* split = nullptr; for (auto* a : window.findChildren<QAction*>()) if (a->text() == "Split clips at selected cue") split = a;
@@ -619,6 +665,56 @@ private slots:
         QVERIFY(c.edit([](Project& p) { p.show.markers = {{"right", "Right", frames(4) + frames(14. / 22), true}, {"left", "Left", frames(4), true}}; }));
         QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("left"));
         QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 14 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("right"));
+        c.dirty = false;
+    }
+    void cueSymbolsShowHoldAndAction() {
+        MainWindow window; window.show(); auto& c = window.controller();
+        auto p = newProject(); p.show.duration = frames(20);
+        for (int i = 0; i < 4; ++i) {
+            Marker m; m.id = m.name = std::to_string(i); m.time = frames(2 + 4 * i); m.hold = i < 2;
+            if (i % 2 == 0) m.message = {0xC0, 4};
+            p.show.markers.push_back(m);
+        }
+        c.replace(p); auto* timeline = window.findChild<Timeline*>(); timeline->setZoom(22);
+        const QStringList words{"holds, sends MIDI", "holds, sends nothing", "does not hold, sends MIDI", "does not hold, sends nothing"};
+        for (int i = 0; i < 4; ++i) {
+            timeline->selectMarker(QString::number(i));
+            QVERIFY2(timeline->describe().endsWith(", " + words[i]), qPrintable(timeline->describe()));
+        }
+        timeline->selectMarker({});
+        const QImage image = timeline->viewport()->grab().toImage(); const double ratio = image.devicePixelRatio();
+        const auto close = [](QColor a, QColor b) { return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue()) < 30; };
+        for (int i = 0; i < 4; ++i) {
+            // Just inside the lower edge, clear of the pause or play symbol: filled only when the cue sends.
+            const QPoint inside(int((190 + (2 + 4 * i) * 22 + 8.5) * ratio), int(43.5 * ratio));
+            QCOMPARE(close(image.pixelColor(inside), theme::cueColor(i < 2)), i % 2 == 0);
+        }
+        QTRY_VERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().startsWith("Next: 0, holds, sends MIDI, in "));
+        QVERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().endsWith(" left"));
+        // The spoken selection follows edits to the cue.
+        timeline->selectMarker("1"); QVERIFY(timeline->accessibleDescription().endsWith("holds, sends nothing"));
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].message = {0xC0, 4}; }));
+        QVERIFY(timeline->accessibleDescription().endsWith("holds, sends MIDI"));
+        // Stacked cues show the group: a hold that sends nothing on top of a timed cue that sends is solid amber with its bars intact.
+        QVERIFY(c.edit([](Project& next) { auto& m = next.show.markers; m.resize(2); m[0].hold = false; m[1].time = m[0].time; m[1].message.clear(); }));
+        timeline->selectMarker({});
+        const QImage stacked = timeline->viewport()->grab().toImage(); const double left = 190 + 2 * 22;
+        QVERIFY(close(stacked.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
+        QVERIFY(close(stacked.pixelColor(int((left + 4.25) * ratio), int(40 * ratio)), theme::background));
+        // A neighbour's label stays behind the symbol, whatever the stored order.
+        const auto flag = [&] { return timeline->viewport()->grab().toImage().copy(int((left + 22) * ratio), int(34 * ratio), int(12 * ratio), int(12 * ratio)); };
+        QVERIFY(c.edit([](Project& next) { auto& m = next.show.markers; m[0].time = frames(3); m[0].name = "Later"; m[1].name.clear(); }));
+        const QImage clear = flag();
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].name = "WWWWWWWWWWWW"; })); QCOMPARE(flag(), clear);
+        QVERIFY(c.edit([](Project& next) { next.show.markers[0].time = next.show.markers[1].time; }));
+        // Dragging one out of the stack previews each on its own.
+        auto* view = timeline->viewport(); const QPoint grab(int(left) + 6, 40), to = grab + QPoint(110, 0);
+        QTest::mousePress(view, Qt::LeftButton, {}, grab);
+        QMouseEvent move(QEvent::MouseMove, QPointF(to), view->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(view, &move);
+        const QImage dragged = view->grab().toImage();
+        QVERIFY(!close(dragged.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
+        QTest::mouseRelease(view, Qt::LeftButton, {}, to);
         c.dirty = false;
     }
     void showModeEscapeNeedsTwoPresses() {

@@ -121,6 +121,9 @@ private slots:
         QVERIFY(!json.contains("192.0.2.35") && !json.contains("/private/osc"));
         QVERIFY(c.edit([](Project& next) { next.show.markers[0].message.clear(); next.show.markers[0].osc = {}; }));
         const auto httpOnly = server.cues()["cues"].toArray().at(0).toObject();
+        QCOMPARE(server.state()["next"].toObject()["sends"].toBool(), true);
+        QVERIFY(c.edit([](Project& next) { next.show.markers[0].http.clear(); }));
+        QCOMPARE(server.state()["next"].toObject()["sends"].toBool(true), false);
         QVERIFY(!httpOnly["midi"].toBool(true) && httpOnly["http"].toBool() && !httpOnly["osc"].toBool(true));
     }
     void cueNavigation() {

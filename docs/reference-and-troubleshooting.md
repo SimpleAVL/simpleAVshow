@@ -38,6 +38,7 @@ Shortcuts below use Windows and Linux naming. On macOS, **Ctrl** in menu shortcu
 | **Left / Right** *(timeline focused)* | Select previous / next clip on the current track. |
 | **Shift-drag a clip’s right edge** | [Ripple trim](editing-a-show.md#ripple-editing-across-all-tracks) and shift later clips and cues across all tracks. |
 | **Shift-drag the ruler** | Move everything from that point onward. Drag left to take up space or right to add time. |
+| **Right-click a clip** | Split it at the playhead. On an automation point or the selected clip's automation line, also edit the curve. |
 | **Right-click the ruler** | Insert time, remove time or close a gap. On a cue flag, also split the clips that cross it. The **Edit** menu uses the playhead. |
 | **Ctrl+mouse wheel** | Zoom timeline around the cursor. |
 

@@ -50,7 +50,7 @@ To remove the installed Windows app, use **Settings → Apps → Installed apps*
 | **Source** *(center)* | [Preview the selected file](editing-a-show.md#preview-a-source) with its own Play, Stop, seek, and output controls (or press **Enter** in **Media**). Click **Program** to return to the timeline picture. **Space** still controls the show. |
 | **Inspector** *(right)* | Settings for whatever you have selected—a track, a clip, or a cue. The header names the selection type and label in its track color. Fields apply as soon as you leave them. Scroll down to reach automation and lower controls. |
 | **Timeline toolbar** | **+ Cue**, **+ Text**, **+ Track**, the **Snap** and **Follow** toggles (highlighted while on), the zoom slider, and the **Zoom to fit** button at the far right. |
-| **Timeline** *(lower pane)* | Track headers on the left (drag a header to reorder tracks), clips and cue flags in the middle, time ruler across the top, and the playhead line. Scroll horizontally for time and vertically for tracks. |
+| **Timeline** *(lower pane)* | Track headers on the left (drag a header to reorder tracks), clips and cue flags ([color and symbol show what each cue does](cues-and-midi.md#cue-symbols)) in the middle, time ruler across the top, and the playhead line. Scroll horizontally for time and vertically for tracks. |
 | **Transport bar** *(bottom)* | **Play / Pause / Continue**, **Stop All**, main timecode clock, playback state, next cue countdown, remaining show time, and system health indicators. |
 | **Status bar** *(very bottom)* | Confirms imports and saves, and explains why an edit or action was blocked. Playback warnings also appear directly below the **Program** preview. |
 

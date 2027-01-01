@@ -202,7 +202,7 @@ When you place a video that contains embedded audio onto a picture layer, Simple
 | **Edit → Copy clip** | Copies the selected clip to the app's clip clipboard. |
 | **Edit → Paste clip at playhead** | Pastes the copied clip at the playhead onto the selected compatible track. |
 | **Edit → Duplicate clip** | Places an unlinked copy right after the selected clip (requires open space on picture layers; the show extends if the copy runs past the end). |
-| **Edit → Split clip at playhead** | Cuts a non-looping clip when the playhead sits strictly inside it. Linked partners split together at the same time, and automation flows seamlessly across the cut. |
+| **Edit → Split clip at playhead** | Cuts the selected non-looping clip when the playhead sits strictly inside it. You can also right-click any clip under the playhead and choose **Split at playhead**, or press **Ctrl+B** (**Command+B** on macOS). Linked partners split together at the same time, and automation flows seamlessly across the cut. |
 | **Edit → Split clips at selected cue** | Cuts every non-looping clip that crosses the selected cue, on all tracks at once, including muted and hidden ones. Select a cue on the timeline or in the **Cues** tab and press **Ctrl+Shift+B** (**Command+Shift+B** on macOS), or right-click its flag on the ruler and choose **Split clips at this cue**. The status bar summarizes how many clips were split and flags any skipped loops or curved fades whose shape changed. One **Undo** reverses the whole split. |
 | **Edit → Unlink clip** | Detaches all clips sharing a link. |
 | **Edit → Delete selected clip / cue** | Removes the selection (and any linked partners). |

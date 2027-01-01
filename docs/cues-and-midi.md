@@ -17,6 +17,21 @@ Each output is independent. Choose **No message** under MIDI or OSC, or **No req
 
 Checkboxes and dropdowns save to the cue immediately. Press **Enter** or leave a single-line field to commit typed values. In **JSON body**, **Enter** inserts a line break and **Tab** leaves the field. **Play**, **Save** and **Export** also commit valid edits. Each change can be undone.
 
+### Cue symbols
+
+The timeline, the **Cues** tab, the **Next** readout and the [phone remote](remote-control.md#jump-between-cues) use the same symbols. The symbol and color show whether a cue holds. The fill shows whether it sends anything.
+
+![Four cue flags on the timeline: solid amber pause, outlined amber pause, solid blue play and outlined blue play](screenshots/06-cue-symbols.png)
+
+| Symbol | Holds | Sends MIDI, HTTP or OSC |
+| --- | --- | --- |
+| Solid amber flag with a pause symbol | Yes | Yes |
+| Outlined amber flag with a pause symbol | Yes | No |
+| Solid blue flag with a play symbol | No | Yes |
+| Outlined blue flag with a play symbol | No | No |
+
+On the timeline, the left edge of the flag marks the cue's exact time. Point at a flag to see what the cue does and which outputs it uses. Cues at the same time share one flag position, which shows a hold if any of them holds and a solid symbol if any of them sends.
+
 ### Navigating and managing cues
 
 - Click a flag on the timeline or an entry in the **Cues** tab to select it.
@@ -48,8 +63,12 @@ SimpleAVShow schedules all three outputs at the same show frame. Each runs indep
 1. On the console or grandMA3 onPC, open **In & Out → OSC**. Turn on **Enable Input**. On the receiving line, select **UDP** and set **Receive Command** to **Yes**. This setting is independent of **Receive**. Check the interface, port and prefix. Use a trusted show network because this input can execute console commands. See [MA Lighting's OSC settings](https://help.malighting.com/grandMA3/2.5/HTML/remote_inputs_osc.html).
 2. In the SimpleAVShow cue inspector choose **OSC → grandMA3 · Goto cue**, then **Console…**. This opens **Outputs → grandMA3 · OSC**.
 3. Enter the console's IP address and UDP port. The defaults are `127.0.0.1` for onPC on this computer and port `8000`. Leave **Prefix** empty for `/cmd`. If the receiving line uses `gma3`, enter `gma3` to send to `/gma3/cmd`. Click **Apply connection** after changes, then close Outputs.
-4. Enter **Cue** and **Sequence**. Cue numbers can range from `0.001` to `999999.999`. Use a decimal point and up to three decimal places. Sequence is a positive whole number. Check the preview below the fields.
+4. Check **Cue** and **Sequence** and edit them if needed. Cue numbers can range from `0.001` to `999999.999`. Use a decimal point and up to three decimal places. Sequence is a positive whole number. Check the preview below the fields.
 5. When it's safe to change the lights, click **Test OSC**. Check the active cue on the console. To rehearse the timing, play from just before the cue and press **Continue** if you chose **After continuing the hold**.
+
+**Adding several lighting cues?** Click **+ Cue** and choose **grandMA3 · Goto cue** on each new cue. SimpleAVShow finds the previous grandMA3 preset in the **Cues** list, keeps its sequence and adds one to its cue number. For example, `4.5` in sequence `6` becomes `5.5` in sequence `6`, even with other kinds of cues in between. You can override either field. Existing cues keep their numbers.
+
+The first preset starts at cue `1` in sequence `1`. If adding one would exceed the maximum, enter a cue number manually. New cues leave OSC off until you choose an action.
 
 ![grandMA3 settings with an example console IP address, port 8000 and prefix gma3](screenshots/06-grandma3.png)
 
