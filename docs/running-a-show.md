@@ -33,7 +33,7 @@ Work through this quick list right before house opens:
 - [ ] **MIDI verified:** Correct destination port connected, cues tested, and any needed end-of-show cleanup messages in place.
 - [ ] **Audience display open:** Fullscreen program output is open on the projector/monitor, framed properly, and holding the right opening frame.
 - [ ] **HTTP cues verified:** For SimpleAUHost presets, use **Host… → Test connection**. Use **Test HTTP** during rehearsal to check the actual cue on each receiver. Preflight warns if a required SimpleAUHost token is missing. It never contacts HTTP endpoints.
-- [ ] **OSC cues** Match IP addresses, ports and prefixes on the show network. Use [Test OSC](cues-and-midi.md#trigger-grandma3) during rehearsal and verify the effect on each receiver. Preflight checks the local grandMA3 settings without sending a packet.
+- [ ] **OSC cues verified:** Match IP addresses, ports, and prefixes on the show network. Use [Test OSC](cues-and-midi.md#trigger-grandma3) during rehearsal and verify the effect on each receiver. Preflight checks the local grandMA3 settings without sending a packet.
 - [ ] **Cued to start:** Click **Stop All** and place the playhead at your starting position (`00:00:00:00` or your preset cue).
 - [ ] **Operator ready:** **Follow** is on if you want the timeline to track playback, and keyboard focus is outside text/number fields. If using the [Phone remote](remote-control.md), confirm the device is charged, on the show network, and set not to auto-lock.
 - [ ] **Show mode locked:** Click **Show mode** and resolve every preflight warning.
@@ -74,7 +74,7 @@ Leaving Show mode on the computer while playing, holding, or running async audio
 ### Reading the clock and countdowns
 
 - **Main clock:** Current show time in `HH:MM:SS:FF` at the project frame rate.
-- **NEXT:** Name/type of the upcoming cue and show time until it arrives. While holding, **NEXT** looks ahead to the *next* cue after the current hold.
+- **NEXT:** [Symbol](cues-and-midi.md#cue-symbols), name, and show time until the upcoming cue arrives. While holding, **NEXT** looks ahead to the *next* cue after the current hold.
 - **left:** Remaining timeline duration.
 
 Remember that **NEXT** and **left** measure **show time**, not wall-clock time—any extra minutes performers spend at a hold won't shrink them.

@@ -2,7 +2,7 @@
 
 [Manual contents](README.md) · Previous: [5. Running a show](running-a-show.md) · Next: [7. Saving and recovery](saving-and-recovery.md)
 
-The phone remote lets you run playback from any phone or tablet browser on the same local network—no app to install. It displays the live show clock, transport state, next cue, time remaining, a progress bar marked with a tick for every cue (amber for holds), active hold name, and any playback warnings. Two large buttons handle **Play / Pause / Continue** and **Stop All**, and outside Show mode you can jump to the previous, next, or any specific cue. You can also turn **Show mode** itself on and off. Tablets also show the [timeline](#follow-and-scrub-the-timeline-on-a-tablet).
+The phone remote lets you run playback from any phone or tablet browser on the same local network—no app to install. It displays the live show clock, transport state, next cue, time remaining, a progress bar marked with a tick for every cue (amber for holds; replaced by the full timeline on tablets), active hold name, and any playback warnings. Two large buttons handle **Play / Pause / Continue** and **Stop All**, and outside Show mode you can jump to the previous, next, or any specific cue. You can also turn **Show mode** itself on and off. Tablets also show the [timeline](#follow-and-scrub-the-timeline-on-a-tablet).
 
 ---
 
@@ -43,13 +43,15 @@ In **Show mode**, the cue list still follows the show, but jumping is locked. To
 
 ### Follow and scrub the timeline on a tablet
 
-On a screen the size of a tablet, such as an iPad, the page also shows the timeline: every track with its clips and waveforms, the cues with the same [symbols](cues-and-midi.md#cue-symbols) as on the computer, and the live playhead. It updates when you edit the show on the computer.
+On a tablet-sized screen (at least 700 × 600 pixels, such as an iPad or a laptop browser), the page also shows the timeline: every track with its clips and waveforms, the cues with the same [symbols](cues-and-midi.md#cue-symbols) as on the computer, and the live playhead. It updates automatically whenever you edit the show on the computer.
 
-- **Scrub:** While the show is stopped or paused, drag across the timeline to move the playhead, or tap to jump. It snaps to cues close to your finger, so you can park exactly on one. The program picture on the computer follows.
-- **While the show is playing, holding, or has async tracks running**, dragging only chooses where to jump. A white line marks the spot and a **Tap again** button comes up under your finger. Tap it within three seconds to jump, or leave it and the show carries on undisturbed.
-- **Zoom:** Pinch with two fingers, or use **−** and **+**. Drag two fingers sideways to look at another part, and tap **Fit** to see the whole show again. A zoomed timeline follows the playhead while the show runs.
+![Phone remote on a tablet showing the demonstration timeline, cue list with symbols, and transport controls](screenshots/14-remote-tablet.png)
 
-In **Show mode** the timeline still follows the show and can be zoomed, but scrubbing is locked. The timeline is hidden on phones and narrow windows, and while the Show mode check is open. The timeline shares the names of your tracks, clips and cues, but not where the files are stored. Only warnings about missing media, during playback or in the Show mode check, can include a file's location.
+- **Scrub:** While the show is stopped or paused, drag across the timeline to move the playhead, or tap to jump. It snaps to project frames and cues close to your finger, so you can park cleanly on a cue. The program picture on the computer follows.
+- **Confirm while running:** While the show is playing, holding, or has async tracks running, dragging only chooses where to jump. A white line marks the spot and a **Tap again** button appears under your finger. Tap it within three seconds to jump, or leave it and the show carries on undisturbed.
+- **Zoom and pan:** Pinch with two fingers, or use the **−**, **Fit**, and **+** buttons (which also work without multi-touch gestures). Drag two fingers sideways to pan, and tap **Fit** to see the whole show again. In a desktop browser, scroll to pan and hold **Ctrl** while scrolling to zoom. A zoomed timeline follows the playhead while the show runs.
+
+In **Show mode**, the timeline still follows the show and can be zoomed, but scrubbing is locked. The timeline is hidden on phones and narrow windows, and while the Show mode preflight review is open. The timeline shares the names of your tracks, clips, and cues, but not where media files are stored on disk—only warnings about missing media, during playback or in the Show mode check, can include a file's location.
 
 ### Turn Show mode on or off
 
@@ -78,5 +80,5 @@ Because the remote uses plain **HTTP** over your local network, **anyone on the 
 | **"Cannot start the phone remote"** | Another program is using the configured port. Uncheck **Enable phone remote**, choose a different port number, re-enable it, and update your phone's bookmark. |
 | **Previous, Next, the cue list, and scrubbing don't respond** | Show mode is on (the top button reads **Show mode on** and turns amber). Tap it twice within three seconds to unlock, then jump. |
 | **"A dialog is open on the computer. Close it first."** | A modal dialog (such as Project settings, Outputs, or Save) is open on the show computer. Close that dialog before turning Show mode on from the phone. |
-| **No timeline on a tablet** | The browser window is too small, for example in Split View. Use the page full screen. |
+| **No timeline on a tablet** | The browser window is smaller than 700 × 600 pixels (for example, in Split View or on a phone). Use the browser full screen or rotate to landscape. |
 | **"This link is no longer valid"** | The link was rotated with **Change link…**. Open the new URL shown in the Phone remote dialog. |
