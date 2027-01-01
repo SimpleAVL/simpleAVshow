@@ -7,7 +7,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <algorithm>
 #include <limits>
 
 namespace sav {
@@ -36,7 +38,7 @@ QLabel* note() {
 }
 }
 
-OscCueEditor::OscCueEditor(QWidget* parent) : QGroupBox("OSC", parent) {
+OscCueEditor::OscCueEditor(Controller& controller, QWidget* parent) : QGroupBox("OSC", parent), controller_(controller) {
     setObjectName("oscCueEditor");
     form_ = new QFormLayout(this);
     form_->setContentsMargins(0, 0, 0, 0);
@@ -92,16 +94,39 @@ OscCueEditor::OscCueEditor(QWidget* parent) : QGroupBox("OSC", parent) {
         connect(box, &QSpinBox::valueChanged, this, changed);
         connect(box, &QSpinBox::valueChanged, this, finish);
     }
-    connect(type_, &QComboBox::activated, this, [this] {
+    connect(&controller_, &Controller::grandMA3Changed, this, &OscCueEditor::updatePreview);
+    connect(type_, &QComboBox::activated, this, [this](int type) {
+        if (type == GrandMA3 && !hasGrandMA3Draft_) {
+            suggestGrandMA3();
+            hasGrandMA3Draft_ = true;
+        }
         updateFields();
         emit edited();
         emit editingFinished();
     });
     setAction({}, {});
 }
-void OscCueEditor::setConsole(const osc::Console& console) {
-    console_ = console;
-    updatePreview();
+void OscCueEditor::suggestGrandMA3() {
+    // Match the Cues list: time first, then insertion order for simultaneous cues.
+    const auto& markers = controller_.project.show.markers;
+    const auto current = std::find_if(markers.begin(), markers.end(), [this](const Marker& m) { return m.id == markerId_; });
+    if (current == markers.end()) return;
+    auto previous = markers.end();
+    for (auto it = markers.begin(); it != markers.end(); ++it) {
+        if (it->time > current->time || (it->time == current->time && it >= current)) continue;
+        if (std::holds_alternative<GrandMA3Goto>(it->osc) && (previous == markers.end() || it->time >= previous->time))
+            previous = it;
+    }
+    if (previous == markers.end()) return;
+
+    // Increment just the whole part so 4.001 becomes 5.001 exactly. Never wrap to cue 1.
+    const auto& go = std::get<GrandMA3Goto>(previous->osc);
+    const auto cue = QString::fromStdString(go.cue);
+    const auto whole = cue.section('.', 0, 0);
+    const int next = whole.toInt() + 1;
+    const QSignalBlocker blockCue(cue_), blockSequence(sequence_);
+    cue_->setText(next > 999999 ? QString() : QString::number(next) + cue.mid(whole.size()));
+    sequence_->setValue(go.sequence);
 }
 void OscCueEditor::setAction(const std::string& markerId, const OscAction& action) {
     // Keep an incomplete draft while the operator edits another output on this cue.
@@ -113,6 +138,7 @@ void OscCueEditor::setAction(const std::string& markerId, const OscAction& actio
     stored_ = action;
     loading_ = true;
     const auto* go = std::get_if<GrandMA3Goto>(&action);
+    hasGrandMA3Draft_ = go != nullptr;
     const auto* message = std::get_if<OscMessage>(&action);
     type_->setCurrentIndex(go ? GrandMA3 : message ? Custom : None);
     cue_->setText(go ? QString::fromStdString(go->cue) : "1");
@@ -144,7 +170,8 @@ void OscCueEditor::updateFields() {
 }
 void OscCueEditor::updatePreview() {
     const auto draft = action();
-    const auto packet = osc::prepare(draft, console_);
+    const auto& console = controller_.grandMA3();
+    const auto packet = osc::prepare(draft, console);
     const bool valid = packet.error.isEmpty();
     test_->setEnabled(valid);
     preview_->setStyleSheet(QString("color: %1; font-size: 11px;").arg(theme::css(valid ? theme::secondary : theme::danger)));
@@ -153,7 +180,7 @@ void OscCueEditor::updatePreview() {
         auto host = packet.host.toString();
         if (host.contains(':')) host = "[" + host + "]";
         text = QString("UDP · %1:%2 · ").arg(host).arg(packet.port);
-        if (const auto* go = std::get_if<GrandMA3Goto>(&draft)) text += console_.address() + "\n" + osc::command(*go);
+        if (const auto* go = std::get_if<GrandMA3Goto>(&draft)) text += console.address() + "\n" + osc::command(*go);
         else text += packet.tags.size() == 1 ? "No arguments" : "Types " + QString::fromLatin1(packet.tags);
     } else if (!std::holds_alternative<std::monostate>(stored_) && !error().isEmpty()) {
         text += "\nPlayback still uses the last saved OSC settings.";

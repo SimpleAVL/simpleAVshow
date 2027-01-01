@@ -224,6 +224,120 @@ private slots:
         QCOMPARE(c.grandMA3().port, 9001); QCOMPARE(c.grandMA3().host, "192.0.2.34");
         QVERIFY(osc::loadConsole() == c.grandMA3()); QVERIFY(!c.dirty);
     }
+    void newCuesContinueGrandMA3OnlyWhenChosen() {
+        QUdpSocket receiver; QVERIFY(receiver.bind(QHostAddress::LocalHost, 0));
+        MainWindow window; auto& c = window.controller(); window.show(); window.activateWindow();
+        QVERIFY(c.configureGrandMA3({"127.0.0.1", receiver.localPort(), {}}));
+        auto* add = window.findChild<QPushButton*>("addCueButton");
+        auto* test = window.findChild<QPushButton*>("testOscMessage");
+        auto* type = window.findChild<QComboBox*>("oscMessageType");
+        auto* cue = window.findChild<QLineEdit*>("grandMA3Cue");
+        auto* sequence = window.findChild<QSpinBox*>("grandMA3Sequence");
+        auto* preview = window.findChild<QLabel*>("oscPreview");
+        QVERIFY(add && test && type && cue && sequence && preview);
+        const int go = type->findText("grandMA3 · Goto cue");
+        const auto last = [&]() -> const Marker& { return c.project.show.markers.back(); };
+
+        add->click(); QVERIFY(!last().hasOsc());
+        choose(type, go);
+        QCOMPARE(cue->text(), "1"); QCOMPARE(sequence->value(), 1);
+        sequence->setValue(6);
+        cue->setFocus(); cue->selectAll(); QTest::keyClicks(cue, "4.5");
+        // Adding a cue must pick up the number just typed, even without Enter.
+        QVERIFY(c.seek(frames(1))); add->click();
+        const OscAction first = GrandMA3Goto{"4.5", 6};
+        QVERIFY(c.project.show.markers.front().osc == first);
+        QVERIFY(!last().hasOsc()); QCOMPARE(type->currentIndex(), 0);
+        const auto count = c.undoCount();
+        choose(type, go);
+        const OscAction second = GrandMA3Goto{"5.5", 6};
+        QVERIFY(last().osc == second);
+        QCOMPARE(cue->text(), "5.5"); QCOMPARE(sequence->value(), 6);
+        QVERIFY(preview->text().contains("Goto Cue 5.5 Sequence 6"));
+        QCOMPARE(c.undoCount(), count + 1);
+        choose(type, go); QVERIFY(last().osc == second); QCOMPARE(c.undoCount(), count + 1);
+        QVERIFY(!receiver.hasPendingDatagrams()); test->click();
+        QTRY_VERIFY(receiver.hasPendingDatagrams());
+        QCOMPARE(receiver.receiveDatagram().data(), QByteArrayLiteral("/cmd\0\0\0\0,s\0\0Goto Cue 5.5 Sequence 6\0"));
+        c.undo(); QVERIFY(!last().hasOsc()); QCOMPARE(type->currentIndex(), 0);
+        c.redo(); QVERIFY(last().osc == second);
+
+        cue->setText("32"); cue->editingFinished(); sequence->setValue(12);
+        choose(type, type->findText("Custom OSC")); // Returning to a draft keeps the manual override.
+        choose(type, go); QCOMPARE(cue->text(), "32");
+        QVERIFY(c.seek(frames(2))); add->click(); choose(type, go);
+        QCOMPARE(cue->text(), "33"); QCOMPARE(sequence->value(), 12);
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        const auto path = dir.filePath("lighting.savshow");
+        writeProject(c.project, path); c.replace(readProject(path));
+        QVERIFY(c.seek(frames(2)));
+        add->click(); choose(type, go); // Same time, later in the Cues list.
+        QCOMPARE(cue->text(), "34"); QCOMPARE(sequence->value(), 12);
+        QVERIFY(c.project.show.markers.front().osc == first);
+        c.dirty = false;
+    }
+    void grandMA3DefaultsFollowCueOrderAndSkipOtherActions() {
+        MainWindow window; auto& c = window.controller(); auto p = newProject();
+        p.show.markers = {
+            {"later", "Later", 50, true, CueTiming::Arrival, {}, {}, GrandMA3Goto{"99", 10}},
+            {"target", "New", 30, true, CueTiming::Resume, {0xc0, 4}, {{"POST", "http://127.0.0.1/ready", "{}"}}},
+            {"tied", "Same time but after", 30, true, CueTiming::Arrival, {}, {}, GrandMA3Goto{"18", 9}},
+            {"prev", "Previous", 20, false, CueTiming::Arrival, {}, {}, GrandMA3Goto{"8.001", 7}},
+            {"other", "Custom", 25, false, CueTiming::Arrival, {}, {}, OscMessage{"127.0.0.1", 8000, "/go", "7"}},
+            {"early", "Earlier", 10, true, CueTiming::Arrival, {}, {}, GrandMA3Goto{"98", 2}}};
+        c.replace(p); window.show();
+        auto* timeline = window.findChild<Timeline*>();
+        auto* type = window.findChild<QComboBox*>("oscMessageType");
+        QVERIFY(timeline && type);
+        const int go = type->findText("grandMA3 · Goto cue");
+        timeline->selectMarker("target"); choose(type, go);
+        auto expected = p.show.markers;
+        expected[1].osc = GrandMA3Goto{"9.001", 7};
+        QVERIFY(c.project.show.markers == expected);
+        c.undo(); QVERIFY(c.project.show.markers == p.show.markers);
+        // A move before choosing the preset changes which cue supplies the defaults.
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].time = 15; }));
+        choose(type, go);
+        expected[1].time = 15; expected[1].osc = GrandMA3Goto{"99", 2};
+        QVERIFY(c.project.show.markers == expected);
+        timeline->selectMarker("later"); timeline->selectMarker("target");
+        QVERIFY(c.project.show.markers == expected);
+        c.dirty = false;
+    }
+    void grandMA3AtTheLimitRequiresAnExplicitCueNumber() {
+        MainWindow window; auto& c = window.controller(); auto p = newProject();
+        p.show.markers = {{"limit", "Limit", 0, true, CueTiming::Arrival, {}, {}, GrandMA3Goto{"999999.999", 6}},
+                          {"next", "Next", 1}};
+        c.replace(p); window.show(); window.findChild<Timeline*>()->selectMarker("next");
+        auto* type = window.findChild<QComboBox*>("oscMessageType");
+        auto* cue = window.findChild<QLineEdit*>("grandMA3Cue");
+        auto* sequence = window.findChild<QSpinBox*>("grandMA3Sequence");
+        auto* test = window.findChild<QPushButton*>("testOscMessage");
+        QVERIFY(type && cue && sequence && test);
+        choose(type, type->findText("grandMA3 · Goto cue"));
+        QVERIFY(cue->text().isEmpty()); QCOMPARE(sequence->value(), 6);
+        QVERIFY(!test->isEnabled()); QVERIFY(!c.project.show.markers.back().hasOsc()); QVERIFY(!c.dirty);
+        cue->setText("7"); cue->editingFinished();
+        const OscAction expected = GrandMA3Goto{"7", 6};
+        QVERIFY(c.project.show.markers.back().osc == expected); QVERIFY(test->isEnabled());
+        c.dirty = false;
+    }
+    void closingWithAnUncommittedGrandMA3Sequence() {
+        auto window = std::make_unique<MainWindow>();
+        auto p = newProject();
+        p.show.markers = {{"cue", "Lights", 0, true, CueTiming::Arrival, {}, {}, GrandMA3Goto{"1", 6}}};
+        window->controller().replace(p); window->show(); window->activateWindow();
+        window->findChild<Timeline*>()->selectMarker("cue");
+        auto* sequence = window->findChild<QSpinBox*>("grandMA3Sequence");
+        QVERIFY(sequence); sequence->setFocus(); QTRY_VERIFY(sequence->hasFocus());
+        sequence->selectAll(); QTest::keyClicks(sequence, "25"); QCOMPARE(sequence->value(), 6);
+        // A focus change during shutdown must not send an edit to a destroyed controller.
+        QPointer<Controller> controller = &window->controller();
+        bool lateEdit = false;
+        connect(sequence, &QSpinBox::valueChanged, this, [&] { lateEdit = controller.isNull(); });
+        window.reset();
+        QVERIFY(!lateEdit);
+    }
     void inspectorPreservesOtherOutputsAndTestsOnlyOsc() {
         QUdpSocket receiver; QVERIFY(receiver.bind(QHostAddress::LocalHost, 0));
         QTemporaryDir dir; QVERIFY(dir.isValid());
