@@ -57,6 +57,31 @@ private:
 std::shared_ptr<AudioData> diskAudio(const std::shared_ptr<PatternStorage>& storage) {
     auto data = std::make_shared<AudioData>(); data->storage = storage; return data;
 }
+// What splitLinked makes of a clip (src/app/Project.cpp): two abutting halves of one source, with the
+// automation value at the cut ending one half and starting the other.
+std::shared_ptr<Show> splitShow(const Show& whole, Frame time) {
+    auto p = std::make_shared<Show>(whole); std::vector<Clip> tails;
+    for (auto& head : p->clips) {
+        const Frame cut = time - head.start; Clip tail = head;
+        tail.id += "-tail"; tail.start = time; tail.duration -= cut; tail.offset += cut; head.duration = cut;
+        for (auto envelope : {&Clip::volume, &Clip::balance}) {
+            auto& first = (head.*envelope).points; auto& second = (tail.*envelope).points;
+            if (first.empty()) continue;
+            Keyframe at{0, (head.*envelope).at(cut, 1)};
+            for (const auto& k : first) if (k.time <= cut) { at.shape = k.shape; at.bend = k.bend; }
+            second = {at};
+            for (auto k : first) if (k.time > cut) { k.time -= cut; second.push_back(k); }
+            std::erase_if(first, [=](const Keyframe& k) { return k.time >= cut; }); first.push_back({cut, at.value});
+        }
+        tails.push_back(tail);
+    }
+    p->clips.insert(p->clips.end(), tails.begin(), tails.end()); return p;
+}
+std::shared_ptr<AudioData> steady(int length) {
+    auto data = std::make_shared<AudioData>();
+    for (int i = 0; i < length; ++i) for (double phase : {0., 1.}) data->samples.push_back(static_cast<float>(.3 + .05 * std::sin(i * .05 + phase)));
+    return data;
+}
 void checkedRender(Transport& t, float* out, unsigned count, unsigned channels) {
     checkingCallback = true; t.render(out, count, channels); checkingCallback = false;
     expect(callbackAllocations == 0, "callback must never allocate");
@@ -691,6 +716,92 @@ int main() {
             check(300, [&](Frame k) { return (k < fade ? (400 + k) / 1000. * out(k) : 0.) + (600 + k) / 1000. * (k < 200 ? in(k) : out(k - 200)); },
                 "a clip cut by its timeline end fades out past it");
             expect(t.position() == 900, "fades never move show time");
+        }},
+        {"playback across an untouched split matches the unsplit clip", [] {
+            // Steps drive both transports alike; their output is compared sample by sample.
+            using Steps = std::function<void(const std::function<void(Action, Frame)>&, const std::function<void(unsigned)>&)>;
+            const Steps through = [](const auto& send, const auto& run) { send(Action::Play, 0); run(700); run(18000); };
+            const auto compare = [](const std::string& name, const std::shared_ptr<Show>& p, Frame cut, const Steps& steps, LateAudio policy = LateAudio::Freeze) {
+                Transport whole, halves; whole.setLateAudio(policy); halves.setLateAudio(policy);
+                whole.configure(p); halves.configure(splitShow(*p, cut)); std::vector<float> a, b;
+                steps([&](Action action, Frame position) { whole.command({action, position}); halves.command({action, position}); },
+                    [&](unsigned count) {
+                        a.assign(count * 2, 0); b.assign(count * 2, 0);
+                        checkedRender(whole, a.data(), count, 2); checkedRender(halves, b.data(), count, 2);
+                        expect(whole.position() == halves.position() && whole.state() == halves.state(), "a split leaves show time alone");
+                        for (std::size_t i = 0; i < a.size(); ++i) if (std::abs(a[i] - b[i]) > 1e-5)
+                            throw std::runtime_error(name + ", frame " + std::to_string(i / 2) + ": unsplit " + std::to_string(a[i]) + ", split " + std::to_string(b[i]));
+                    });
+                expect(!whole.clipped() && !halves.clipped(), name.c_str()); // Clamped output would hide a mismatch.
+                expect(!whole.bufferWaits() && !halves.bufferWaits() && !halves.audioGaps(), "both halves are read ahead");
+            };
+            for (const bool async : {false, true}) for (const bool disk : {false, true}) {
+                const std::string kind = std::string(async ? "async " : "normal ") + (disk ? "disk" : "resident");
+                const auto storage = std::make_shared<PatternStorage>(30000);
+                const auto source = [&] {
+                    auto p = show(async); p->duration = 25000; auto& c = p->clips[0]; c.duration = 20000; c.offset = 50;
+                    c.audio = disk ? diskAudio(storage) : steady(30000); return p;
+                };
+                // Cuts inside a read-ahead block and exactly on a block boundary.
+                for (const Frame cut : {Frame{10000}, 2 * AudioBuffer::blockFrames - 50}) compare(kind, source(), cut, through);
+                auto p = source(); p->clips[0].gain = .7; p->clips[0].pan = -.3;
+                compare(kind + " with a fixed gain and pan", p, 10000, through);
+                p = source(); p->clips[0].volume.points = {{9900, 1}, {10100, .1}}; p->clips[0].balance.points = {{9950, -1}, {10020, .8}};
+                compare(kind + " with steep automation across the cut", p, 10000, through);
+                p = source(); p->clips[0].volume.points = {{9000, 1, CurveShape::Hold}, {10000, .2}, {10500, .9}};
+                compare(kind + " with a level step on the cut", p, 10000, through);
+                p = source(); auto other = p->clips[0]; other.id = "other"; other.gain = .5; p->clips.push_back(other); p->tracks.push_back(p->tracks[0]); other.track = 1; other.id = "third"; p->clips.push_back(other);
+                compare(kind + " with several clips cut at once", p, 10000, through);
+                expect(!storage->callbackReads.load(), "a split never reads disk on callback");
+                if (async) continue; // A paused async clip runs on, apart from show time.
+                compare(kind + " while still fading in", source(), 10000, [](const auto& send, const auto& run) { send(Action::Seek, 9950); run(1); send(Action::Play, 0); run(2000); });
+                compare(kind + " from the cut", source(), 10000, [](const auto& send, const auto& run) { send(Action::Seek, 10000); send(Action::Play, 0); run(2000); });
+                compare(kind + " paused on the cut", source(), 10000, [](const auto& send, const auto& run) {
+                    send(Action::Play, 0); run(10000); send(Action::Pause, 0); run(300); send(Action::Play, 0); run(2000);
+                });
+                compare(kind + " paused and resumed on the cut between callbacks", source(), 10000, [](const auto& send, const auto& run) {
+                    send(Action::Play, 0); run(10000); send(Action::Pause, 0); send(Action::Play, 0); run(2000);
+                });
+                p = source(); p->markers.push_back({"hold", "Hold", 10000, true});
+                for (const auto policy : {LateAudio::Freeze, LateAudio::Gap})
+                    compare(kind + " held on the cut", p, 10000, [](const auto& send, const auto& run) { send(Action::Play, 0); run(10400); send(Action::Play, 0); run(2000); }, policy);
+            }
+            auto p = show(); p->duration = 25000; p->clips[0].duration = 20000; p->clips[0].audio = steady(30000); p->markers.push_back({"hold", "Hold", 10000, true});
+            compare("async held on the cut", p, 10000, [](const auto& send, const auto& run) { send(Action::Play, 0); run(12000); send(Action::Play, 0); run(2000); });
+        }},
+        {"only an unbroken continuation skips its immediate start", [] {
+            const auto in = [](Frame k) { return static_cast<double>(std::min<Frame>(k + 1, fade)) / fade; };
+            const auto source = [] {
+                auto p = show(false); p->duration = 2000; p->clips[0].duration = 1000;
+                auto data = std::make_shared<AudioData>(); data->samples.assign(8000, .25f); p->clips[0].audio = data;
+                return splitShow(*p, 500);
+            };
+            std::vector<float> out(700 * 2);
+            const auto start = [&](const std::shared_ptr<Show>& p, double expected, const char* message) {
+                Transport t; t.configure(p, 500); play(t); checkedRender(t, out.data(), 1, 2); near(out[0], expected, message);
+            };
+            start(source(), .25 / fade, "the second half of a split starts mid-material");
+            auto p = source(); p->clips.erase(p->clips.begin()); start(p, .25, "a clip trimmed onto a transient starts at once");
+            p = source(); p->clips[1].offset += 7; start(p, .25, "so does one that jumps to another place in the source");
+            p = source(); p->clips[0].duration -= 1; start(p, .25, "or has a gap before it");
+            p = source(); p->clips[1].audio = std::make_shared<AudioData>(*p->clips[0].audio); start(p, .25, "or plays another source");
+            p = source(); p->tracks.push_back(p->tracks[0]); p->clips[1].track = 1; start(p, .25, "or sits on another track");
+            // A level changed on one half after splitting crossfades instead of stepping or doubling.
+            p = source(); p->clips[1].gain = .4;
+            Transport t; t.configure(p); play(t); checkedRender(t, out.data(), 700, 2);
+            for (Frame k = 0; k < 200; ++k) near(out[(500 + k) * 2], .25 * (1 + (.4 - 1) * in(k)), "an edited level ramps across the cut");
+        }},
+        {"an async half that no longer lines up crossfades to its own source start", [] {
+            auto p = show(); p->duration = 2000; p->clips[0].duration = 1000;
+            auto ramp = std::make_shared<AudioData>(); for (int i = 0; i < 4000; ++i) ramp->samples.insert(ramp->samples.end(), {i / 5000.f, i / 5000.f});
+            p->clips[0].audio = ramp; p->markers.push_back({"hold", "Hold", 100, true});
+            Transport t; t.configure(splitShow(*p, 500)); play(t); std::vector<float> out(700 * 2);
+            checkedRender(t, out.data(), 700, 2); play(t); checkedRender(t, out.data(), 700, 2);
+            near(out[399 * 2], 1099 / 5000., "the first half ran on through the hold");
+            for (Frame k = 0; k < 200; ++k) {
+                const double in = static_cast<double>(std::min<Frame>(k + 1, fade)) / fade;
+                near(out[(400 + k) * 2], (1100 + k) / 5000. * (1 - in) + (500 + k) / 5000. * in, "the jump back never doubles the level");
+            }
         }},
         {"a one-shot ending mid-waveform ramps to silence instead of clicking", [] {
             const auto tail = [](Frame k) { return static_cast<double>(fade - 1 - std::min<Frame>(k, fade - 1)) / fade; }; // Gain k frames past the end.
