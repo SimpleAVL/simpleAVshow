@@ -30,7 +30,7 @@ The timeline, the **Cues** tab, the **Next** readout and the [phone remote](remo
 | Solid blue flag with a play symbol | No | Yes |
 | Outlined blue flag with a play symbol | No | No |
 
-On the timeline, the left edge of the flag marks the cue's exact time. Point at a flag to see what the cue does and which outputs it uses.
+On the timeline, the left edge of the flag marks the cue's exact time. Point at a flag to see what the cue does and which outputs it uses. Cues at the same time share one flag position, which shows a hold if any of them holds and a solid symbol if any of them sends.
 
 ### Navigating and managing cues
 

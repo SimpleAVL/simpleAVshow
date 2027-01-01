@@ -644,6 +644,17 @@ private slots:
             const QPoint inside(int((190 + (2 + 4 * i) * 22 + 8.5) * ratio), int(43.5 * ratio));
             QCOMPARE(close(image.pixelColor(inside), theme::cueColor(i < 2)), i % 2 == 0);
         }
+        QTRY_VERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().startsWith("Next: 0, holds, sends MIDI, in "));
+        // The spoken selection follows edits to the cue.
+        timeline->selectMarker("1"); QVERIFY(timeline->accessibleDescription().endsWith("holds, sends nothing"));
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].message = {0xC0, 4}; }));
+        QVERIFY(timeline->accessibleDescription().endsWith("holds, sends MIDI"));
+        // Stacked cues show the group: a hold that sends nothing on top of a timed cue that sends is solid amber with its bars intact.
+        QVERIFY(c.edit([](Project& next) { auto& m = next.show.markers; m.resize(2); m[0].hold = false; m[1].time = m[0].time; m[1].message.clear(); }));
+        timeline->selectMarker({});
+        const QImage stacked = timeline->viewport()->grab().toImage(); const double left = 190 + 2 * 22;
+        QVERIFY(close(stacked.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
+        QVERIFY(close(stacked.pixelColor(int((left + 4.25) * ratio), int(40 * ratio)), theme::background));
         c.dirty = false;
     }
     void showModeEscapeNeedsTwoPresses() {

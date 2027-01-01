@@ -792,6 +792,9 @@ void MainWindow::updatePlayback() {
         (upcoming ? QString("%1 %2 · in %3").arg(theme::cueImage(upcoming->hold, upcoming->sends()), QString::fromStdString(upcoming->name).toHtmlEscaped(), countdown(upcoming->time - now))
                   : QString("<span style='color:%1;'>No further cues</span>").arg(theme::css(theme::muted))) +
         QString("<span style='color:%1;'>&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;%2 left</span>").arg(theme::css(theme::muted), countdown(c_.project.show.duration - now)));
+    // The symbol is an image, so screen readers get words instead.
+    const QString nextName = upcoming ? QString("Next: %1, %2, in %3").arg(QString::fromStdString(upcoming->name), Timeline::cueSummary(*upcoming), countdown(upcoming->time - now)) : QString("No further cues");
+    if (next_->accessibleName() != nextName) next_->setAccessibleName(nextName);
     const QString playLabel = playing ? "Pause" : state == State::Held ? "Continue" : "Play";
     if (play_->text() != " " + playLabel || play_->icon().isNull()) { play_->setText(" " + playLabel); play_->setAccessibleName(playLabel); play_->setIcon(theme::icon(playing ? theme::Icon::Pause : theme::Icon::Play, QColor("#0d1217"), 14)); }
     QString async = c_.transport.asyncVoices() ? QString(" · %1 async playing").arg(c_.transport.asyncVoices()) : "";

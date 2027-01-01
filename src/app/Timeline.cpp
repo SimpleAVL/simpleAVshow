@@ -268,6 +268,8 @@ void Timeline::refresh() {
         }
     }
     if (!selectedMarker.isEmpty() && std::none_of(c_.project.show.markers.begin(), c_.project.show.markers.end(), [this](const Marker& m) { return m.id == selectedMarker.toStdString(); })) selectedMarker.clear();
+    // Edits can change what the description says about the selection.
+    if (const auto text = describe(); text != accessibleDescription()) setAccessibleDescription(text);
     viewport()->update();
 }
 void Timeline::setCurveProperty(int property) { if (property != curveProperty_) { curveProperty_ = property; viewport()->update(); } }
@@ -565,10 +567,14 @@ void Timeline::paintEvent(QPaintEvent* event) {
     for (std::size_t i = 0; i < show.markers.size(); ++i) {
         const auto& marker = show.markers[i];
         const double x = xAt(dragging_ && dragMarker_ == static_cast<int>(i) ? dragStart_ : marker.time); const bool selected = marker.id == selectedMarker.toStdString();
-        const QColor color = selected ? theme::cueColor(marker.hold).lighter(125) : theme::cueColor(marker.hold);
+        // Cues at the same time act as one group, so their stacked flags all show what the group does.
+        bool hold = false, sends = false;
+        for (const auto& other : show.markers) if (other.time == marker.time) { hold |= other.hold; sends |= other.sends(); }
+        const QColor color = selected ? theme::cueColor(hold).lighter(125) : theme::cueColor(hold);
         // The flag's left edge runs down as a pole at the exact time.
         p.fillRect(QRectF(x - .7, 34, 1.4, ruler - 34), color);
-        theme::paintCue(p, QRectF(x - 1, 33, 14, 14), marker.hold, marker.sends(), color);
+        p.fillRect(QRectF(x, 34, 12, 12), theme::background); // A close neighbour must not show through the symbol.
+        theme::paintCue(p, QRectF(x - 1, 33, 14, 14), hold, sends, color);
         p.setPen(color); p.drawText(QRectF(x + 18, 29, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name));
     }
     p.restore();
@@ -627,8 +633,10 @@ bool Timeline::viewportEvent(QEvent* event) {
     if (event->type() == QEvent::ToolTip) {
         auto* help = static_cast<QHelpEvent*>(event);
         if (const int index = markerAt(help->pos()); index >= 0) {
-            const auto& marker = c_.project.show.markers[index];
-            QToolTip::showText(help->globalPos(), QString("<b>%1</b><br>%2").arg(QString::fromStdString(marker.name).toHtmlEscaped(), cueSummary(marker)), viewport());
+            const auto& markers = c_.project.show.markers; QStringList lines;
+            for (const auto& marker : markers) if (marker.time == markers[index].time)
+                lines << QString("<b>%1</b><br>%2").arg(QString::fromStdString(marker.name).toHtmlEscaped(), cueSummary(marker));
+            QToolTip::showText(help->globalPos(), lines.join("<br>"), viewport());
         } else QToolTip::hideText();
         return true;
     }
