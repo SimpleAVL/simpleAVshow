@@ -889,21 +889,28 @@ void Timeline::contextMenuEvent(QContextMenuEvent* event) {
     }
     const int index = clipAt(event->pos()); if (index < 0 || !c_.canEdit(false)) return;
     const auto& clip = c_.project.show.clips[index]; const auto hit = curveHit(clip, event->pos());
-    if (hit.point < 0 && !(hit.line && clip.id == selectedClip.toStdString())) return;
+    const bool onCurve = hit.point >= 0 || (hit.line && clip.id == selectedClip.toStdString());
     const auto id = clip.id; const int property = curvePropertyFor(clip); Envelope curve = *envelope(clip, property);
     const int segment = hit.point >= 0 ? hit.point : hit.segment;
     QMenu menu(this); QAction* remove = hit.point >= 0 ? menu.addAction("Delete point") : nullptr;
     std::vector<std::pair<QAction*, CurveShape>> shapes; QAction* straighten = nullptr;
-    if (segment >= 0 && static_cast<std::size_t>(segment) + 1 < curve.points.size()) {
+    if (onCurve && segment >= 0 && static_cast<std::size_t>(segment) + 1 < curve.points.size()) {
         const auto& k = curve.points[segment]; menu.addSection("Segment to next point");
         for (const auto& [shape, name] : {std::pair{CurveShape::Linear, "Linear"}, {CurveShape::Hold, "Hold"}, {CurveShape::Curve, "Curve"}, {CurveShape::SCurve, "S-curve"}}) {
             auto* action = menu.addAction(name); action->setCheckable(true); action->setChecked(k.shape == shape); shapes.push_back({action, shape});
         }
         if (k.bend != 0 && (k.shape == CurveShape::Curve || k.shape == CurveShape::SCurve)) straighten = menu.addAction("Reset bend");
     }
-    if (menu.isEmpty()) return;
+    if (!menu.isEmpty()) menu.addSeparator();
+    auto* split = menu.addAction("Split at playhead"); menu.setToolTipsVisible(true);
+    const auto linked = linkedClips(c_.project, id); const Frame playhead = c_.position();
+    const bool looping = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(),
+        [&](const Clip& c) { return c.loop && std::find(linked.begin(), linked.end(), c.id) != linked.end(); });
+    split->setEnabled(!looping && playhead > clip.start && playhead < clip.end());
+    if (!split->isEnabled()) split->setToolTip(looping ? "Looping clips and clips linked to them cannot be split" : "Move the playhead over this clip first");
     const quint64 rev = c_.projectRevision();
     auto* chosen = menu.exec(event->globalPos()); if (!chosen || !c_.canEdit(false) || c_.projectRevision() != rev) return;
+    if (chosen == split) { selectClip(QString::fromStdString(id)); emit splitAtPlayheadRequested(); return; }
     if (chosen == remove) curve.points.erase(curve.points.begin() + hit.point);
     else if (chosen == straighten) curve.points[segment].bend = 0;
     else for (const auto& [action, shape] : shapes) if (action == chosen) {

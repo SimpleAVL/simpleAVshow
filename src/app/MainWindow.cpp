@@ -464,6 +464,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(timeline_, &Timeline::assetDropped, this, &MainWindow::placeAsset);
     connect(timeline_, &Timeline::trackMenuRequested, this, &MainWindow::showTrackMenu);
     connect(timeline_, &Timeline::splitAtCueRequested, this, &MainWindow::splitAtCue);
+    connect(timeline_, &Timeline::splitAtPlayheadRequested, this, &MainWindow::splitClip);
     connect(timeline_, &Timeline::curvePropertyRequested, this, [this](int property) { curveProperty_->setCurrentIndex(property); });
     // Transport: Play is the one primary action; Stop All sits apart so a hurried press cannot hit it.
     auto* transportBar = new QWidget; auto* controls = new QHBoxLayout(transportBar); controls->setContentsMargins(16, 9, 16, 9); controls->setSpacing(0);
@@ -1074,7 +1075,8 @@ void MainWindow::importPaths(const QStringList& paths) {
     }));
 }
 void MainWindow::splitClip() {
-    const auto* clip = selectedClip(); if (!clip || !c_.canEdit()) return;
+    if (!c_.canEdit()) return;
+    const auto* clip = selectedClip(); if (!clip) { c_.report("Select a clip to split it at the playhead"); return; }
     const Frame time = c_.position();
     if (time <= clip->start || time >= clip->end()) { c_.report("Place the playhead inside the selected clip to split it"); return; }
     const std::string id = clip->id;

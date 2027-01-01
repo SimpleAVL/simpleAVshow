@@ -35,6 +35,8 @@ signals:
     void trackMenuRequested(QPoint globalPos, bool onTrack);
     // Split the clips crossing the cue that was just selected from its flag's menu.
     void splitAtCueRequested();
+    // Split the clip that was just selected from its right-click menu.
+    void splitAtPlayheadRequested();
 protected:
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
