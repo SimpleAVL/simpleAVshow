@@ -27,6 +27,8 @@ public:
     void setCurveProperty(int property);
     // Spoken summary of the current selection (also the accessible description).
     QString describe() const;
+    // What a cue does, in words: "holds, sends MIDI, OSC".
+    static QString cueSummary(const Marker& marker);
 signals:
     void selectionChanged();
     void curvePropertyRequested(int property);
@@ -39,6 +41,7 @@ signals:
     void splitAtPlayheadRequested();
 protected:
     void paintEvent(QPaintEvent*) override;
+    bool viewportEvent(QEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;

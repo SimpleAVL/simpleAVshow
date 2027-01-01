@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 #include "app/MidiMessageEditor.h"
 #include "app/Project.h"
+#include "app/Theme.h"
 #include "media/Media.h"
 #include "media/AudioSources.h"
 #include "media/MidiOutput.h"
@@ -664,6 +665,56 @@ private slots:
         QVERIFY(c.edit([](Project& p) { p.show.markers = {{"right", "Right", frames(4) + frames(14. / 22), true}, {"left", "Left", frames(4), true}}; }));
         QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("left"));
         QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 14 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("right"));
+        c.dirty = false;
+    }
+    void cueSymbolsShowHoldAndAction() {
+        MainWindow window; window.show(); auto& c = window.controller();
+        auto p = newProject(); p.show.duration = frames(20);
+        for (int i = 0; i < 4; ++i) {
+            Marker m; m.id = m.name = std::to_string(i); m.time = frames(2 + 4 * i); m.hold = i < 2;
+            if (i % 2 == 0) m.message = {0xC0, 4};
+            p.show.markers.push_back(m);
+        }
+        c.replace(p); auto* timeline = window.findChild<Timeline*>(); timeline->setZoom(22);
+        const QStringList words{"holds, sends MIDI", "holds, sends nothing", "does not hold, sends MIDI", "does not hold, sends nothing"};
+        for (int i = 0; i < 4; ++i) {
+            timeline->selectMarker(QString::number(i));
+            QVERIFY2(timeline->describe().endsWith(", " + words[i]), qPrintable(timeline->describe()));
+        }
+        timeline->selectMarker({});
+        const QImage image = timeline->viewport()->grab().toImage(); const double ratio = image.devicePixelRatio();
+        const auto close = [](QColor a, QColor b) { return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue()) < 30; };
+        for (int i = 0; i < 4; ++i) {
+            // Just inside the lower edge, clear of the pause or play symbol: filled only when the cue sends.
+            const QPoint inside(int((190 + (2 + 4 * i) * 22 + 8.5) * ratio), int(43.5 * ratio));
+            QCOMPARE(close(image.pixelColor(inside), theme::cueColor(i < 2)), i % 2 == 0);
+        }
+        QTRY_VERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().startsWith("Next: 0, holds, sends MIDI, in "));
+        QVERIFY(window.findChild<QLabel*>("nextCue")->accessibleName().endsWith(" left"));
+        // The spoken selection follows edits to the cue.
+        timeline->selectMarker("1"); QVERIFY(timeline->accessibleDescription().endsWith("holds, sends nothing"));
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].message = {0xC0, 4}; }));
+        QVERIFY(timeline->accessibleDescription().endsWith("holds, sends MIDI"));
+        // Stacked cues show the group: a hold that sends nothing on top of a timed cue that sends is solid amber with its bars intact.
+        QVERIFY(c.edit([](Project& next) { auto& m = next.show.markers; m.resize(2); m[0].hold = false; m[1].time = m[0].time; m[1].message.clear(); }));
+        timeline->selectMarker({});
+        const QImage stacked = timeline->viewport()->grab().toImage(); const double left = 190 + 2 * 22;
+        QVERIFY(close(stacked.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
+        QVERIFY(close(stacked.pixelColor(int((left + 4.25) * ratio), int(40 * ratio)), theme::background));
+        // A neighbour's label stays behind the symbol, whatever the stored order.
+        const auto flag = [&] { return timeline->viewport()->grab().toImage().copy(int((left + 22) * ratio), int(34 * ratio), int(12 * ratio), int(12 * ratio)); };
+        QVERIFY(c.edit([](Project& next) { auto& m = next.show.markers; m[0].time = frames(3); m[0].name = "Later"; m[1].name.clear(); }));
+        const QImage clear = flag();
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].name = "WWWWWWWWWWWW"; })); QCOMPARE(flag(), clear);
+        QVERIFY(c.edit([](Project& next) { next.show.markers[0].time = next.show.markers[1].time; }));
+        // Dragging one out of the stack previews each on its own.
+        auto* view = timeline->viewport(); const QPoint grab(int(left) + 6, 40), to = grab + QPoint(110, 0);
+        QTest::mousePress(view, Qt::LeftButton, {}, grab);
+        QMouseEvent move(QEvent::MouseMove, QPointF(to), view->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(view, &move);
+        const QImage dragged = view->grab().toImage();
+        QVERIFY(!close(dragged.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
+        QTest::mouseRelease(view, Qt::LeftButton, {}, to);
         c.dirty = false;
     }
     void showModeEscapeNeedsTwoPresses() {

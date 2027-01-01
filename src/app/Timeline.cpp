@@ -17,10 +17,13 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QMessageBox>
 #include <QPushButton>
 #include <cmath>
 #include <limits>
+#include <map>
 
 namespace sav {
 namespace {
@@ -266,6 +269,8 @@ void Timeline::refresh() {
         }
     }
     if (!selectedMarker.isEmpty() && std::none_of(c_.project.show.markers.begin(), c_.project.show.markers.end(), [this](const Marker& m) { return m.id == selectedMarker.toStdString(); })) selectedMarker.clear();
+    // Edits can change what the description says about the selection.
+    if (const auto text = describe(); text != accessibleDescription()) setAccessibleDescription(text);
     viewport()->update();
 }
 void Timeline::setCurveProperty(int property) { if (property != curveProperty_) { curveProperty_ = property; viewport()->update(); } }
@@ -337,7 +342,7 @@ QString Timeline::describe() const {
             timecode(c.duration, c_.project.fps), c.link.empty() ? "" : ", linked");
     }
     for (const auto& m : show.markers) if (m.id == selectedMarker.toStdString())
-        return QString("%1 %2 at %3").arg(m.hold ? "Hold" : "Cue", QString::fromStdString(m.name), timecode(m.time, c_.project.fps));
+        return QString("Cue %1 at %2, %3").arg(QString::fromStdString(m.name), timecode(m.time, c_.project.fps), cueSummary(m));
     if (selectedTrack >= 0 && static_cast<std::size_t>(selectedTrack) < show.tracks.size())
         return QString("Track %1 of %2: %3").arg(selectedTrack + 1).arg(show.tracks.size()).arg(QString::fromStdString(show.tracks[selectedTrack].name));
     return "Timeline";
@@ -443,7 +448,7 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.setPen(QColor("#1b1d20")); p.drawLine(QPointF(xAt(frames(t)), ruler), QPointF(xAt(frames(t)), viewport()->height()));
     }
     for (const auto& marker : show.markers) {
-        p.setPen(QPen(QColor(223, 182, 91, 80), 1, Qt::DashLine));
+        QColor line = theme::cueColor(marker.hold); line.setAlpha(80); p.setPen(QPen(line, 1, Qt::DashLine));
         p.drawLine(QPointF(xAt(marker.time), ruler), QPointF(xAt(marker.time), viewport()->height()));
     }
     for (std::size_t index = 0; index < show.clips.size(); ++index) {
@@ -560,12 +565,23 @@ void Timeline::paintEvent(QPaintEvent* event) {
         p.drawText(QRectF(x + 5, 2, 80, 22), Qt::AlignLeft | Qt::AlignVCenter, QString("%1:%2").arg(static_cast<qint64>(t) / 60, 2, 10, QChar('0')).arg(static_cast<qint64>(t) % 60, 2, 10, QChar('0')));
         p.setPen(QColor("#3a3c40")); p.drawLine(QPointF(x, 22), QPointF(x, 29));
     }
+    // Cues at the same time act as one group, so their stacked flags all show what the group does.
+    const auto shownTime = [&](std::size_t i) { return dragging_ && dragMarker_ == static_cast<int>(i) ? dragStart_ : show.markers[i].time; };
+    struct Group { bool hold = false, sends = false; };
+    std::map<Frame, Group> groups;
     for (std::size_t i = 0; i < show.markers.size(); ++i) {
-        const auto& marker = show.markers[i];
-        const double x = xAt(dragging_ && dragMarker_ == static_cast<int>(i) ? dragStart_ : marker.time); const bool selected = marker.id == selectedMarker.toStdString();
-        p.setPen(Qt::NoPen); p.setBrush(selected ? theme::cue.lighter(125) : theme::cue);
-        QPolygonF flag{QPointF(x, 32), QPointF(x + 10, 32), QPointF(x + 10, 42), QPointF(x, 50)}; p.drawPolygon(flag);
-        p.setPen(selected ? theme::cue.lighter(125) : theme::cue); p.drawText(QRectF(x + 15, 30, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name));
+        auto& group = groups[shownTime(i)]; group.hold |= show.markers[i].hold; group.sends |= show.markers[i].sends();
+    }
+    // Labels first, so a neighbour's name never runs across a symbol.
+    for (const bool labels : {true, false}) for (std::size_t i = 0; i < show.markers.size(); ++i) {
+        const auto& marker = show.markers[i]; const auto [hold, sends] = groups[shownTime(i)];
+        const double x = xAt(shownTime(i)); const bool selected = marker.id == selectedMarker.toStdString();
+        const QColor color = selected ? theme::cueColor(hold).lighter(125) : theme::cueColor(hold);
+        if (labels) { p.setPen(color); p.drawText(QRectF(x + 18, 29, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name)); continue; }
+        // The flag's left edge runs down as a pole at the exact time.
+        p.fillRect(QRectF(x - .7, 34, 1.4, ruler - 34), color);
+        p.fillRect(QRectF(x, 34, 12, 12), theme::background); // Nothing behind may show through the symbol.
+        theme::paintCue(p, QRectF(x - 1, 33, 14, 14), hold, sends, color);
     }
     p.restore();
     const double playhead = xAt(playhead_);
@@ -603,13 +619,34 @@ void Timeline::paintEvent(QPaintEvent* event) {
 }
 int Timeline::markerAt(QPointF pos) const {
     if (pos.x() < header || pos.y() < 29 || pos.y() >= ruler) return -1;
-    // Flags extend 10 px to the right of their time; among close neighbours the nearest flag wins.
+    // Flags extend 13 px to the right of their time; among close neighbours the nearest flag wins.
     const auto& markers = c_.project.show.markers; int found = -1; double nearest = 0;
     for (std::size_t i = 0; i < markers.size(); ++i) {
-        const double x = xAt(markers[i].time), distance = std::abs(x + 5 - pos.x());
-        if (std::abs(x - pos.x()) < 12 && (found < 0 || distance < nearest)) { found = static_cast<int>(i); nearest = distance; }
+        const double x = xAt(markers[i].time), distance = std::abs(x + 6 - pos.x());
+        if (pos.x() > x - 10 && pos.x() < x + 15 && (found < 0 || distance < nearest)) { found = static_cast<int>(i); nearest = distance; }
     }
     return found;
+}
+QString Timeline::cueSummary(const Marker& marker) {
+    QStringList outputs;
+    if (!marker.message.empty()) outputs << "MIDI";
+    if (!marker.http.empty()) outputs << "HTTP";
+    if (marker.hasOsc()) outputs << "OSC";
+    return QString(marker.hold ? "holds" : "does not hold") + ", " + (outputs.isEmpty() ? "sends nothing" : "sends " + outputs.join(", ") +
+        (marker.hold && marker.timing == CueTiming::Resume ? " after continuing" : ""));
+}
+bool Timeline::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::ToolTip) {
+        auto* help = static_cast<QHelpEvent*>(event);
+        if (const int index = markerAt(help->pos()); index >= 0) {
+            const auto& markers = c_.project.show.markers; QStringList lines;
+            for (const auto& marker : markers) if (marker.time == markers[index].time)
+                lines << QString("<b>%1</b><br>%2").arg(QString::fromStdString(marker.name).toHtmlEscaped(), cueSummary(marker));
+            QToolTip::showText(help->globalPos(), lines.join("<br>"), viewport());
+        } else QToolTip::hideText();
+        return true;
+    }
+    return QAbstractScrollArea::viewportEvent(event);
 }
 void Timeline::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) return;

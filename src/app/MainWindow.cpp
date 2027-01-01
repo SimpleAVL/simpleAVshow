@@ -374,8 +374,8 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(mediaPool_, &MediaPool::aboutToEdit, this, &MainWindow::commitInspector);
     connect(mediaPool_, &MediaPool::placeRequested, this, [this](const QString& id) { placeAsset(id, timeline_->selectedTrack, c_.position()); });
     cues_ = new QListWidget; tabs->addTab(cues_, "Cues");
-    cues_->setToolTip("Click to select a cue; double-click to jump to it.");
-    theme::useTwoLineRows(cues_);
+    cues_->setToolTip("Click to select a cue; double-click to jump to it.\nPause symbol: holds. Play symbol: does not hold.\nSolid: sends MIDI, HTTP or OSC. Outlined: sends nothing.");
+    theme::useTwoLineRows(cues_); cues_->setIconSize({16, 16});
     tabs->setStyleSheet("QTabBar::tab:first { margin-left: 12px; }");
     auto* import = button(QString()); import->setObjectName("importMediaButton"); theme::setRole(import, "ghost");
     import->setIcon(theme::icon(theme::Icon::Plus)); import->setToolTip("Import media… (Ctrl+I). You can also drop files on the window.");
@@ -712,11 +712,12 @@ void MainWindow::refresh() {
     for (const auto& marker : c_.project.show.markers) sorted.push_back(&marker);
     std::stable_sort(sorted.begin(), sorted.end(), [](const Marker* a, const Marker* b) { return a->time < b->time; });
     for (const auto* m : sorted) {
-        QString text = (m->hold ? "Ⅱ  " : "◆  ") + QString::fromStdString(m->name) + "\n" + timecode(m->time, c_.project.fps);
+        QString text = QString::fromStdString(m->name) + "\n" + timecode(m->time, c_.project.fps);
         if (!m->message.empty()) text += "  ·  " + midiSummary(m->message);
         if (!m->http.empty()) text += "\n" + httpSummary(m->http);
         if (m->hasOsc()) text += "\n" + osc::summary(m->osc);
-        auto* item = new QListWidgetItem(text, cues_);
+        auto* item = new QListWidgetItem(theme::cueIcon(m->hold, m->sends()), text, cues_);
+        item->setData(Qt::AccessibleTextRole, QString(m->hold ? "Hold: " : "Timed cue: ") + text);
         item->setData(Qt::UserRole, QString::fromStdString(m->id));
     }
     if (sorted.empty()) placeholder(cues_, "No cues yet\nAdd one with + Cue above the timeline");
@@ -788,9 +789,13 @@ void MainWindow::updatePlayback() {
     // Operator readout: the next cue and the time left in the show.
     const Frame now = c_.position(); const Marker* upcoming = c_.nextCue();
     next_->setText(QString("<span style='color:%1;'>Next</span>&nbsp;&nbsp;").arg(theme::css(theme::muted)) +
-        (upcoming ? QString("%1 %2 · in %3").arg(upcoming->hold ? "Ⅱ" : "◆", QString::fromStdString(upcoming->name).toHtmlEscaped(), countdown(upcoming->time - now))
+        (upcoming ? QString("%1 %2 · in %3").arg(theme::cueImage(upcoming->hold, upcoming->sends()), QString::fromStdString(upcoming->name).toHtmlEscaped(), countdown(upcoming->time - now))
                   : QString("<span style='color:%1;'>No further cues</span>").arg(theme::css(theme::muted))) +
         QString("<span style='color:%1;'>&nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;%2 left</span>").arg(theme::css(theme::muted), countdown(c_.project.show.duration - now)));
+    // The symbol is an image, so screen readers get words instead.
+    const QString nextName = (upcoming ? QString("Next: %1, %2, in %3").arg(QString::fromStdString(upcoming->name), Timeline::cueSummary(*upcoming), countdown(upcoming->time - now)) : QString("No further cues")) +
+        ", " + countdown(c_.project.show.duration - now) + " left";
+    if (next_->accessibleName() != nextName) next_->setAccessibleName(nextName);
     const QString playLabel = playing ? "Pause" : state == State::Held ? "Continue" : "Play";
     if (play_->text() != " " + playLabel || play_->icon().isNull()) { play_->setText(" " + playLabel); play_->setAccessibleName(playLabel); play_->setIcon(theme::icon(playing ? theme::Icon::Pause : theme::Icon::Play, QColor("#0d1217"), 14)); }
     QString async = c_.transport.asyncVoices() ? QString(" · %1 async playing").arg(c_.transport.asyncVoices()) : "";
@@ -871,7 +876,7 @@ void MainWindow::updateInspector() {
         const int property = curveProperty_->currentIndex(); if (visual && property < 2) curveProperty_->setCurrentIndex(5); if (!visual && property >= 2) curveProperty_->setCurrentIndex(0);
         updateCurve();
     } else if (auto* marker = selectedMarker()) {
-        heading(theme::cue, QString::fromStdString(marker->name), marker->hold ? "Hold cue" : "Cue");
+        heading(theme::cueColor(marker->hold), QString::fromStdString(marker->name), marker->hold ? "Hold cue" : "Cue");
         inspector_->setCurrentIndex(2); markerName_->setText(QString::fromStdString(marker->name)); markerTime_->setValue(seconds(marker->time)); markerHold_->setChecked(marker->hold);
         cueTiming_->setCurrentIndex(!marker->hold || marker->timing == CueTiming::Arrival ? 0 : 1);
         cueTiming_->setEnabled(marker->hold);
