@@ -209,6 +209,8 @@ When you place a video that contains embedded audio onto a picture layer, Simple
 
 Looping clips—and any clip linked to a looping partner—cannot be split, because loops always wrap back to **Source in**. Splitting at a cue leaves them whole and splits the rest.
 
+Until you change either half, a split audio clip plays straight across the cut just like the original. When playback starts exactly on the cut, for example after **Continue** from a hold there, the second half fades in over 2.5 ms to avoid a click, as any clip resuming partway does. On an async track, a hold or pause before the cut lets the first half run ahead; the second half still begins at its own **Source in**.
+
 ---
 
 ## Text and picture layers

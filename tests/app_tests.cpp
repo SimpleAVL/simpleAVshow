@@ -3572,6 +3572,35 @@ private slots:
         QCOMPARE(trimmed.alpha.points.front().time, Frame{0}); QCOMPARE(trimmed.alpha.points.front().value, 1.);
         QVERIFY(trimmed.alpha.points.front().shape == CurveShape::Hold); QCOMPARE(trimmed.alpha.at(frames(5), 0), 1.);
     }
+    void playbackCrossesSplitsUnchanged() {
+        Project whole = newProject(); whole.show.clips.clear(); whole.show.markers.clear(); whole.assets.clear(); whole.show.duration = frames(2);
+        whole.show.tracks = {{"a", "Audio", false, false, false, 1, 0, 0, 1}, {"b", "Ambience", false, true, false, 1, 0, 2, 3}};
+        auto audio = std::make_shared<AudioData>();
+        for (Frame i = 0; i < frames(3); ++i) for (double phase : {0., 1.}) audio->samples.push_back(static_cast<float>(.4 + .1 * std::sin(i * .05 + phase)));
+        MediaAsset asset; asset.id = "tone"; asset.name = "Tone"; asset.audio = audio; asset.duration = 3; whole.assets.insert(asset.id, asset);
+        for (int track : {0, 1}) {
+            Clip clip; clip.id = track ? "b" : "a"; clip.assetId = "tone"; clip.track = track; clip.offset = 100; clip.duration = frames(2);
+            clip.volume.points = {{0, .2}, {frames(1) + 50, 1}, {frames(1.5), .3}}; clip.balance.points = {{0, -1}, {frames(2), 1}};
+            whole.show.clips.push_back(clip);
+        }
+        bindAudio(whole);
+        const auto play = [](const Project& p) {
+            Transport t; t.configure(std::make_shared<Show>(p.show)); t.command({Action::Play});
+            std::vector<float> out(static_cast<std::size_t>(frames(2)) * 4);
+            for (Frame at = 0; at < frames(2); at += 480) t.render(out.data() + at * 4, 480, 4);
+            return out;
+        };
+        const auto expected = play(whole);
+        const auto matches = [&](Project split) {
+            bindAudio(split); const auto actual = play(split);
+            for (std::size_t i = 0; i < actual.size(); ++i) if (std::abs(actual[i] - expected[i]) > 1e-5) {
+                qWarning("frame %zu: unsplit %f, split %f", i / 4, expected[i], actual[i]); return false;
+            }
+            return true;
+        };
+        Project split = whole; splitLinked(split, "a", frames(1)); QCOMPARE(split.show.clips.size(), std::size_t{3}); QVERIFY(matches(split));
+        splitAllClips(split, frames(1) + 60); QCOMPARE(split.show.clips.size(), std::size_t{5}); QVERIFY(matches(split));
+    }
     void timelineEditsKeyframesWithTheMouse() {
         Controller c; auto project = newProject(); project.show.clips.clear(); project.show.markers.clear(); project.assets.clear();
         project.show.tracks = {{"audio", "Audio", false, false, false, 1, 0, 0, 1}}; project.show.duration = frames(60);

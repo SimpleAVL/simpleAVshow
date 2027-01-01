@@ -73,6 +73,37 @@ void Transport::cut(std::size_t i) noexcept {
     float left, right;
     if (buffers_[i]) buffers_[i]->peek(source, left, right); // Hold the tail's block before the voice retargets.
 }
+// Find each clip's continuation. Control thread only, with starts_ sorted by clip start.
+void Transport::join() {
+    joins_.assign(show_->clips.size(), {});
+    for (const auto i : starts_) {
+        const auto& first = show_->clips[i];
+        if (!first.audio || first.loop || show_->tracks[first.track].visual) continue;
+        auto at = std::lower_bound(starts_.begin(), starts_.end(), first.end(), [this](std::size_t c, Frame t) { return show_->clips[c].start < t; });
+        for (; at != starts_.end() && show_->clips[*at].start == first.end(); ++at) {
+            const auto& second = show_->clips[*at];
+            if (joins_[*at].continues || second.track != first.track || second.audio != first.audio || second.offset != first.offset + first.duration) continue;
+            const auto same = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+            joins_[*at].continues = true;
+            joins_[i].next = static_cast<int>(*at);
+            joins_[i].seamless = same(first.volume.at(first.duration, first.gain), second.volume.at(0, second.gain)) &&
+                same(first.balance.at(first.duration, first.pan), second.balance.at(0, second.pan));
+            break;
+        }
+    }
+}
+// The voice before this continuation has just reached its timeline end. If this one plays the very next
+// source frame at the same level, it carries on as the same sound, including an unfinished fade-in.
+// Otherwise (edited levels, an async source moved on by a hold, a miss or a hold here) the two crossfade.
+void Transport::takeOver(std::size_t i) noexcept {
+    auto& voice = voices_[i];
+    const auto from = static_cast<std::size_t>(voice.from);
+    auto& previous = voices_[from];
+    voice.from = -1;
+    if (previous.audible && voice.ready && joins_[from].seamless && previous.next == voice.at) voice.attack = previous.attack;
+    else if (previous.audible || previous.missed) { cut(from); voice.attack = fadeFrames; }
+    previous = {};
+}
 void Transport::configure(std::shared_ptr<const Show> show, Frame position) {
     if (!show || show->duration <= 0 || show->duration > maxFrame) throw std::invalid_argument("Invalid show duration");
     // Failing partway (out of memory, no worker thread) must not leave voices without their buffers:
@@ -83,7 +114,7 @@ void Transport::configure(std::shared_ptr<const Show> show, Frame position) {
 }
 void Transport::disarm() noexcept {
     stopAudioWorker();
-    show_.reset(); buffers_.clear(); ranges_.clear(); voices_.clear(); releases_.clear(); releasing_.clear();
+    show_.reset(); buffers_.clear(); ranges_.clear(); joins_.clear(); voices_.clear(); releases_.clear(); releasing_.clear();
     starts_.clear(); markers_.clear(); active_.clear(); pictures_.clear();
     publishedSourceCount_ = 0; publishedSources_.reset(); state_ = State::Stopped; heldMarker_ = -1;
     publishedState_.store(State::Stopped); publishedVoices_.store(0); armed_.store(false);
@@ -145,6 +176,7 @@ void Transport::load(std::shared_ptr<const Show> show, Frame position) {
         }
     }
     std::stable_sort(starts_.begin(), starts_.end(), [this](auto a, auto b) { return show_->clips[a].start < show_->clips[b].start; });
+    join();
     markers_.resize(show_->markers.size()); std::iota(markers_.begin(), markers_.end(), 0);
     std::stable_sort(markers_.begin(), markers_.end(), [this](auto a, auto b) { return show_->markers[a].time < show_->markers[b].time; });
     locate(position_);
@@ -281,7 +313,10 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
                 const auto i = active_[cursor]; const auto& clip = show_->clips[i]; const auto& track = show_->tracks[clip.track]; auto& voice = voices_[i];
                 voice.ready = false;
                 if (!clip.contains(position_) && state_ == State::Playing) {
-                    cut(i); voice = {}; active_[cursor] = active_.back(); active_.pop_back(); continue;
+                    // A continuation takes over below, once it is known whether it can sound on this frame.
+                    if (joins_[i].next >= 0) voices_[joins_[i].next].from = static_cast<int>(i);
+                    else { cut(i); voice = {}; }
+                    active_[cursor] = active_.back(); active_.pop_back(); continue;
                 }
                 ++cursor;
                 Frame source;
@@ -305,8 +340,8 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
                         ready = false; continue;
                     }
                 } else residentSample(*clip.audio, ranges_[i], source, voice.left, voice.right);
-                // Entering mid-source, or returning after a gap, fades in.
-                if (!voice.audible && ((!track.async && source != clip.offset) || voice.missed)) voice.attack = fadeFrames;
+                // Entering mid-source, at a split or returning after a gap fades in.
+                if (!voice.audible && ((!track.async && (source != clip.offset || joins_[i].continues)) || voice.missed)) voice.attack = fadeFrames;
                 voice.missed = false;
                 voice.at = source; voice.ready = true;
             }
@@ -324,7 +359,11 @@ void Transport::render(float* output, unsigned count, unsigned channels) noexcep
                 }
             }
             // Voices that stop sounding fade out. A miss fades every voice; normal voices fade back in once ready.
-            for (const auto i : active_) if (waiting || !voices_[i].ready) cut(i);
+            for (const auto i : active_) {
+                if (waiting) voices_[i].ready = false;
+                if (voices_[i].from >= 0) takeOver(i);
+                if (!voices_[i].ready) cut(i);
+            }
             if (!waiting) for (const auto i : active_) {
                 const auto& clip = show_->clips[i]; const auto& track = show_->tracks[clip.track]; auto& voice = voices_[i];
                 if (track.async && voice.state == VoiceState::Running) {

@@ -96,14 +96,20 @@ private:
     struct Voice {
         VoiceState state = VoiceState::Dormant; Frame source = 0, at = 0, next = 0; float left = 0, right = 0;
         bool ready = false, audible = false, missed = false; int attack = 0;
+        int from = -1; // This frame only: the voice ending where this continuation begins.
         std::size_t volumeKey = 0, balanceKey = 0; double pan = 2, leftGain = 1, rightGain = 1, gain = 0;
     };
     // A cut voice keeps reading its source past the cut, fading from its last gains to silence.
     // A one-shot source has nothing past its end: the tail holds its last frame (left, right) instead,
     // so a file ending mid-waveform ramps to silence rather than stepping there with a click.
     struct Release { Frame source = 0; double gain = 0, leftGain = 1, rightGain = 1; int frames = 0; float left = 0, right = 0; bool hold = false; };
+    // Two abutting clips on a track that play one source straight through, as a split leaves them.
+    // next: the clip continuing this one. continues: this clip continues another, so it starts mid-material.
+    // seamless: volume and balance also carry on unchanged into next.
+    struct Join { int next = -1; bool continues = false, seamless = false; };
     std::shared_ptr<const Show> show_;
     std::vector<SourceRange> ranges_;
+    std::vector<Join> joins_;
     std::vector<Voice> voices_;
     std::vector<Release> releases_;
     std::vector<std::size_t> starts_, markers_, active_, releasing_, pictures_;
@@ -142,6 +148,8 @@ private:
     void locate(Frame position) noexcept;
     Frame entry(std::size_t clip, Frame position) const noexcept;
     void prime() noexcept;
+    void join();
+    void takeOver(std::size_t clip) noexcept;
     void cut(std::size_t clip) noexcept;
 };
 }
