@@ -499,6 +499,7 @@ MainWindow::~MainWindow() {
     // Its slots must not run on a MainWindow whose destructor has already run (Qt 6.12 asserts on it).
     for (auto* child : findChildren<QObject*>()) disconnect(child, nullptr, this, nullptr);
     // Destroy child widgets that hold references to mcp_/c_ before member destructors run.
+    delete oscEditor_;
     delete source_;
     delete mediaPool_;
     if (agentChat_) {
@@ -660,9 +661,7 @@ void MainWindow::buildInspector() {
         commitInspector();
         c_.testHttp(httpEditor_->requests());
     });
-    oscEditor_ = new OscCueEditor; cueLayout->addWidget(oscEditor_);
-    oscEditor_->setConsole(c_.grandMA3());
-    connect(&c_, &Controller::grandMA3Changed, this, [this] { oscEditor_->setConsole(c_.grandMA3()); });
+    oscEditor_ = new OscCueEditor(c_); cueLayout->addWidget(oscEditor_);
     connect(oscEditor_, &OscCueEditor::consoleSettingsRequested, this, [this] { showOutputs(OutputSection::GrandMA3); });
     connect(oscEditor_, &OscCueEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(oscEditor_); } });
     connect(oscEditor_, &OscCueEditor::editingFinished, this, &MainWindow::commitInspector);
@@ -1256,6 +1255,7 @@ void MainWindow::addText() {
     if (c_.edit([=](Project& p) { p.show.duration = std::max(p.show.duration, clip.end() + std::min(frames(5), maxFrame - clip.end())); p.show.clips.push_back(clip); })) timeline_->selectClip(QString::fromStdString(clip.id));
 }
 void MainWindow::addMarker() {
+    commitInspector(); // Finish the previous cue before creating the next undo step.
     // Number after the highest existing "Hold N" so names stay unique after deletions.
     int number = 0;
     for (const auto& m : c_.project.show.markers) if (m.name.starts_with("Hold ")) number = std::max(number, QString::fromStdString(m.name.substr(5)).toInt());
