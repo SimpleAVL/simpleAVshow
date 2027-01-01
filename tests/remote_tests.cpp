@@ -179,6 +179,57 @@ private slots:
         QCOMPARE(c.position(), parked); QVERIFY(c.status.contains("show mode", Qt::CaseInsensitive));
         QCOMPARE(http(server, base + "/cues").json()["cues"].toArray().size(), 3);
     }
+    void timelineContents() {
+        Controller c; RemoteServer server(c); QVERIFY(server.start(0)); const QString base = "/" + server.key();
+        auto project = demoProject(); project.assets["demo-click"].path = "/private/media/click.wav";
+        project.show.clips.back().duration = frames(52);
+        c.replace(project);
+        QCOMPARE(http(server, base + "/timeline", "POST", "{}").status, 405);
+        const auto reply = http(server, base + "/timeline"); QCOMPARE(reply.status, 200); const auto timeline = reply.json();
+        QCOMPARE(timeline["revision"].toString(), server.state()["timeline"].toString());
+        QCOMPARE(timeline["duration"].toDouble(), 70.); QCOMPARE(timeline["fps"].toDouble(), 24.);
+        const auto tracks = timeline["tracks"].toArray(), clips = timeline["clips"].toArray();
+        QCOMPARE(tracks.size(), static_cast<qsizetype>(project.show.tracks.size())); QCOMPARE(clips.size(), 4);
+        QCOMPARE(tracks[0].toObject()["kind"].toString(), "picture"); QCOMPARE(tracks[3].toObject()["name"].toString(), QString::fromStdString(project.show.tracks[3].name));
+        // Text clips go by their first line, media by its name; the file's location stays on the computer.
+        QCOMPARE(clips[1].toObject()["name"].toString(), "THE OPENING SCENE"); QCOMPARE(clips[1].toObject()["start"].toDouble(), 2.);
+        QVERIFY(!clips[1].toObject().contains("levels")); QVERIFY(!reply.body.contains("/private/media"));
+        const auto click = clips[3].toObject(); QCOMPARE(click["name"].toString(), "Click · 120 BPM (generated)");
+        QCOMPARE(click["length"].toDouble(), 52.); QCOMPARE(timeline["rate"].toDouble(), 10.);
+        // A click every half second, silent in between and after the 20 s source ends.
+        const auto levels = click["levels"].toString(); QCOMPARE(levels.size(), 520);
+        QVERIFY(levels[0] != '0'); QCOMPARE(levels[2], QChar('0')); QVERIFY(levels[5] != '0'); QCOMPARE(levels[300], QChar('0'));
+        // The revision follows what is drawn, including undo, and ignores other edits.
+        const auto revision = [&] { return server.state()["timeline"].toString(); }; const auto before = revision();
+        QVERIFY(c.edit([](Project& p) { p.show.markers[0].hold = false; })); QCOMPARE(revision(), before);
+        QVERIFY(c.edit([](Project& p) { p.show.clips[1].start += frames(1); })); QVERIFY(revision() != before);
+        c.undo(); QCOMPARE(revision(), before);
+        // Long shows get coarser waveforms instead of a larger reply.
+        QVERIFY(c.edit([](Project& p) { p.show.duration = frames(4 * 3600); p.show.clips[2].duration = frames(4 * 3600); }));
+        const auto coarse = server.timeline(); QVERIFY(coarse["rate"].toDouble() < 2);
+        QVERIFY(QJsonDocument(coarse).toJson(QJsonDocument::Compact).size() < 30000);
+    }
+    void scrubbing() {
+        Controller c; RemoteServer server(c); QVERIFY(server.start(0)); c.replace(demoProject());
+        const auto seek = [&](QByteArray seconds, bool confirmed = false) {
+            return http(server, "/" + server.key() + "/command", "POST", "{\"action\":\"seek\",\"seconds\":" + seconds + ",\"confirmed\":" + (confirmed ? "true" : "false") + "}");
+        };
+        QVERIFY(seek("20.5").json()["accepted"].toBool()); settle(c);
+        QCOMPARE(c.position(), frames(20.5)); QCOMPARE(c.transport.state(), State::Paused); QVERIFY(c.status.contains("Jump to 00:00:20:12"));
+        // Limited to the show.
+        QVERIFY(seek("1e300").json()["accepted"].toBool()); settle(c); QCOMPARE(c.position(), c.project.show.duration);
+        QVERIFY(seek("-5").json()["accepted"].toBool()); settle(c); QCOMPARE(c.position(), Frame{0});
+        // The time must be a number, and accompany only this action.
+        QCOMPARE(seek("\"20\"").status, 400); QCOMPARE(send(server, "seek").status, 400);
+        QCOMPARE(http(server, "/" + server.key() + "/command", "POST", R"({"action":"go","seconds":3})").status, 400);
+        // A scrub that has not yet seen the show start must not move it.
+        c.transport.command({Action::Play}); settle(c); const Frame playing = c.position();
+        QCOMPARE(seek("30").json()["accepted"].toBool(), false); settle(c); QCOMPARE(c.position(), playing + 1);
+        QVERIFY(seek("30", true).json()["accepted"].toBool()); settle(c);
+        QCOMPARE(c.transport.state(), State::Playing); QVERIFY(c.position() >= frames(30));
+        c.setShowMode(true); const Frame locked = c.position();
+        QCOMPARE(seek("5", true).json()["accepted"].toBool(), false); settle(c); QCOMPARE(c.position(), locked + 1);
+    }
     void showModeToggle() {
         Controller c; RemoteServer server(c); QVERIFY(server.start(0)); c.replace(demoProject());
         QStringList problems; server.showModeProblems = [&] { return problems; };

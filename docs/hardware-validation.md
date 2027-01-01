@@ -32,7 +32,7 @@ Automated tests confirm software logic, not how your specific audio interface, A
 
 ## 4. Show mode, files, and fault recovery
 
-- [ ] **Show mode lock:** Enter **Show mode** and confirm edits and timeline seeks are blocked while **Space** and **double-Escape** (plus the **Stop All** button and phone remote, if used) work reliably. If using the phone remote, also confirm cue jumps are locked in Show mode and unlocking takes two taps.
+- [ ] **Show mode lock:** Enter **Show mode** and confirm edits and timeline seeks are blocked while **Space** and **double-Escape** (plus the **Stop All** button and phone remote, if used) work reliably. If using the phone remote, also confirm cue jumps (and timeline scrubbing on a tablet) are locked in Show mode and unlocking takes two taps.
 - [ ] **File transfer & recovery:** Save, reopen, move a show with its media (or round-trip via `.savpack`), and verify opening a `.savshow.autosave` sidecar works cleanly.
 - [ ] **Device disconnect drill:** Unplug the audio interface mid-playback and verify the show halts cleanly. Press **Play** while still unplugged and confirm it stays blocked (no silent switch to built-in speakers). Reconnect, click **Refresh devices** (or pick a backup interface after **Stop All** and leaving Show mode), and verify recovery. Repeat with a MIDI disconnect so you recognize the warning banner.
 - [ ] **Log your baseline:** Record the SimpleAVShow version (`Help → About SimpleAVShow`), OS build, ASIO driver version, buffer size, and health-indicator counts from your clean full rehearsal.
