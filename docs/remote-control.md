@@ -2,7 +2,7 @@
 
 [Manual contents](README.md) · Previous: [5. Running a show](running-a-show.md) · Next: [7. Saving and recovery](saving-and-recovery.md)
 
-The phone remote lets you run playback from any phone or tablet browser on the same local network—no app to install. It displays the live show clock, transport state, next cue, time remaining, a progress bar marked with a tick for every cue, active hold name, and any playback warnings. Two large buttons handle **Play / Pause / Continue** and **Stop All**, and outside Show mode you can jump to the previous, next, or any specific cue. You can also turn **Show mode** itself on and off.
+The phone remote lets you run playback from any phone or tablet browser on the same local network—no app to install. It displays the live show clock, transport state, next cue, time remaining, a progress bar marked with a tick for every cue (amber for holds), active hold name, and any playback warnings. Two large buttons handle **Play / Pause / Continue** and **Stop All**, and outside Show mode you can jump to the previous, next, or any specific cue. You can also turn **Show mode** itself on and off.
 
 ---
 
@@ -34,7 +34,7 @@ The phone remote lets you run playback from any phone or tablet browser on the s
 Use these while rehearsing, with Show mode off:
 
 - **Previous / Next** jump to the closest cue before or after the playhead. Each button names the cue it will jump to and sends that exact cue's ID, so a delayed or repeated tap can never overshoot to another cue.
-- **Cues** opens the full cue list with times. **Ⅱ** marks a hold and **◆** marks a timed cue. The **MIDI**, **HTTP** and **OSC** badges show which outputs the cue triggers. The remote receives no request details, OSC addresses or arguments. Tap any cue to jump to it, or tap **Start of show** to rewind. The list highlights the upcoming cue and any active hold, and scrolls along with the show. On a tablet or a phone held sideways, it stays open beside the transport.
+- **Cues** opens the full cue list with times. An amber pause symbol marks a hold and a blue play symbol marks a timed cue. Solid [symbols](cues-and-midi.md#cue-symbols) send an action; outlined ones send nothing. A key at the top of the list explains them. The **MIDI**, **HTTP** and **OSC** badges show which outputs the cue triggers. The remote receives no request details, OSC addresses or arguments. Tap any cue to jump to it, or tap **Start of show** to rewind. The list highlights the upcoming cue and any active hold, and scrolls along with the show. On a tablet or a phone held sideways, it stays open beside the transport.
 - **Two taps while running:** While the show is playing, holding, or has async tracks running, a jump needs a second tap within three seconds (enforced on the server too). The first tap locks in the target cue so a cue passing in between cannot change where the second tap jumps. When stopped or paused, one tap is enough.
 
 A jump behaves like a seek in the editor. A stopped or paused show stays parked at the cue until you press **Play**. A playing show continues from there and sends any [MIDI, HTTP and OSC actions](cues-and-midi.md#choose-when-the-outputs-fire) set for arrival immediately.

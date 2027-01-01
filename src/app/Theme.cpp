@@ -1,6 +1,7 @@
 #include "app/Theme.h"
 #include <algorithm>
 #include <QApplication>
+#include <QBuffer>
 #include <QFrame>
 #include <QLabel>
 #include <QListWidget>
@@ -255,6 +256,38 @@ QIcon icon(Icon kind, const QColor& color, int size) {
         result.addPixmap(disabled, QIcon::Disabled);
     }
     return result;
+}
+
+void paintCue(QPainter& p, const QRectF& rect, bool hold, bool sends, const QColor& color) {
+    p.save(); p.setRenderHint(QPainter::Antialiasing);
+    p.translate(rect.topLeft()); p.scale(rect.width() / 14., rect.height() / 14.);
+    QPainterPath outline, glyph;
+    outline.addRoundedRect(QRectF(1, 1, 12, 12), 2, 2);
+    if (hold) { glyph.addRect(QRectF(4.25, 4, 2, 6)); glyph.addRect(QRectF(7.75, 4, 2, 6)); }
+    else glyph.addPolygon(QPolygonF{QPointF(4.75, 3.75), QPointF(10.25, 7), QPointF(4.75, 10.25), QPointF(4.75, 3.75)});
+    if (sends) p.fillPath(outline.subtracted(glyph), color);
+    else {
+        p.fillPath(glyph, color);
+        p.setBrush(Qt::NoBrush); p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(outline);
+    }
+    p.restore();
+}
+
+static QPixmap cuePixmap(bool hold, bool sends) {
+    QPixmap pixmap(32, 32); pixmap.setDevicePixelRatio(2); pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap); paintCue(p, QRectF(1, 1, 14, 14), hold, sends, cueColor(hold)); p.end();
+    return pixmap;
+}
+QIcon cueIcon(bool hold, bool sends) { return QIcon(cuePixmap(hold, sends)); }
+
+QString cueImage(bool hold, bool sends) {
+    static QString cached[2][2];
+    auto& image = cached[hold][sends];
+    if (image.isEmpty()) {
+        QByteArray png; QBuffer buffer(&png); buffer.open(QIODevice::WriteOnly); cuePixmap(hold, sends).save(&buffer, "PNG");
+        image = "<img src='data:image/png;base64," + QString::fromLatin1(png.toBase64()) + "' width='16' height='16' style='vertical-align: middle;'>";
+    }
+    return image;
 }
 
 QIcon dot(const QColor& color) {

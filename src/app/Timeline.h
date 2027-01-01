@@ -37,6 +37,7 @@ signals:
     void splitAtCueRequested();
 protected:
     void paintEvent(QPaintEvent*) override;
+    bool viewportEvent(QEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
@@ -109,6 +110,8 @@ private:
     int clipAt(QPointF pos) const;
     // The cue whose flag is under pos, or -1.
     int markerAt(QPointF pos) const;
+    // What a cue does, in words: "holds, sends MIDI, OSC".
+    static QString cueSummary(const Marker& marker);
     void commitCurve(const std::string& id, int property, const Envelope& curve);
 };
 }

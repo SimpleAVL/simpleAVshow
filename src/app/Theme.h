@@ -6,6 +6,7 @@
 class QApplication;
 class QLabel;
 class QListWidget;
+class QPainter;
 class QPushButton;
 class QWidget;
 
@@ -34,7 +35,8 @@ inline const QColor muted{"#737476"};
 inline const QColor picture{"#6f93e8"};
 inline const QColor asyncAudio{"#4cbfa6"};
 inline const QColor audio{"#ab8ddb"};
-inline const QColor cue{"#e3b85c"};
+inline const QColor cue{"#e3b85c"};         // Cues that hold.
+inline const QColor timedCue{"#8fc1f2"};    // Cues that playback passes without stopping.
 
 enum class Icon { Play, Pause, Stop, Plus, Minus, Display, Lock, Chat, Close, Folder, NewFolder, Up, Fit, ChevronDown };
 
@@ -42,6 +44,13 @@ enum class Icon { Play, Pause, Stop, Plus, Minus, Display, Lock, Chat, Close, Fo
 void apply(QApplication& app);
 QString styleSheet();
 QIcon icon(Icon kind, const QColor& color = secondary, int size = 16);
+// Cue symbols, the same on the timeline, in lists and on the phone remote: a flag with pause bars holds,
+// one with a play triangle does not. Solid symbols send MIDI, HTTP or OSC; outlined ones send nothing.
+inline const QColor& cueColor(bool hold) { return hold ? cue : timedCue; }
+void paintCue(QPainter& p, const QRectF& rect, bool hold, bool sends, const QColor& color);
+QIcon cueIcon(bool hold, bool sends);
+// The same symbol as an <img> for rich-text labels.
+QString cueImage(bool hold, bool sends);
 // A small filled circle for state indicators on buttons.
 QIcon dot(const QColor& color);
 // Quiet uppercase-free section title.

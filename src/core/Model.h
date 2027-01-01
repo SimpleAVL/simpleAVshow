@@ -173,6 +173,7 @@ struct Marker {
     std::vector<HttpRequest> http{}; // In order, e.g. stage a key, then apply it.
     OscAction osc{};
     bool hasOsc() const noexcept { return !std::holds_alternative<std::monostate>(osc); }
+    bool sends() const noexcept { return !message.empty() || !http.empty() || hasOsc(); }
     bool operator==(const Marker&) const = default;
 };
 struct Show {

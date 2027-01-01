@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 #include "app/MidiMessageEditor.h"
 #include "app/Project.h"
+#include "app/Theme.h"
 #include "media/Media.h"
 #include "media/AudioSources.h"
 #include "media/MidiOutput.h"
@@ -619,6 +620,30 @@ private slots:
         QVERIFY(c.edit([](Project& p) { p.show.markers = {{"right", "Right", frames(4) + frames(14. / 22), true}, {"left", "Left", frames(4), true}}; }));
         QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("left"));
         QTest::mouseClick(timeline->viewport(), Qt::LeftButton, {}, QPoint(190 + 4 * 22 + 14 + 5, 40)); QCOMPARE(timeline->selectedMarker, QString("right"));
+        c.dirty = false;
+    }
+    void cueSymbolsShowHoldAndAction() {
+        MainWindow window; window.show(); auto& c = window.controller();
+        auto p = newProject(); p.show.duration = frames(20);
+        for (int i = 0; i < 4; ++i) {
+            Marker m; m.id = m.name = std::to_string(i); m.time = frames(2 + 4 * i); m.hold = i < 2;
+            if (i % 2 == 0) m.message = {0xC0, 4};
+            p.show.markers.push_back(m);
+        }
+        c.replace(p); auto* timeline = window.findChild<Timeline*>(); timeline->setZoom(22);
+        const QStringList words{"holds, sends MIDI", "holds, sends nothing", "does not hold, sends MIDI", "does not hold, sends nothing"};
+        for (int i = 0; i < 4; ++i) {
+            timeline->selectMarker(QString::number(i));
+            QVERIFY2(timeline->describe().endsWith(", " + words[i]), qPrintable(timeline->describe()));
+        }
+        timeline->selectMarker({});
+        const QImage image = timeline->viewport()->grab().toImage(); const double ratio = image.devicePixelRatio();
+        const auto close = [](QColor a, QColor b) { return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue()) < 30; };
+        for (int i = 0; i < 4; ++i) {
+            // Just inside the lower edge, clear of the pause or play symbol: filled only when the cue sends.
+            const QPoint inside(int((190 + (2 + 4 * i) * 22 + 8.5) * ratio), int(43.5 * ratio));
+            QCOMPARE(close(image.pixelColor(inside), theme::cueColor(i < 2)), i % 2 == 0);
+        }
         c.dirty = false;
     }
     void showModeEscapeNeedsTwoPresses() {

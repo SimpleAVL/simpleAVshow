@@ -17,6 +17,21 @@ Each output is independent. Choose **No message** under MIDI or OSC, or **No req
 
 Checkboxes and dropdowns save to the cue immediately. Press **Enter** or leave a single-line field to commit typed values. In **JSON body**, **Enter** inserts a line break and **Tab** leaves the field. **Play**, **Save** and **Export** also commit valid edits. Each change can be undone.
 
+### Cue symbols
+
+The timeline, the **Cues** tab, the **Next** readout and the [phone remote](remote-control.md#jump-between-cues) use the same symbols. The symbol and color show whether a cue holds. The fill shows whether it sends anything.
+
+![Four cue flags on the timeline: solid amber pause, outlined amber pause, solid blue play and outlined blue play](screenshots/06-cue-symbols.png)
+
+| Symbol | Holds | Sends MIDI, HTTP or OSC |
+| --- | --- | --- |
+| Solid amber flag with a pause symbol | Yes | Yes |
+| Outlined amber flag with a pause symbol | Yes | No |
+| Solid blue flag with a play symbol | No | Yes |
+| Outlined blue flag with a play symbol | No | No |
+
+On the timeline, the left edge of the flag marks the cue's exact time. Point at a flag to see what the cue does and which outputs it uses.
+
 ### Navigating and managing cues
 
 - Click a flag on the timeline or an entry in the **Cues** tab to select it.
