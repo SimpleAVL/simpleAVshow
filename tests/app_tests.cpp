@@ -656,6 +656,12 @@ private slots:
         const QImage stacked = timeline->viewport()->grab().toImage(); const double left = 190 + 2 * 22;
         QVERIFY(close(stacked.pixelColor(int((left + 8.5) * ratio), int(43.5 * ratio)), theme::cueColor(true)));
         QVERIFY(close(stacked.pixelColor(int((left + 4.25) * ratio), int(40 * ratio)), theme::background));
+        // A neighbour's label stays behind the symbol, whatever the stored order.
+        const auto flag = [&] { return timeline->viewport()->grab().toImage().copy(int((left + 22) * ratio), int(34 * ratio), int(12 * ratio), int(12 * ratio)); };
+        QVERIFY(c.edit([](Project& next) { auto& m = next.show.markers; m[0].time = frames(3); m[0].name = "Later"; m[1].name.clear(); }));
+        const QImage clear = flag();
+        QVERIFY(c.edit([](Project& next) { next.show.markers[1].name = "WWWWWWWWWWWW"; })); QCOMPARE(flag(), clear);
+        QVERIFY(c.edit([](Project& next) { next.show.markers[0].time = next.show.markers[1].time; }));
         // Dragging one out of the stack previews each on its own.
         auto* view = timeline->viewport(); const QPoint grab(int(left) + 6, 40), to = grab + QPoint(110, 0);
         QTest::mousePress(view, Qt::LeftButton, {}, grab);

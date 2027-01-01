@@ -572,15 +572,16 @@ void Timeline::paintEvent(QPaintEvent* event) {
     for (std::size_t i = 0; i < show.markers.size(); ++i) {
         auto& group = groups[shownTime(i)]; group.hold |= show.markers[i].hold; group.sends |= show.markers[i].sends();
     }
-    for (std::size_t i = 0; i < show.markers.size(); ++i) {
+    // Labels first, so a neighbour's name never runs across a symbol.
+    for (const bool labels : {true, false}) for (std::size_t i = 0; i < show.markers.size(); ++i) {
         const auto& marker = show.markers[i]; const auto [hold, sends] = groups[shownTime(i)];
         const double x = xAt(shownTime(i)); const bool selected = marker.id == selectedMarker.toStdString();
         const QColor color = selected ? theme::cueColor(hold).lighter(125) : theme::cueColor(hold);
+        if (labels) { p.setPen(color); p.drawText(QRectF(x + 18, 29, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name)); continue; }
         // The flag's left edge runs down as a pole at the exact time.
         p.fillRect(QRectF(x - .7, 34, 1.4, ruler - 34), color);
-        p.fillRect(QRectF(x, 34, 12, 12), theme::background); // A close neighbour must not show through the symbol.
+        p.fillRect(QRectF(x, 34, 12, 12), theme::background); // Nothing behind may show through the symbol.
         theme::paintCue(p, QRectF(x - 1, 33, 14, 14), hold, sends, color);
-        p.setPen(color); p.drawText(QRectF(x + 18, 29, 150, 22), Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(marker.name));
     }
     p.restore();
     const double playhead = xAt(playhead_);
