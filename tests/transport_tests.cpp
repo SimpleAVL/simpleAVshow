@@ -270,19 +270,19 @@ int main() {
             expect(h.epoch != t.epoch() && o.epoch != t.epoch(), "Stop All invalidates queued HTTP and OSC");
         }},
         {"arrival and resume MIDI fire once; seeks do not send", [] {
-            auto p = show(false); p->markers = {{"arrive", "Arrival", 2, true, MidiTiming::Arrival, {0x90, 60, 100}},
-                {"resume", "Resume", 5, true, MidiTiming::Resume, {0xc0, 4}}};
+            auto p = show(false); p->markers = {{"arrive", "Arrival", 2, true, CueTiming::Arrival, {0x90, 60, 100}},
+                {"resume", "Resume", 5, true, CueTiming::Resume, {0xc0, 4}}};
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 20, out);
-            MidiEvent event; expect(t.takeMidi(event) && event.marker == 0 && event.time == 2, "arrival fires"); expect(!t.takeMidi(event), "arrival only once");
+            CueEvent event; expect(t.takeMidi(event) && event.marker == 0 && event.time == 2, "arrival fires"); expect(!t.takeMidi(event), "arrival only once");
             play(t); render(t, 20, out); expect(t.position() == 5, "next hold reached"); expect(!t.takeMidi(event), "resume message waits");
             play(t); render(t, 1, out); expect(t.takeMidi(event) && event.marker == 1 && event.time == 5, "resume message fires"); expect(!t.takeMidi(event), "resume only once");
             t.command({Action::Pause}); t.command({Action::Seek, 2}); render(t, 0, out); expect(!t.takeMidi(event), "seek sends no MIDI");
             play(t); render(t, 1, out); expect(t.takeMidi(event) && event.marker == 0, "landing on a marker arms it for play");
         }},
         {"multiple same-time holds are consumed together", [] {
-            auto p = show(); p->markers = {{"a", "A", 2, true}, {"b", "B", 2, true, MidiTiming::Resume, {0xc0, 2}}};
+            auto p = show(); p->markers = {{"a", "A", 2, true}, {"b", "B", 2, true, CueTiming::Resume, {0xc0, 2}}};
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 4, out); play(t); render(t, 1, out);
-            expect(t.position() == 3 && t.state() == State::Playing, "resume does not hit same marker again"); MidiEvent e; expect(t.takeMidi(e) && e.marker == 1, "same-time resume MIDI fires");
+            expect(t.position() == 3 && t.state() == State::Playing, "resume does not hit same marker again"); CueEvent e; expect(t.takeMidi(e) && e.marker == 1, "same-time resume MIDI fires");
         }},
         {"multichannel routes are synchronous and remain isolated", [] {
             auto p = show(false); p->tracks[0].left = 0; p->tracks[0].right = 1;
@@ -314,15 +314,15 @@ int main() {
             t.command({Action::Seek, 1}); play(t); render(t, 1, out); expect(t.state() == State::Playing && t.position() == 2, "queued seek then play");
         }},
         {"seek past the end while playing still fires the final cue", [] {
-            auto p = show(); p->duration = 4; p->clips[0].duration = 4; p->markers.push_back({"final", "Final", 4, true, MidiTiming::Arrival, {0xfc}});
+            auto p = show(); p->duration = 4; p->clips[0].duration = 4; p->markers.push_back({"final", "Final", 4, true, CueTiming::Arrival, {0xfc}});
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 1, out);
             t.command({Action::Seek, 50}); render(t, 1, out);
             expect(t.state() == State::Held && t.position() == 4, "final hold reached after seeking past the end");
-            MidiEvent e; expect(t.takeMidi(e), "final cue MIDI delivered");
+            CueEvent e; expect(t.takeMidi(e), "final cue MIDI delivered");
         }},
         {"a non-hold cue one sample before the end fires, also from Play on it", [] {
-            auto p = show(); p->duration = 5; p->clips[0].duration = 4; p->markers.push_back({"last", "Last", 4, false, MidiTiming::Arrival, {0xfc}});
-            Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 8, out); MidiEvent e;
+            auto p = show(); p->duration = 5; p->clips[0].duration = 4; p->markers.push_back({"last", "Last", 4, false, CueTiming::Arrival, {0xfc}});
+            Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 8, out); CueEvent e;
             expect(t.takeMidi(e) && t.state() == State::Ended && t.position() == 5, "played through: the cue fires, then the show ends");
             t.configure(p, 4); play(t); render(t, 2, out); expect(t.takeMidi(e) && t.state() == State::Ended, "play on the cue fires it");
         }},
@@ -335,7 +335,7 @@ int main() {
             auto p = show(); p->duration = 4; p->clips[0].duration = 4;
             p->markers.push_back({"final", "Final", 4, true, CueTiming::Resume, {0xfc}, {{"POST", "http://localhost/stop", "{}"}}, GrandMA3Goto{"1", 1}});
             Transport t; t.configure(p); play(t); std::vector<float> out; render(t, 10, out); expect(t.state() == State::Held && t.position() == 4, "final hold reached");
-            play(t); render(t, 1, out); expect(t.state() == State::Ended && t.asyncVoices() == 0, "resume ends the show"); MidiEvent e; expect(t.takeMidi(e), "final resume MIDI delivered");
+            play(t); render(t, 1, out); expect(t.state() == State::Ended && t.asyncVoices() == 0, "resume ends the show"); CueEvent e; expect(t.takeMidi(e), "final resume MIDI delivered");
             CueEvent h; expect(t.takeHttp(h) && h.time == 4 && h.epoch == t.epoch(), "final HTTP cue remains deliverable after show end");
             expect(t.takeOsc(h) && h.time == 4 && h.epoch == t.epoch(), "final OSC cue remains deliverable after show end");
         }},
@@ -380,12 +380,12 @@ int main() {
             auto p = show(false); p->clips.clear(); p->duration = frames(48 * 3600);
             for (int i = 700; i >= 0; --i) {
                 Clip c; c.track = 0; c.start = i * 2; c.duration = 1; c.audio = audio({.1f, 0.f}); p->clips.push_back(c);
-                p->markers.push_back({"m", "Cue", i * 2, false, MidiTiming::Arrival, {0xfa}});
+                p->markers.push_back({"m", "Cue", i * 2, false, CueTiming::Arrival, {0xfa}});
             }
             Transport t; t.configure(p); play(t); std::vector<float> out(2804);
             checkedRender(t, out.data(), 1402, 2);
             for (int i = 0; i < 701; ++i) { near(out[i * 4], .1, "scheduled clip onset"); near(out[i * 4 + 2], 0, "exclusive clip end"); }
-            MidiEvent event; int count = 0;
+            CueEvent event; int count = 0;
             while (t.takeMidi(event)) { expect(event.time == count * 2, "unsorted markers delivered in time order"); ++count; }
             expect(count == 701 && !t.eventOverflow(), "large cue group delivered");
             t.command({Action::Seek, 200}); checkedRender(t, out.data(), 1, 2); near(out[0], .1, "seek rebuilds active set");
@@ -467,9 +467,9 @@ int main() {
             auto storage = std::make_shared<PatternStorage>(frames(48 * 3600));
             auto p = show(false); p->duration = storage->length(); p->clips[0].duration = p->duration; p->clips[0].audio = diskAudio(storage);
             const Frame cue = frames(30 * 3600), hold = frames(31 * 3600);
-            p->markers.push_back({"cue", "Cue", cue, false, MidiTiming::Arrival, {0x90, 60, 100}});
-            p->markers.push_back({"hold", "Hold", hold, true, MidiTiming::Resume, {0x90, 61, 100}});
-            Transport t; t.configure(p); std::vector<float> out(64 * 2); MidiEvent event;
+            p->markers.push_back({"cue", "Cue", cue, false, CueTiming::Arrival, {0x90, 60, 100}});
+            p->markers.push_back({"hold", "Hold", hold, true, CueTiming::Resume, {0x90, 61, 100}});
+            Transport t; t.configure(p); std::vector<float> out(64 * 2); CueEvent event;
             storage->delay.store(60); // Every block read from here on is late.
             t.command({Action::Seek, cue}); play(t);
             checkedRender(t, out.data(), 16, 2);

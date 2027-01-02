@@ -11,6 +11,28 @@
 #endif
 
 namespace sav {
+namespace {
+// The ports that fit a wanted name best: its exact name, then in any case, then an alias of it, exact and in
+// any case. Several ports can tie, such as two of the same model. aliases is only called when it matters.
+struct PortMatches {
+    struct Port { unsigned id; QString name; };
+    const QString wanted;
+    static constexpr int none = 4;
+    std::vector<Port> best{};
+    int rank = none;
+    template <class Aliases> void add(unsigned id, const QString& name, Aliases aliases) {
+        const int fit = [&] {
+            if (name == wanted) return 0;
+            if (name.compare(wanted, Qt::CaseInsensitive) == 0) return 1;
+            const QStringList others = aliases();
+            return others.contains(wanted) ? 2 : others.contains(wanted, Qt::CaseInsensitive) ? 3 : none;
+        }();
+        if (fit == none || fit > rank) return;
+        if (fit < rank) { rank = fit; best.clear(); }
+        best.push_back({id, name});
+    }
+};
+}
 #ifdef Q_OS_MACOS
 namespace {
 // Apple documents that disposing an app's last CoreMIDI client can cause the MIDI server to
@@ -119,6 +141,16 @@ bool coreMidiEndpointExists(MIDIEndpointRef target) {
     }
     return false;
 }
+
+PortMatches matchPorts(const QString& wanted) {
+    PortMatches matches{wanted};
+    const ItemCount count = MIDIGetNumberOfDestinations();
+    for (ItemCount i = 0; i < count; ++i) {
+        const MIDIEndpointRef ep = MIDIGetDestination(i);
+        matches.add(ep, coreMidiEndpointName(ep), [&] { return coreMidiEndpointAliases(ep); });
+    }
+    return matches;
+}
 }
 
 struct MidiOutput::CoreMidiState {
@@ -155,6 +187,17 @@ QString winMmPortName(UINT devId, const MIDIOUTCAPSW& caps) {
     // earlier releases continue to resolve and same-model ports remain distinguishable by name.
     return QString("%1 %2").arg(QString::fromWCharArray(caps.szPname)).arg(devId);
 }
+
+PortMatches matchPorts(const QString& wanted) {
+    PortMatches matches{wanted};
+    const UINT count = midiOutGetNumDevs();
+    for (UINT i = 0; i < count; ++i) {
+        MIDIOUTCAPSW caps{};
+        if (midiOutGetDevCapsW(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR) continue;
+        matches.add(i, winMmPortName(i, caps), [&] { return QStringList{QString::fromWCharArray(caps.szPname)}; });
+    }
+    return matches;
+}
 }
 
 struct MidiOutput::WinMmState {
@@ -179,6 +222,17 @@ struct MidiOutput::WinMmState {
 };
 #else
 struct MidiOutput::WinMmState {};
+#endif
+
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+namespace {
+PortMatches matchPorts(const QString& wanted, RtMidiOut& midi) {
+    PortMatches matches{wanted};
+    const unsigned count = midi.getPortCount();
+    for (unsigned i = 0; i < count; ++i) matches.add(i, QString::fromStdString(midi.getPortName(i)), [] { return QStringList(); });
+    return matches;
+}
+}
 #endif
 
 MidiOutput::MidiOutput() = default;
@@ -272,57 +326,17 @@ bool MidiOutput::open(int port, QString& error) {
 
 bool MidiOutput::hasPortByName(const QString& wanted) const {
     if (wanted.isEmpty()) return false;
+    // A name several ports share is only good for the connection that is already open.
 #ifdef Q_OS_MACOS
-    const ItemCount count = MIDIGetNumberOfDestinations();
-    int bestRank = 99;
-    int matchCount = 0;
-    for (ItemCount i = 0; i < count; ++i) {
-        const MIDIEndpointRef ep = MIDIGetDestination(i);
-        const QString primary = coreMidiEndpointName(ep);
-        int rank = 99;
-        if (primary == wanted) {
-            rank = 0;
-        } else if (primary.compare(wanted, Qt::CaseInsensitive) == 0) {
-            rank = 1;
-        } else {
-            for (const auto& alias : coreMidiEndpointAliases(ep)) {
-                if (alias == wanted) { rank = std::min(rank, 2); break; }
-                if (alias.compare(wanted, Qt::CaseInsensitive) == 0) rank = std::min(rank, 3);
-            }
-        }
-        if (rank < bestRank) { bestRank = rank; matchCount = 1; }
-        else if (rank == bestRank && rank < 99) ++matchCount;
-    }
-    return bestRank < 99 && (matchCount == 1 || (connected() && coreMidi_ && coreMidiEndpointExists(coreMidi_->endpoint)));
+    const auto matches = matchPorts(wanted).best.size();
+    return matches == 1 || (matches > 1 && connected() && coreMidi_ && coreMidiEndpointExists(coreMidi_->endpoint));
 #elif defined(Q_OS_WIN)
-    const UINT count = midiOutGetNumDevs();
-    int bestRank = 99;
-    int matchCount = 0;
-    for (UINT i = 0; i < count; ++i) {
-        MIDIOUTCAPSW caps{};
-        if (midiOutGetDevCapsW(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR) continue;
-        const QString numbered = winMmPortName(i, caps);
-        const QString rawName = QString::fromWCharArray(caps.szPname);
-        int rank = 99;
-        if (numbered == wanted) rank = 0;
-        else if (numbered.compare(wanted, Qt::CaseInsensitive) == 0) rank = 1;
-        else if (rawName == wanted) rank = 2;
-        else if (rawName.compare(wanted, Qt::CaseInsensitive) == 0) rank = 3;
-        if (rank < bestRank) { bestRank = rank; matchCount = 1; }
-        else if (rank == bestRank && rank < 99) ++matchCount;
-    }
-    return bestRank < 99 && (matchCount == 1 || connected());
+    const auto matches = matchPorts(wanted).best.size();
+    return matches == 1 || (matches > 1 && connected());
 #else
     try {
         RtMidiOut probe;
-        const unsigned count = probe.getPortCount();
-        int exact = 0, ci = 0;
-        for (unsigned i = 0; i < count; ++i) {
-            const QString portName = QString::fromStdString(probe.getPortName(i));
-            if (portName == wanted) ++exact;
-            else if (portName.compare(wanted, Qt::CaseInsensitive) == 0) ++ci;
-        }
-        const int matches = exact > 0 ? exact : ci;
+        const auto matches = matchPorts(wanted, probe).best.size();
         return matches == 1 || (matches > 1 && connected());
     } catch (...) { return false; }
 #endif
@@ -330,51 +344,25 @@ bool MidiOutput::hasPortByName(const QString& wanted) const {
 
 bool MidiOutput::openByName(const QString& wanted, QString& error) {
 #ifdef Q_OS_MACOS
-    // Resolve across all destinations first, ranking matches strictly (exact display name > CI display
-    // name > exact alias > CI alias). If multiple endpoints tie at the best rank, keep the currently
-    // connected endpoint when it is among the ties; otherwise reject the ambiguous name.
-    const ItemCount count = MIDIGetNumberOfDestinations();
-    struct Candidate { MIDIEndpointRef ep; QString name; };
-    std::vector<Candidate> bestMatches;
-    int bestRank = 99; // 0 = exact display name, 1 = CI display name, 2 = exact alias, 3 = CI alias
-    for (ItemCount i = 0; i < count; ++i) {
-        const MIDIEndpointRef ep = MIDIGetDestination(i);
-        const QString primary = coreMidiEndpointName(ep);
-        int rank = 99;
-        if (primary == wanted) {
-            rank = 0;
-        } else if (primary.compare(wanted, Qt::CaseInsensitive) == 0) {
-            rank = 1;
-        } else {
-            for (const auto& alias : coreMidiEndpointAliases(ep)) {
-                if (alias == wanted) { rank = std::min(rank, 2); break; }
-                if (alias.compare(wanted, Qt::CaseInsensitive) == 0) rank = std::min(rank, 3);
-            }
-        }
-        if (rank < bestRank) {
-            bestRank = rank;
-            bestMatches.clear();
-            bestMatches.push_back({ep, primary});
-        } else if (rank == bestRank && rank < 99) {
-            bestMatches.push_back({ep, primary});
-        }
-    }
-    if (bestMatches.empty()) { error = "MIDI port not found: " + wanted; return false; }
+    // If multiple endpoints tie, keep the currently connected endpoint when it is among the ties;
+    // otherwise reject the ambiguous name.
+    const auto matches = matchPorts(wanted).best;
+    if (matches.empty()) { error = "MIDI port not found: " + wanted; return false; }
     // Reuse the open connection if the currently connected endpoint is among the winning matches.
     if (connected() && coreMidiEndpointExists(coreMidi_->endpoint)) {
-        for (const auto& cand : bestMatches) {
-            if (cand.ep == coreMidi_->endpoint) {
-                name_ = cand.name;
+        for (const auto& port : matches) {
+            if (port.id == coreMidi_->endpoint) {
+                name_ = port.name;
                 return true;
             }
         }
     }
-    if (bestMatches.size() > 1) {
+    if (matches.size() > 1) {
         error = "Multiple MIDI destinations share the name “" + wanted + "”; choose the port manually in Outputs";
         return false;
     }
-    const MIDIEndpointRef matchedEp = bestMatches.front().ep;
-    const QString matchedName = bestMatches.front().name;
+    const MIDIEndpointRef matchedEp = matches.front().id;
+    const QString matchedName = matches.front().name;
     // Verify the endpoint's own display name directly on the MIDIEndpointRef before binding.
     if (coreMidiEndpointName(matchedEp) != matchedName) {
         error = "MIDI destination changed while opening " + matchedName;
@@ -388,41 +376,19 @@ bool MidiOutput::openByName(const QString& wanted, QString& error) {
     lost_.store(false);
     return true;
 #elif defined(Q_OS_WIN)
-    // Rank RtMidi-compatible "<szPname> <portNumber>" names ahead of bare "<szPname>" aliases.
-    const UINT count = midiOutGetNumDevs();
-    struct Candidate { UINT devId; QString name; };
-    std::vector<Candidate> bestMatches;
-    int bestRank = 99; // 0 = exact numbered, 1 = CI numbered, 2 = exact raw szPname, 3 = CI raw szPname
-    for (UINT i = 0; i < count; ++i) {
-        MIDIOUTCAPSW caps{};
-        if (midiOutGetDevCapsW(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR) continue;
-        const QString numbered = winMmPortName(i, caps);
-        const QString rawName = QString::fromWCharArray(caps.szPname);
-        int rank = 99;
-        if (numbered == wanted) rank = 0;
-        else if (numbered.compare(wanted, Qt::CaseInsensitive) == 0) rank = 1;
-        else if (rawName == wanted) rank = 2;
-        else if (rawName.compare(wanted, Qt::CaseInsensitive) == 0) rank = 3;
-        if (rank < bestRank) {
-            bestRank = rank;
-            bestMatches.clear();
-            bestMatches.push_back({i, numbered});
-        } else if (rank == bestRank && rank < 99) {
-            bestMatches.push_back({i, numbered});
-        }
-    }
-    if (bestMatches.empty()) { error = "MIDI port not found: " + wanted; return false; }
+    const auto matches = matchPorts(wanted).best;
+    if (matches.empty()) { error = "MIDI port not found: " + wanted; return false; }
     if (connected()) {
-        for (const auto& cand : bestMatches) {
-            if (cand.name == name_) return true;
+        for (const auto& port : matches) {
+            if (port.name == name_) return true;
         }
     }
-    if (bestMatches.size() > 1) {
+    if (matches.size() > 1) {
         error = "Multiple MIDI ports share the name “" + wanted + "”; choose the port manually in Outputs";
         return false;
     }
-    const UINT matchedId = bestMatches.front().devId;
-    const QString matchedName = bestMatches.front().name;
+    const UINT matchedId = matches.front().id;
+    const QString matchedName = matches.front().name;
     MIDIOUTCAPSW verifyCaps{};
     if (matchedId >= midiOutGetNumDevs() ||
         midiOutGetDevCapsW(matchedId, &verifyCaps, sizeof(verifyCaps)) != MMSYSERR_NOERROR ||
@@ -449,39 +415,31 @@ bool MidiOutput::openByName(const QString& wanted, QString& error) {
         candidate->setErrorCallback([](RtMidiError::Type type, const std::string& text, void* ctx) {
             if (type != RtMidiError::DEBUG_WARNING) *static_cast<std::string*>(ctx) = text;
         }, &candidateError);
-        const unsigned count = candidate->getPortCount();
-        std::vector<std::pair<int, QString>> exactMatches, ciMatches;
-        for (unsigned i = 0; i < count; ++i) {
-            const QString portName = QString::fromStdString(candidate->getPortName(i));
-            if (portName == wanted) exactMatches.emplace_back(static_cast<int>(i), portName);
-            else if (portName.compare(wanted, Qt::CaseInsensitive) == 0) ciMatches.emplace_back(static_cast<int>(i), portName);
-        }
-        const auto& matches = !exactMatches.empty() ? exactMatches : ciMatches;
+        const auto matches = matchPorts(wanted, *candidate).best;
         if (matches.empty()) { error = "MIDI port not found: " + wanted; return false; }
         // On single-client drivers (such as WinMM on Windows), opening a second handle to the
         // already-connected port fails with MMSYSERR_ALLOCATED. Reuse when the connected port matches.
         if (connected()) {
-            for (const auto& [idx, portName] : matches) {
-                (void)idx;
-                if (portName == name_) return true;
+            for (const auto& port : matches) {
+                if (port.name == name_) return true;
             }
         }
         if (matches.size() > 1) {
             error = "Multiple MIDI ports share the name “" + wanted + "”; choose the port manually in Outputs";
             return false;
         }
-        const int matched = matches.front().first;
-        const QString matchedName = matches.front().second;
-        if (static_cast<unsigned>(matched) >= candidate->getPortCount() ||
-            QString::fromStdString(candidate->getPortName(static_cast<unsigned>(matched))) != matchedName) {
+        const unsigned matched = matches.front().id;
+        const QString matchedName = matches.front().name;
+        if (matched >= candidate->getPortCount() ||
+            QString::fromStdString(candidate->getPortName(matched)) != matchedName) {
             error = "MIDI port list changed before opening " + matchedName;
             return false;
         }
-        candidate->openPort(static_cast<unsigned>(matched), "SimpleAVShow");
+        candidate->openPort(matched, "SimpleAVShow");
         // Re-verify port list stability immediately after openPort for backends with live index lookup.
         if (!candidateError.empty() || !candidate->isPortOpen() ||
-            static_cast<unsigned>(matched) >= candidate->getPortCount() ||
-            QString::fromStdString(candidate->getPortName(static_cast<unsigned>(matched))) != matchedName) {
+            matched >= candidate->getPortCount() ||
+            QString::fromStdString(candidate->getPortName(matched)) != matchedName) {
             error = !candidateError.empty() ? QString::fromStdString(candidateError)
                 : (!candidate->isPortOpen() ? QString("Cannot open MIDI port")
                                             : QString("MIDI port list changed while opening %1").arg(matchedName));

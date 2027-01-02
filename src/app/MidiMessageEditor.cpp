@@ -46,7 +46,7 @@ QString midiSummary(const std::vector<unsigned char>& bytes) {
     }
 }
 MidiMessageEditor::MidiMessageEditor(QWidget* parent) : QWidget(parent) {
-    form_ = new QFormLayout(this); form_->setContentsMargins(0, 0, 0, 0);
+    form_ = theme::compactForm(this);
     type_ = new QComboBox; type_->setObjectName("midiMessageType");
     type_->addItems({"No message", "Play a note", "Stop a note", "Change a control (CC)",
         "Select a program", "Note pressure", "Channel pressure", "Pitch bend", "Raw MIDI / SysEx (advanced)"});
@@ -63,12 +63,9 @@ MidiMessageEditor::MidiMessageEditor(QWidget* parent) : QWidget(parent) {
     }
     value_ = spin("midiValue", 0, 127); amount_ = spin("midiAmount", 0, 127);
     raw_ = new QLineEdit; raw_->setObjectName("midiRawBytes"); raw_->setPlaceholderText("F0 7D 01 F7"); raw_->setMaxLength(12287);
-    form_->addRow("Action", type_); form_->addRow("Channel", channel_); form_->addRow("Note", note_);
-    form_->addRow("Control", control_); form_->addRow("Value", value_); form_->addRow("Velocity", amount_); form_->addRow("Hex bytes", raw_);
-    hint_ = new QLabel; hint_->setObjectName("midiMessageHint"); hint_->setWordWrap(true); hint_->setProperty("tone", "muted"); form_->addRow(hint_);
-    form_->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); form_->setHorizontalSpacing(10); form_->setVerticalSpacing(6);
-    for (int row = 0; row < form_->rowCount(); ++row) if (auto* item = form_->itemAt(row, QFormLayout::LabelRole))
-        if (auto* label = qobject_cast<QLabel*>(item->widget())) { label->setProperty("tone", "secondary"); label->setMinimumWidth(64); label->setAlignment(Qt::AlignRight | Qt::AlignVCenter); }
+    theme::addRow(form_, "Action", type_); theme::addRow(form_, "Channel", channel_); theme::addRow(form_, "Note", note_);
+    theme::addRow(form_, "Control", control_); theme::addRow(form_, "Value", value_); theme::addRow(form_, "Velocity", amount_); theme::addRow(form_, "Hex bytes", raw_);
+    hint_ = theme::note(); hint_->setObjectName("midiMessageHint"); form_->addRow(hint_);
     preview_ = new QLabel; preview_->setObjectName("midiMessagePreview"); preview_->setWordWrap(true); preview_->setTextInteractionFlags(Qt::TextSelectableByMouse); form_->addRow(preview_);
     connect(type_, &QComboBox::currentIndexChanged, this, [this] { if (!loading_) updateFields(true); });
     for (auto* box : {channel_, value_, amount_}) connect(box, &QSpinBox::valueChanged, this, [this] { if (!loading_) updatePreview(); });

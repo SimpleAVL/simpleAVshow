@@ -68,11 +68,7 @@ QString httpSummary(const std::vector<HttpRequest>& requests) {
 }
 
 HttpCueEditor::HttpCueEditor(QWidget* parent) : QWidget(parent), hostUrl_(tune::localUrl) {
-    form_ = new QFormLayout(this);
-    form_->setContentsMargins(0, 0, 0, 0);
-    form_->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    form_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form_->setHorizontalSpacing(10); form_->setVerticalSpacing(6);
+    form_ = theme::compactForm(this);
     step_ = combo("httpStep");
     type_ = combo("httpRequestType", {"No request", "Custom JSON", "SimpleAUHost"});
     method_ = combo("httpMethod", {"POST", "PUT", "PATCH"});
@@ -89,23 +85,18 @@ HttpCueEditor::HttpCueEditor(QWidget* parent) : QWidget(parent), hostUrl_(tune::
     };
     root_ = options("httpTuneRoot", roots); scale_ = options("httpTuneScale", scales);
     letter_ = options("httpTuneLetter", letters); accidental_ = options("httpTuneAccidental", accidentals);
-    form_->addRow("Step", step_); form_->addRow("Request", type_);
-    form_->addRow("Preset", preset_); form_->addRow("Root", root_); form_->addRow("Scale", scale_);
-    form_->addRow("Note", letter_); form_->addRow("Accidental", accidental_);
-    form_->addRow("Method", method_); form_->addRow("URL", url_); form_->addRow("JSON body", body_);
-    for (int i = 0; i < form_->rowCount(); ++i) {
-        auto* label = qobject_cast<QLabel*>(form_->itemAt(i, QFormLayout::LabelRole)->widget());
-        label->setProperty("tone", "secondary"); label->setMinimumWidth(64); label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    }
+    theme::addRow(form_, "Step", step_); theme::addRow(form_, "Request", type_);
+    theme::addRow(form_, "Preset", preset_); theme::addRow(form_, "Root", root_); theme::addRow(form_, "Scale", scale_);
+    theme::addRow(form_, "Note", letter_); theme::addRow(form_, "Accidental", accidental_);
+    theme::addRow(form_, "Method", method_); theme::addRow(form_, "URL", url_); theme::addRow(form_, "JSON body", body_);
     hint_ = new QLabel; hint_->setObjectName("httpPreview"); hint_->setTextFormat(Qt::PlainText); hint_->setWordWrap(true);
     hint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); form_->addRow(hint_);
     auto* buttons = new QHBoxLayout; buttons->setSpacing(4);
-    add_ = new QPushButton(" Add request"); add_->setObjectName("addHttpRequest"); add_->setIcon(theme::icon(theme::Icon::Plus));
-    host_ = new QPushButton("Host…"); host_->setObjectName("httpHostSettings");
+    add_ = theme::button(" Add request", "addHttpRequest", "ghost"); add_->setIcon(theme::icon(theme::Icon::Plus));
+    host_ = theme::button("Host…", "httpHostSettings", "ghost");
     host_->setToolTip("Set the SimpleAUHost URL and access token for this computer in Outputs.");
     connect(host_, &QPushButton::clicked, this, &HttpCueEditor::hostSettingsRequested);
-    test_ = new QPushButton("Test HTTP"); test_->setObjectName("testHttpRequest");
-    for (auto* b : {add_, host_, test_}) { theme::setRole(b, "ghost"); b->setCursor(Qt::PointingHandCursor); b->setFocusPolicy(Qt::TabFocus); }
+    test_ = theme::button("Test HTTP", "testHttpRequest", "ghost");
     buttons->addWidget(add_); buttons->addStretch(); buttons->addWidget(host_); buttons->addWidget(test_); form_->addRow(buttons);
     add_->setToolTip("Send another request after the previous one succeeds.");
     test_->setToolTip("Send only this cue’s HTTP requests now without moving the playhead.");

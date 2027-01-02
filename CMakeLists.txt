@@ -79,13 +79,18 @@ if(SAV_BUILD_APP)
     find_path(RTMIDI_HEADER_DIR RtMidi.h HINTS ${RTMIDI_INCLUDE_HINTS} PATH_SUFFIXES rtmidi REQUIRED)
   endif()
   add_library(sav_desktop
-    src/app/Project.cpp src/app/ProjectPackage.cpp src/app/FilePublish.cpp src/app/Relink.cpp src/app/Controller.cpp
-    src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
+    src/app/Project.cpp src/app/ProjectPackage.cpp src/app/FilePublish.cpp src/app/Relink.cpp
+    src/app/Controller.cpp src/app/ControllerMedia.cpp src/app/ControllerOutputs.cpp src/app/ControllerPicture.cpp src/app/ClipVideoReader.cpp
+    src/app/Timeline.cpp src/app/ProgramView.cpp src/app/Inspector.cpp
+    src/app/MainWindow.cpp src/app/MainWindowLayout.cpp src/app/MainWindowEdits.cpp src/app/MainWindowFiles.cpp
+    src/app/MainWindowOutputs.cpp src/app/MainWindowDialogs.cpp
     src/app/MediaPool.cpp src/app/MediaImages.cpp src/app/SourceMonitor.cpp
     src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp
     src/app/Osc.cpp src/app/OscOutput.cpp src/app/OscCueEditor.cpp
     src/app/SimpleAUHost.cpp src/app/SimpleAUHostCredentials.cpp src/app/SimpleAUHostSettings.cpp
-    src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
+    src/app/Theme.cpp
+    src/app/McpServer.cpp src/app/McpTools.cpp src/app/McpSchemas.cpp src/app/McpEdits.cpp src/app/McpFiles.cpp
+    src/app/McpOutputs.cpp src/app/McpPreview.cpp src/app/McpGuide.cpp src/app/McpProxy.cpp src/app/JsonRpc.cpp src/app/LocalHttp.cpp
     src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp src/app/UpdateChecker.cpp
     src/media/Media.cpp src/media/AudioSources.cpp src/media/AudioDevice.cpp src/media/MidiOutput.cpp
   )
@@ -139,12 +144,6 @@ if(SAV_BUILD_APP)
     set_target_properties(portable_launcher PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   endif()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  add_executable(app_tests tests/app_tests.cpp)
-  target_link_libraries(app_tests PRIVATE sav_desktop Qt6::Test LibArchive::LibArchive)
-  add_executable(media_pool_tests tests/media_pool_tests.cpp)
-  target_link_libraries(media_pool_tests PRIVATE sav_desktop Qt6::Test)
-  add_test(NAME media_pool COMMAND media_pool_tests)
-  set_tests_properties(media_pool PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(SAV_BUILD_DEMO_VALIDATION)
     add_executable(lighthouse_validation tools/demo/validate_lighthouse.cpp)
     target_link_libraries(lighthouse_validation PRIVATE sav_desktop)
@@ -158,39 +157,24 @@ if(SAV_BUILD_APP)
         COMMAND codesign --force --sign - --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/tools/demo/loopback-recorder.entitlements" "$<TARGET_BUNDLE_DIR:lighthouse_loopback>")
     endif()
   endif()
-  add_executable(mcp_tests tests/mcp_tests.cpp)
-  target_link_libraries(mcp_tests PRIVATE sav_desktop Qt6::Test)
-  add_test(NAME mcp COMMAND mcp_tests)
-  set_tests_properties(mcp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # tests/<name>_tests.cpp is a program of its own. Extra arguments are libraries it needs.
+  function(sav_add_test name)
+    add_executable(${name}_tests tests/${name}_tests.cpp)
+    target_link_libraries(${name}_tests PRIVATE sav_desktop Qt6::Test ${ARGN})
+    add_test(NAME ${name} COMMAND ${name}_tests)
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endfunction()
+  foreach(name project media streaming playback timeline window media_pool mcp acp remote update http_cue osc_cue)
+    sav_add_test(${name})
+  endforeach()
+  sav_add_test(package LibArchive::LibArchive)
   add_executable(mock_acp_agent tests/mock_acp_agent.cpp)
   target_link_libraries(mock_acp_agent PRIVATE Qt6::Core)
-  add_executable(acp_tests tests/acp_tests.cpp)
-  target_link_libraries(acp_tests PRIVATE sav_desktop Qt6::Test)
   target_compile_definitions(acp_tests PRIVATE
     SAV_MOCK_ACP_AGENT="$<TARGET_FILE:mock_acp_agent>"
     SAV_APP_EXECUTABLE="$<TARGET_FILE:simpleavshow>"
   )
   add_dependencies(acp_tests mock_acp_agent simpleavshow)
-  add_test(NAME acp COMMAND acp_tests)
-  set_tests_properties(acp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(remote_tests tests/remote_tests.cpp)
-  target_link_libraries(remote_tests PRIVATE sav_desktop Qt6::Test)
-  add_test(NAME remote COMMAND remote_tests)
-  set_tests_properties(remote PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(update_tests tests/update_tests.cpp)
-  target_link_libraries(update_tests PRIVATE sav_desktop Qt6::Test)
-  add_test(NAME update COMMAND update_tests)
-  set_tests_properties(update PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(http_cue_tests tests/http_cue_tests.cpp)
-  target_link_libraries(http_cue_tests PRIVATE sav_desktop Qt6::Test)
-  add_test(NAME http_cues COMMAND http_cue_tests)
-  set_tests_properties(http_cues PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_executable(osc_cue_tests tests/osc_cue_tests.cpp)
-  target_link_libraries(osc_cue_tests PRIVATE sav_desktop Qt6::Test)
-  add_test(NAME osc_cues COMMAND osc_cue_tests)
-  set_tests_properties(osc_cues PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-  add_test(NAME app COMMAND app_tests)
-  set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   # Keep the generated Info.plist in sync with --version and release tags.
   set_target_properties(simpleavshow PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/simpleavshow-Info.plist.in"

@@ -1,6 +1,6 @@
 #include "app/MainWindow.h"
+#include "support.h"
 #include "app/OscCueEditor.h"
-#include "ReportUncaught.h"
 #include <QAction>
 #include <QComboBox>
 #include <QDialog>
@@ -12,31 +12,21 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
-#include <QStandardPaths>
 #include <QUdpSocket>
 #include <QtTest>
 
 using namespace sav;
+using namespace sav::test;
 namespace {
 const auto go4 = QByteArrayLiteral("/cmd\0\0\0\0,s\0\0Goto Cue 4 Sequence 6\0\0\0");
 const auto prefixed = QByteArrayLiteral("/gma3/cmd\0\0\0,s\0\0Goto Cue 4.5 Sequence 6\0");
-void playOneFrame(Transport& t) {
-    QVERIFY(t.command({Action::Play}));
-    t.render(nullptr, 1, 0);
-}
-void choose(QComboBox* box, int row) {
-    QVERIFY(box && row >= 0 && row < box->count());
-    box->setCurrentIndex(row);
-    box->activated(row);
-}
 }
 class OscCueTests : public QObject {
     Q_OBJECT
+    Home home_;
 private slots:
     void initTestCase() {
-        QCoreApplication::setOrganizationName("SimpleAVShowTests");
-        QCoreApplication::setApplicationName("OscCueTests-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
-        QStandardPaths::setTestModeEnabled(true);
+        home_.setUp("OscCueTests");
     }
     void init() { QSettings().clear(); }
     void cleanup() { QSettings().clear(); }

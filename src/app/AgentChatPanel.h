@@ -119,6 +119,10 @@ private:
     void renderTranscript();
     void flushLogs();
     void appendEntry(ChatEntry entry);
+    void appendSystem(const QString& text);
+    void appendError(const QString& text);
+    AcpMcpConfig newMcpAccess();
+    void releaseMcp();
     void addPermissionCard(const AcpPermissionRequest& request);
     void clearPermissionCards();
     QString currentWorkingDirectory() const;

@@ -1,4 +1,5 @@
 #pragma once
+#include "app/ClipVideoReader.h"
 #include "app/Project.h"
 #include "app/HttpOutput.h"
 #include "app/OscOutput.h"
@@ -19,14 +20,7 @@
 #include <atomic>
 
 namespace sav {
-// A clip can need two decoded frames at once. Live output and offline previews
-// blend them before applying the clip's opacity and picture transforms.
-struct VideoSample {
-    double time = 0, headTime = 0, mix = 0;
-    QImage blend(const QImage& outgoing, const QImage& incoming) const;
-};
-VideoSample videoSampleAt(const Clip& clip, const MediaAsset& asset, Frame local, Frame asyncSource = Transport::dormantSource);
-
+struct RelinkSearch;
 class Controller : public QObject {
     Q_OBJECT
 public:
@@ -96,13 +90,10 @@ public:
     QString missingMediaWarning() const;
     // Starts a background check of the show's media unless one is running; wait finishes it (tests).
     void checkMediaInBackground(bool wait = false);
-    // Whether an asset needs relinking: offline since opening, or its file is gone though playback
-    // needs it (a video, or audio read from its original rather than a prepared cache).
-    static bool needsRelink(const MediaAsset& asset);
     std::vector<MediaAsset> mediaToRelink() const;
-    // Puts found replacements in place of the assets with the same ids, as one undo step. Once nothing is
-    // missing, the playback warning goes too.
-    bool relink(const std::vector<MediaAsset>& found);
+    // Puts the replacements a search found in place of the assets with the same ids, as one undo step. Once
+    // nothing is missing, the playback warning goes too.
+    bool relink(const RelinkSearch& search);
     // Problems worth fixing before a performance; empty when the show is ready.
     QStringList preflight(bool probeHardware = true);
     // Playback preferences for this machine, remembered across sessions.
@@ -123,9 +114,6 @@ public:
     // Side-effect-free composition at an arbitrary show time (safe during playback and Show mode).
     // Pre-decoded video frames keyed by clip ID may be supplied from a worker thread so the GUI thread stays non-blocking.
     static QImage composeProjectAt(const Project& project, Frame position, QSize maximum = QSize(), const QMap<std::string, QImage>* videoFrames = nullptr);
-    QImage composeAt(Frame position, QSize maximum = QSize(), const QMap<std::string, QImage>* videoFrames = nullptr) const {
-        return composeProjectAt(project, position, maximum, videoFrames);
-    }
     bool save(QString target, bool allowOverwrite = true);
     // Saving an opened package or generated media copies files; MainWindow runs that part on a worker.
     bool savingCopiesMedia() const;
@@ -154,6 +142,12 @@ signals:
     void message(QString message);
 private:
     QTimer timer_, autosave_;
+    // What the timer does between ticks.
+    void watchShowEnd();
+    void watchAudioDevice(); // Stops playback when the audio device stopped or stalled.
+    void reportPlaybackFaults();
+    void checkMediaDuringShow();
+    void autosave();
     RtAudio::Api api_ = RtAudio::UNSPECIFIED;
     unsigned deviceId_ = 0, channels_ = 2, buffer_ = 512;
     bool configured_ = false;
@@ -172,7 +166,8 @@ private:
     std::shared_ptr<MediaCheck> mediaCheck_ = std::make_shared<MediaCheck>();
     QStringList missingNow_; // What the last media check during a show found missing.
     QString missingWarning_; // Its warning, kept with it.
-    QStringList lastMissingMedia(const QStringList& offline, const QStringList& needed) const;
+    // claimCheck: also reserves the next check, unless one is running, and tells whether the caller must start it.
+    QStringList lastMissingMedia(const QStringList& offline, const QStringList& needed, bool* claimCheck = nullptr) const;
     // Reads the latest result and, unless one is running, starts the next check, under one lock.
     QStringList lastMissingMediaAndCheck(const QStringList& offline, const QStringList& needed);
     static void startMediaCheck(const std::shared_ptr<MediaCheck>& check, const QStringList& needed, bool wait);
@@ -180,8 +175,8 @@ private:
     bool recoveringDrawn_ = false; // The last composed picture polled a recovering clip.
     QSet<QString> missingSeen_; // Files seen missing since the open video readers started; kept through Stop All.
     void promoteVideoWarning();
+    void forgetVideos(); // Closes every video reader and drops what was drawn and reported for them.
     // Closes a video reader on a thread of its own: its worker may be blocked reading a share.
-    struct ClipVideoReader;
     static void closeVideo(std::unique_ptr<ClipVideoReader> reader);
     bool wasLive_ = false; // A live show was running at the last tick.
     std::map<std::string, QImage> clipFrames_; // Each video clip's last picture.
@@ -229,7 +224,12 @@ private:
     std::uint64_t commandsPosted_ = 0, operatorStopSeq_ = 0;
     std::deque<PendingTransportCommand> pendingCommands_;
     std::pair<State, Frame> predictTransport(bool* hasPendingPlay = nullptr) const;
-    bool postTransportCommand(Command cmd);
+    bool postTransportCommand(Action action, CommandSource source, Frame position = 0);
+    void forgetCommands(); // Once the transport starts over, no earlier command counts.
+    // Playing, held, still sounding or paused by the operator: nothing may interrupt it.
+    bool showLive(State state) const;
+    void stepHistory(std::deque<Project>& from, std::deque<Project>& to);
+    void removeRecoveredAutosave();
     // False when preparing playback failed; see armFailed_. Without a position, arms at the effective one.
     bool arm(std::optional<Frame> position = std::nullopt);
     void armOrThrow(std::optional<Frame> position);
@@ -241,5 +241,6 @@ private:
     bool openAudio(RtAudio::Api api, unsigned id, QString name, unsigned channels, unsigned buffer);
     bool openMidi(int port);
     void midiConnected();
+    void audioConnected(); // Remembers the connection in use for the next time.
 };
 }

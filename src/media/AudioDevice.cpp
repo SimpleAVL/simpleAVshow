@@ -1,6 +1,27 @@
 #include "media/AudioDevice.h"
 
 namespace sav {
+namespace {
+std::vector<DeviceDescription> outputDevices(RtAudio& audio) {
+    std::vector<DeviceDescription> result;
+    for (unsigned id : audio.getDeviceIds()) {
+        const auto info = audio.getDeviceInfo(id);
+        if (info.outputChannels) result.push_back({id, QString::fromStdString(info.name), info.outputChannels, info.isDefaultOutput});
+    }
+    return result;
+}
+}
+std::optional<DeviceDescription> deviceNamed(const std::vector<DeviceDescription>& devices, const QString& name) {
+    std::vector<DeviceDescription> exact, otherCase;
+    for (const auto& device : devices) {
+        if (device.name == name) exact.push_back(device);
+        else if (device.name.compare(name, Qt::CaseInsensitive) == 0) otherCase.push_back(device);
+    }
+    const auto& matches = !exact.empty() ? exact : otherCase;
+    if (matches.size() > 1)
+        throw std::runtime_error(QString("Multiple audio devices share the name “%1”; choose the interface manually in Outputs").arg(name).toStdString());
+    return matches.empty() ? std::nullopt : std::optional<DeviceDescription>(matches.front());
+}
 std::optional<DeviceDescription> playbackDevice(const std::vector<DeviceDescription>& devices, const QString& rememberedName) {
     if (!rememberedName.isEmpty()) {
         for (const auto& device : devices) if (device.name == rememberedName) return device;
@@ -16,85 +37,51 @@ std::vector<std::pair<RtAudio::Api, QString>> AudioDevice::apis() const {
     return result;
 }
 std::vector<DeviceDescription> AudioDevice::devices(RtAudio::Api api) {
-    auto describe = [](RtAudio& audio) {
-        std::vector<DeviceDescription> result;
-        for (unsigned id : audio.getDeviceIds()) {
-            const auto info = audio.getDeviceInfo(id);
-            if (info.outputChannels) result.push_back({id, QString::fromStdString(info.name), info.outputChannels, info.isDefaultOutput});
-        }
-        return result;
-    };
 #ifdef Q_OS_WIN
     // RtAudio's ASIO backend refuses to probe a second instance while any ASIO
     // stream is open. The stream owner already has a cached device inventory,
     // including while paused; use it so Outputs does not report a missing device.
     if (audio_ && audio_->getCurrentApi() == RtAudio::WINDOWS_ASIO && audio_->isStreamOpen() &&
-        (api == RtAudio::WINDOWS_ASIO || api == RtAudio::UNSPECIFIED)) return describe(*audio_);
+        (api == RtAudio::WINDOWS_ASIO || api == RtAudio::UNSPECIFIED)) return outputDevices(*audio_);
 #endif
-    RtAudio probe(api); return describe(probe);
+    RtAudio probe(api); return outputDevices(probe);
+}
+void AudioDevice::create(RtAudio::Api api) {
+    failed_.store(false); { std::lock_guard lock(errorMutex_); error_.clear(); }
+    // Called from driver threads; warnings are informational, errors mean the stream is unusable.
+    audio_ = std::make_unique<RtAudio>(api, [this](RtAudioErrorType type, const std::string& text) {
+        if (type == RTAUDIO_NO_ERROR || type == RTAUDIO_WARNING) return;
+        { std::lock_guard lock(errorMutex_); error_ = QString::fromStdString(text); }
+        failed_.store(true);
+    });
+}
+void AudioDevice::start(unsigned device, unsigned channels, unsigned buffer) {
+    RtAudio::StreamParameters output; output.deviceId = device; output.nChannels = channels; output.firstChannel = 0;
+    RtAudio::StreamOptions options; options.streamName = "SimpleAVShow"; options.flags = RTAUDIO_SCHEDULE_REALTIME;
+    channels_ = channels; buffer_ = buffer; underruns_.store(0);
+    if (audio_->openStream(&output, nullptr, RTAUDIO_FLOAT32, sampleRate, &buffer_, callback, this, &options) != RTAUDIO_NO_ERROR)
+        throw std::runtime_error(audio_->getErrorText());
+    if (audio_->startStream() != RTAUDIO_NO_ERROR) throw std::runtime_error(audio_->getErrorText());
 }
 bool AudioDevice::open(RtAudio::Api api, unsigned device, unsigned channels, unsigned buffer, QString& error) {
     close();
-    try {
-        failed_.store(false); { std::lock_guard lock(errorMutex_); error_.clear(); }
-        // Called from driver threads; warnings are informational, errors mean the stream is unusable.
-        audio_ = std::make_unique<RtAudio>(api, [this](RtAudioErrorType type, const std::string& text) {
-            if (type == RTAUDIO_NO_ERROR || type == RTAUDIO_WARNING) return;
-            { std::lock_guard lock(errorMutex_); error_ = QString::fromStdString(text); }
-            failed_.store(true);
-        });
-        RtAudio::StreamParameters output; output.deviceId = device; output.nChannels = channels; output.firstChannel = 0;
-        RtAudio::StreamOptions options; options.streamName = "SimpleAVShow"; options.flags = RTAUDIO_SCHEDULE_REALTIME;
-        channels_ = channels; buffer_ = buffer; underruns_.store(0);
-        if (audio_->openStream(&output, nullptr, RTAUDIO_FLOAT32, sampleRate, &buffer_, callback, this, &options) != RTAUDIO_NO_ERROR)
-            throw std::runtime_error(audio_->getErrorText());
-        if (audio_->startStream() != RTAUDIO_NO_ERROR) throw std::runtime_error(audio_->getErrorText());
-        return true;
-    } catch (const std::exception& e) { error = QString::fromUtf8(e.what()); close(); return false; }
+    try { create(api); start(device, channels, buffer); return true; }
+    catch (const std::exception& e) { error = QString::fromUtf8(e.what()); close(); return false; }
 }
 bool AudioDevice::openByName(RtAudio::Api api, const QString& wantedName, const QString& fallbackRemembered,
                              unsigned channels, unsigned buffer, QString& resolvedName, QString& error,
                              unsigned* resolvedId) {
     close();
     try {
-        failed_.store(false); { std::lock_guard lock(errorMutex_); error_.clear(); }
-        audio_ = std::make_unique<RtAudio>(api, [this](RtAudioErrorType type, const std::string& text) {
-            if (type == RTAUDIO_NO_ERROR || type == RTAUDIO_WARNING) return;
-            { std::lock_guard lock(errorMutex_); error_ = QString::fromStdString(text); }
-            failed_.store(true);
-        });
-        std::vector<DeviceDescription> list;
-        for (unsigned id : audio_->getDeviceIds()) {
-            const auto info = audio_->getDeviceInfo(id);
-            if (info.outputChannels) list.push_back({id, QString::fromStdString(info.name), info.outputChannels, info.isDefaultOutput});
-        }
-        std::optional<DeviceDescription> chosen;
+        create(api);
+        const auto list = outputDevices(*audio_);
         const QString lookupName = wantedName.isEmpty() ? fallbackRemembered : wantedName;
-        if (lookupName.isEmpty()) {
-            chosen = playbackDevice(list, {});
-        } else {
-            // RtAudio assigns device IDs per-instance, so duplicate display names cannot be distinguished
-            // reliably across probe/open cycles. Refuse ambiguous names instead of guessing the wrong output.
-            std::vector<DeviceDescription> exactMatches, ciMatches;
-            for (const auto& d : list) {
-                if (d.name == lookupName) exactMatches.push_back(d);
-                else if (d.name.compare(lookupName, Qt::CaseInsensitive) == 0) ciMatches.push_back(d);
-            }
-            const auto& matches = !exactMatches.empty() ? exactMatches : ciMatches;
-            if (matches.size() > 1)
-                throw std::runtime_error(QString("Multiple audio devices share the name “%1”; choose the interface manually in Outputs").arg(lookupName).toStdString());
-            if (matches.size() == 1) chosen = matches.front();
-            else if (!wantedName.isEmpty()) throw std::runtime_error(("Audio device not found: " + wantedName).toStdString());
-        }
+        const auto chosen = lookupName.isEmpty() ? playbackDevice(list, {}) : deviceNamed(list, lookupName);
+        if (!chosen && !wantedName.isEmpty()) throw std::runtime_error(("Audio device not found: " + wantedName).toStdString());
         if (!chosen) throw std::runtime_error("No available audio output device found");
         if (channels < 1 || channels > chosen->channels)
             throw std::runtime_error(QString("Requested %1 channels, but %2 provides %3 outputs").arg(channels).arg(chosen->name).arg(chosen->channels).toStdString());
-        RtAudio::StreamParameters output; output.deviceId = chosen->id; output.nChannels = channels; output.firstChannel = 0;
-        RtAudio::StreamOptions options; options.streamName = "SimpleAVShow"; options.flags = RTAUDIO_SCHEDULE_REALTIME;
-        channels_ = channels; buffer_ = buffer; underruns_.store(0);
-        if (audio_->openStream(&output, nullptr, RTAUDIO_FLOAT32, sampleRate, &buffer_, callback, this, &options) != RTAUDIO_NO_ERROR)
-            throw std::runtime_error(audio_->getErrorText());
-        if (audio_->startStream() != RTAUDIO_NO_ERROR) throw std::runtime_error(audio_->getErrorText());
+        start(chosen->id, channels, buffer);
         resolvedName = chosen->name;
         if (resolvedId) *resolvedId = chosen->id;
         return true;

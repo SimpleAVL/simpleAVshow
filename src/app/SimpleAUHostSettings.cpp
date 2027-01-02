@@ -20,9 +20,7 @@ SimpleAUHostSettings::SimpleAUHostSettings(Controller& controller, QWidget* pare
     setObjectName("simpleAUHostSettings");
     auto* form = new QFormLayout(this);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    auto* instructions = new QLabel("For LAN, enable access in SimpleAUHost → Setup → Companion. Enter the Mac’s selected IP address and access token. Use a trusted network because HTTP sends the token in clear text.");
-    instructions->setWordWrap(true);
-    instructions->setProperty("tone", "muted");
+    auto* instructions = theme::note("For LAN, enable access in SimpleAUHost → Setup → Companion. Enter the Mac’s selected IP address and access token. Use a trusted network because HTTP sends the token in clear text.");
     form->addRow(instructions);
     const auto& active = controller_.simpleAUHost();
     tokenOrigin_ = active.url;

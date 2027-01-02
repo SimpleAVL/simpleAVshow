@@ -7,6 +7,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 namespace sav {
@@ -33,6 +34,10 @@ QStringList importableSuffixes();
 enum class AudioPreparation { Stream, Prepared };
 void setAudioPreparation(AudioPreparation preparation) noexcept;
 AudioPreparation audioPreparation() noexcept;
+// For long work another thread may cancel: throws message once isCancelled says so. An empty check never cancels.
+inline void throwIfCancelled(const std::function<bool()>& isCancelled, const char* message) {
+    if (isCancelled && isCancelled()) throw std::runtime_error(message);
+}
 // Prepares audio for the current preference, or for one captured when a batch began.
 // isCancelled is polled while probing and decoding; a cancelled load throws.
 MediaAsset loadMedia(const QString& path, const std::function<bool()>& isCancelled = {});

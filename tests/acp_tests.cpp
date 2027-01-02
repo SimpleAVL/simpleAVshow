@@ -1,8 +1,8 @@
 #include "app/AcpClient.h"
 #include "app/AgentChatPanel.h"
 #include "app/MainWindow.h"
+#include "support.h"
 #include <QtTest>
-#include "ReportUncaught.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QScrollBar>
@@ -17,23 +17,19 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTextBrowser>
 #include <QToolButton>
 
 using namespace sav;
+using namespace sav::test;
 
 class AcpTests : public QObject {
     Q_OBJECT
+    Home home_;
 private slots:
-    void initTestCase() {
-        QCoreApplication::setOrganizationName("SimpleAVShowTests");
-        QCoreApplication::setApplicationName("AcpTests");
-        QStandardPaths::setTestModeEnabled(true);
-        QSettings().clear();
-    }
+    void initTestCase() { home_.setUp("AcpTests"); }
 
     void commandLineSplittingAndPresets() {
         const auto presets = defaultAcpPresets();

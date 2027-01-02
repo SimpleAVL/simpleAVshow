@@ -4,6 +4,7 @@
 #include <QString>
 
 class QApplication;
+class QFormLayout;
 class QLabel;
 class QListWidget;
 class QPainter;
@@ -56,6 +57,13 @@ QIcon dot(const QColor& color);
 QWidget* hairlineWidget(bool vertical = false);
 // Button roles map to stylesheet variants: "primary", "danger", "ghost", or empty for secondary.
 void setRole(QPushButton* button, const char* role);
+// A button that Tab reaches but a click does not focus, so Space keeps controlling playback.
+QPushButton* button(const QString& text, const char* objectName = nullptr, const char* role = nullptr);
+// The compact form of the inspector and its cue editors. Its rows have quiet labels of one width.
+QFormLayout* compactForm(QWidget* parent = nullptr);
+void addRow(QFormLayout* form, const QString& label, QWidget* field);
+// Quiet explanatory text.
+QLabel* note(const QString& text = {});
 // Title on the first line, remaining lines rendered smaller and muted.
 void useTwoLineRows(QListWidget* list);
 // Color as "#rrggbb" for inline style sheets and rich text.

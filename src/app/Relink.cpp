@@ -1,4 +1,5 @@
 #include "app/Relink.h"
+#include "media/AudioSources.h"
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QMap>
@@ -24,10 +25,21 @@ QStringList bestMatches(const QString& original, const QStringList& files) {
     return best;
 }
 }
-RelinkSearch findMissingMedia(const QString& folder, const std::vector<MediaAsset>& missing, int scanLimit,
+bool needsRelink(const MediaAsset& a) {
+    const bool readsSource = a.audio && a.audio->storage && a.audio->storage->readsSource();
+    return a.offline || ((a.video || readsSource) && !a.path.isEmpty() && !detail::present(a.path));
+}
+RelinkSearch findMissingMedia(const QString& folder, const std::vector<MediaAsset>& assets, int scanLimit,
                               const std::function<bool()>& isCancelled) {
     const auto cancelled = [&] { return isCancelled && isCancelled(); };
     RelinkSearch result;
+    std::vector<MediaAsset> missing;
+    for (const auto& asset : assets) {
+        if (cancelled()) return result;
+        if (needsRelink(asset)) missing.push_back(asset);
+    }
+    result.missing = missing.size();
+    if (missing.empty()) return result;
     QSet<QString> wanted;
     for (const auto& asset : missing) wanted.insert(fileKey(asset.path));
     QMap<QString, QStringList> files;

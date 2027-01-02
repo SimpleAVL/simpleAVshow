@@ -5,6 +5,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace sav {
 // Optional UI/window hooks supplied by MainWindow so MCP tools can inspect and control
@@ -49,12 +50,29 @@ signals:
     void aboutToEdit();
     void showModified(const QString& summary, int undoSteps = 1);
 private:
+    using Flag = std::shared_ptr<std::atomic<bool>>;
+    static Flag newFlag() { return std::make_shared<std::atomic<bool>>(false); }
+    // Cancels whatever holds the flag and starts a new one for later work.
+    static void renew(Flag& flag);
+    using Finish = std::function<void(QJsonObject)>;
+    // One tools/call request. A tool either finishes it, later or at once, or throws the reason it cannot.
+    struct Call {
+        QJsonObject arguments;
+        QString bearerToken;
+        Flag cancelled;
+        Finish finish;
+    };
+    struct Tool;
+    static std::vector<Tool> makeTools();
+    static const std::vector<Tool>& toolTable();
+    static const Tool* tool(const QString& name);
+
     Controller& c_;
     McpHost host_;
     QTcpServer server_;
     QString token_;
     QSet<QString> chatTokens_;
-    QMap<QString, std::shared_ptr<std::atomic<bool>>> chatTokenCancelled_;
+    QMap<QString, Flag> chatTokenCancelled_;
     QMap<QString, QString> issuedSessions_; // Mcp-Session-Id -> issuing bearer token
     QMap<QString, QStringList> bearerSessions_; // bearer token -> FIFO session IDs
     QStringList sessionOrder_; // global FIFO session IDs
@@ -66,14 +84,12 @@ private:
     quint64 editGeneration_ = 0;
     quint64 importShowEpoch_ = 0;
     QString importOwnerBearer_;
-    std::shared_ptr<std::atomic<bool>> editSessionCancelled_ = std::make_shared<std::atomic<bool>>(false);
-    std::shared_ptr<std::atomic<bool>> importCancelled_ = std::make_shared<std::atomic<bool>>(false);
-    std::shared_ptr<std::atomic<bool>> previewCancelled_ = std::make_shared<std::atomic<bool>>(false);
+    Flag editSessionCancelled_ = newFlag(), importCancelled_ = newFlag(), previewCancelled_ = newFlag();
     int activeAsyncJobs_ = 0;
-    int activePreviewJobs_ = 0;
+    std::weak_ptr<void> previewJob_; // Alive while a preview is rendering
     struct InflightRequest {
         QString bearerToken;
-        std::shared_ptr<std::atomic<bool>> cancelled;
+        Flag cancelled;
         std::function<void()> abortConnection;
     };
     QMap<QString, InflightRequest> inflightRequests_;
@@ -82,38 +98,68 @@ private:
         std::weak_ptr<std::atomic<bool>> cancelled;
     };
     std::vector<TrackedLease> activeLeases_;
-    void trackBusyLease(quint64 lease, const std::shared_ptr<std::atomic<bool>>& cancelled);
+    // Keeps the operator from editing until the lease is released; throws if something else is busy.
+    quint64 acquireBusyLease(const Flag& cancelled);
     void releaseBusyLease(quint64 lease);
     void releaseAllBusyLeases();
     void releaseCancelledBusyLeases();
     void cancelSessionRequests(const QString& sessionId);
     void invalidateEditSession();
-    void invalidatePreviews();
+    void invalidatePreviews() { renew(previewCancelled_); }
+    void cancelImport(const QString& reason);
+    QByteArray openSession(const QString& bearerToken);
     QString importId_, importState_, importError_;
     std::vector<MediaAsset> imported_;
     AudioPreparation importPreparation_ = AudioPreparation::Stream;
     void acceptConnection();
-    void dispatch(const QJsonObject& request, const QString& bearerToken, const QString& clientScope,
-                  std::shared_ptr<std::atomic<bool>> cancelled,
+    bool allowedCaller(const QMap<QByteArray, QByteArray>& headers) const;
+    void dispatch(const QJsonObject& request, const QString& bearerToken, const QString& clientScope, Flag cancelled,
                   std::function<void()> abortConnection, std::function<void(QJsonObject, QByteArray)> finish);
-    void callTool(const QString& name, const QJsonObject& arguments, const QString& bearerToken,
-                  std::shared_ptr<std::atomic<bool>> cancelled, std::function<void(QJsonObject)> finish);
+    void callTool(const QString& name, const Call& call);
     QJsonObject snapshot() const;
     QJsonObject environmentReport() const;
     QJsonObject preflightReport() const;
-    void renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr<std::atomic<bool>> cancelled, std::function<void(QJsonObject)> finish);
-    QJsonObject appGuide(const QJsonObject& arguments) const;
-    QJsonObject encodeMidiTool(const QJsonObject& arguments) const;
-    void listMediaFilesAsync(const QJsonObject& arguments, std::shared_ptr<std::atomic<bool>> cancelled, std::function<void(QJsonObject)> finish);
-    void relinkMediaAsync(const QJsonObject& arguments, std::shared_ptr<std::atomic<bool>> cancelled, std::function<void(QJsonObject)> finish);
-    QJsonObject configureOutputsTool(const QJsonObject& arguments, const QString& bearerToken);
-    QJsonObject configureRemoteTool(const QJsonObject& arguments);
-    void projectActionAsync(const QJsonObject& arguments, std::shared_ptr<std::atomic<bool>> cancelled, std::function<void(QJsonObject)> finish);
-    QJsonObject transportControlTool(const QJsonObject& arguments, const QString& bearerToken);
-    QJsonObject historyTool(const QJsonObject& arguments);
-    QJsonObject seekAndSelectTool(const QJsonObject& arguments, const QString& bearerToken);
     QJsonObject importStatus() const;
-    void checkWrite(const QJsonObject& arguments, bool requireRevision = true);
+    // Names the show's current revision, or the one the failed work was about.
+    QJsonObject errorResult(const QString& message, std::optional<quint64> about = {}) const;
+
+    void getShow(const Call& call);
+    void getPreflight(const Call& call);
+    void renderPreview(const Call& call);
+    void getEnvironment(const Call& call);
+    void getAppGuide(const Call& call);
+    void encodeMidi(const Call& call);
+    void applyEdits(const Call& call);
+    void history(const Call& call);
+    void seekAndSelect(const Call& call);
+    void listMediaFiles(const Call& call);
+    void importMedia(const Call& call);
+    void getImport(const Call& call);
+    void commitImport(const Call& call);
+    void relinkMedia(const Call& call);
+    void configureOutputs(const Call& call);
+    void configureRemote(const Call& call);
+    void projectAction(const Call& call);
+    void transportControl(const Call& call);
+
+    // The parts of project_action.
+    void saveShow(const Call& call, const QString& action, const QString& path, bool overwrite);
+    void exportPackage(const Call& call, QString path, bool overwrite);
+    void openProject(const Call& call, const QString& path, bool discard);
+    void finishProjectAction(const Call& call, const QString& action, const QString& targetPath = {});
+
+    bool atRevision(const QJsonObject& arguments) const;
+    void checkWrite(const QJsonObject& arguments);
     void checkEnabledAndUnlocked(bool requireStopped = true);
+    void checkImportJob(const QJsonObject& arguments) const;
+    void checkJobSlot() const;
+    Frame showTime(const QJsonValue& value, const QString& what) const;
+    CommandSource commandSource(const QString& bearerToken) const;
+    // Tells whether an edit that began under this permission may still be completed.
+    bool mayStillEdit(quint64 editGeneration) const;
+
+    // Runs work on another thread, then passes its result to done on this one. done is skipped once the
+    // request is cancelled or the server has stopped, as nobody is waiting for an answer then.
+    template <class Work, class Done> void runJob(Flag cancelled, quint64 lease, Work work, Done done);
 };
 }
