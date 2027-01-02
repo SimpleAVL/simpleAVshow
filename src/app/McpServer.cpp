@@ -1315,7 +1315,6 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
             wantedDevice = cfg["device"].toString().trimmed();
         }
         const auto devices = c_.device.devices(api);
-        std::optional<DeviceDescription> chosen;
         const bool switchingApi = cfg.contains("api") && api != initialApi;
         const QString lookupName = !wantedDevice.isEmpty()
             ? wantedDevice
@@ -1324,22 +1323,8 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
                 : (c_.audioConfigured() && api == c_.activeAudioApi() && !c_.audioName.isEmpty()
                     ? c_.audioName
                     : (saved.api == RtAudio::UNSPECIFIED || api == saved.api ? saved.device : QString()));
-        if (lookupName.isEmpty()) {
-            chosen = playbackDevice(devices, {});
-        } else {
-            // RtAudio assigns device IDs per-instance, so duplicate display names cannot be distinguished
-            // reliably across probe/open cycles. Refuse ambiguous names instead of routing to the wrong output.
-            std::vector<DeviceDescription> exactMatches, ciMatches;
-            for (const auto& d : devices) {
-                if (d.name == lookupName) exactMatches.push_back(d);
-                else if (d.name.compare(lookupName, Qt::CaseInsensitive) == 0) ciMatches.push_back(d);
-            }
-            const auto& matches = !exactMatches.empty() ? exactMatches : ciMatches;
-            if (matches.size() > 1)
-                fail(QString("Multiple audio devices share the name “%1”; choose the interface manually in Outputs").arg(lookupName));
-            if (matches.size() == 1) chosen = matches.front();
-            else if (!wantedDevice.isEmpty()) fail("Audio device not found: " + wantedDevice);
-        }
+        const auto chosen = lookupName.isEmpty() ? playbackDevice(devices, {}) : deviceNamed(devices, lookupName);
+        if (!chosen && !wantedDevice.isEmpty()) fail("Audio device not found: " + wantedDevice);
         if (!chosen) fail("No available audio output device found");
         unsigned channels = saved.channels;
         if (cfg.contains("channels")) {

@@ -11,6 +11,9 @@ namespace sav {
 struct DeviceDescription { unsigned id; QString name; unsigned channels; bool isDefault; };
 // A remembered interface must never silently fall back to another destination.
 std::optional<DeviceDescription> playbackDevice(const std::vector<DeviceDescription>& devices, const QString& rememberedName);
+// The device with this name, in any case if none matches exactly; empty when there is none. Throws when several
+// share it: RtAudio assigns device IDs per instance, so duplicate names cannot be told apart reliably.
+std::optional<DeviceDescription> deviceNamed(const std::vector<DeviceDescription>& devices, const QString& name);
 class AudioDevice {
 public:
     explicit AudioDevice(Transport& transport) : transport_(transport) {}
@@ -47,6 +50,8 @@ private:
     std::atomic<bool> failed_{false};
     mutable std::mutex errorMutex_;
     QString error_;
+    void create(RtAudio::Api api);
+    void start(unsigned device, unsigned channels, unsigned buffer);
     static int callback(void*, void*, unsigned, double, RtAudioStreamStatus, void*);
 };
 }
