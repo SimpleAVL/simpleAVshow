@@ -1,11 +1,11 @@
 #include "app/RemoteServer.h"
+#include "app/LocalHttp.h"
 #include "app/Settings.h"
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkInterface>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QTcpSocket>
@@ -27,7 +27,7 @@ bool validKey(const QString& key) {
     static const QRegularExpression format("^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$");
     return format.match(key).hasMatch();
 }
-const QByteArray& page() {
+const QByteArray& remotePage() {
     static const QByteArray html = [] { QFile file(":/remote/remote.html"); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(); }();
     return html;
 }
@@ -97,16 +97,7 @@ void RemoteServer::closeConnections() {
 QStringList RemoteServer::links() const {
     QStringList result;
     if (!running()) return result;
-    for (const auto& interface : QNetworkInterface::allInterfaces()) {
-        const auto flags = interface.flags();
-        if (!flags.testFlag(QNetworkInterface::IsUp) || !flags.testFlag(QNetworkInterface::IsRunning) || flags.testFlag(QNetworkInterface::IsLoopBack)) continue;
-        for (const auto& entry : interface.addressEntries()) {
-            const auto ip = entry.ip();
-            if (ip.protocol() != QAbstractSocket::IPv4Protocol || ip.isLinkLocal()) continue;
-            result << QString("http://%1:%2/%3/").arg(ip.toString()).arg(port()).arg(key_);
-        }
-    }
-    result.removeDuplicates();
+    for (const auto& ip : localhttp::lanAddresses()) result << QString("http://%1:%2/%3/").arg(ip).arg(port()).arg(key_);
     return result;
 }
 int RemoteServer::clients() const {
@@ -247,71 +238,50 @@ void RemoteServer::acceptConnection() {
             auto respond = [&](int status, const QByteArray& reason, const QByteArray& type = {}, const QByteArray& body = {}, const QByteArray& extra = {}) {
                 *done = true;
                 // The key is in the URL: never leak it through referrers, caches or embedding.
-                socket->write("HTTP/1.1 " + QByteArray::number(status) + " " + reason + "\r\n" + (type.isEmpty() ? QByteArray() : "Content-Type: " + type + "\r\n") +
-                    "Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
-                    "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n" + extra + "\r\n" + body);
+                socket->write(localhttp::response(status, reason, type, body,
+                    "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n" + extra));
                 socket->disconnectFromHost();
             };
             auto json = [&](const QJsonObject& value) { respond(200, "OK", "application/json", QJsonDocument(value).toJson(QJsonDocument::Compact)); };
             buffer->append(socket->readAll());
-            const auto boundary = buffer->indexOf("\r\n\r\n");
-            if (boundary < 0) { if (buffer->size() > maxHeader) respond(431, "Request Header Fields Too Large"); return; }
-            if (boundary > maxHeader) { respond(431, "Request Header Fields Too Large"); return; }
-            const auto lines = buffer->left(boundary).split('\n'); const auto requestLine = lines.front().trimmed().split(' ');
-            if (requestLine.size() != 3 || requestLine[2] != "HTTP/1.1") { respond(400, "Bad Request"); return; }
-            QMap<QByteArray, QByteArray> headers;
-            for (int i = 1; i < lines.size(); ++i) {
-                const auto colon = lines[i].indexOf(':');
-                if (colon <= 0) { respond(400, "Bad Request"); return; }
-                const auto name = lines[i].left(colon).toLower();
-                if (headers.contains(name)) { respond(400, "Bad Request"); return; }
-                headers.insert(name, lines[i].mid(colon + 1).trimmed());
-            }
+            localhttp::Refusal refusal;
+            const auto request = localhttp::readHead(*buffer, maxHeader, refusal);
+            if (!request) { if (refusal.status) respond(refusal.status, refusal.reason); return; }
             // Unknown and outdated keys look like missing pages.
-            const auto target = requestLine[1].split('?').front(); const QByteArray base = "/" + key_.toUtf8();
+            const auto target = request->target.split('?').front(); const QByteArray base = "/" + key_.toUtf8();
             if (target != base && !target.startsWith(base + "/")) { respond(404, "Not Found"); return; }
-            const auto route = target.mid(base.size()); const auto& method = requestLine[0];
-            if (route == "" || route == "/") {
-                if (method != "GET") { respond(405, "Method Not Allowed", {}, {}, "Allow: GET\r\n"); return; }
-                respond(200, "OK", "text/html; charset=utf-8", page(), "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+            const auto route = target.mid(base.size()); const auto& method = request->method;
+            const bool command = route == "/command", page = route == "" || route == "/";
+            if (!command && !page && route != "/state" && route != "/cues" && route != "/timeline") { respond(404, "Not Found"); return; }
+            const QByteArray allowed = command ? "POST" : "GET";
+            if (method != allowed) { respond(405, "Method Not Allowed", {}, {}, "Allow: " + allowed + "\r\n"); return; }
+            if (page) {
+                respond(200, "OK", "text/html; charset=utf-8", remotePage(), "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                     "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n");
                 return;
             }
             if (route == "/state") {
-                if (method != "GET") { respond(405, "Method Not Allowed", {}, {}, "Allow: GET\r\n"); return; }
-                auto& seen = seen_[socket->peerAddress().toString()]; seen.start();
-                for (auto it = seen_.begin(); it != seen_.end();) it = it->hasExpired(clientWindow) ? seen_.erase(it) : std::next(it);
+                seen_[socket->peerAddress().toString()].start();
+                seen_.removeIf([](const auto& client) { return client.value().hasExpired(clientWindow); });
                 json(state()); return;
             }
-            if (route == "/cues") {
-                if (method != "GET") { respond(405, "Method Not Allowed", {}, {}, "Allow: GET\r\n"); return; }
-                json(cues()); return;
-            }
-            if (route == "/timeline") {
-                if (method != "GET") { respond(405, "Method Not Allowed", {}, {}, "Allow: GET\r\n"); return; }
-                json(timeline()); return;
-            }
-            if (route != "/command") { respond(404, "Not Found"); return; }
-            if (method != "POST") { respond(405, "Method Not Allowed", {}, {}, "Allow: POST\r\n"); return; }
+            if (route == "/cues") { json(cues()); return; }
+            if (route == "/timeline") { json(timeline()); return; }
             // Requiring JSON makes browsers preflight cross-site requests, which this server never approves.
+            const auto& headers = request->headers;
             if (headers.contains("origin") && headers["origin"] != "http://" + headers["host"]) { respond(403, "Forbidden"); return; }
-            if (headers["content-type"].split(';').front().trimmed().toLower() != "application/json") { respond(415, "Unsupported Media Type"); return; }
-            if (headers.contains("transfer-encoding")) { respond(400, "Bad Request"); return; }
-            bool ok = false; const auto length = headers["content-length"].toLongLong(&ok);
-            if (!ok || length < 0) { respond(400, "Bad Request"); return; }
-            if (length > maxBody) { respond(413, "Content Too Large"); return; }
-            const auto received = buffer->size() - boundary - 4;
-            if (received < length) return;
-            if (received != length) { respond(400, "Bad Request"); return; }
-            const auto request = QJsonDocument::fromJson(buffer->mid(boundary + 4)).object();
-            const auto action = request["action"].toString(), cue = request["cue"].toString();
+            if (!request->isJson()) { respond(415, "Unsupported Media Type"); return; }
+            const auto body = localhttp::readBody(*buffer, *request, maxBody, refusal);
+            if (!body) { if (refusal.status) respond(refusal.status, refusal.reason); return; }
+            const auto order = QJsonDocument::fromJson(*body).object();
+            const auto action = order["action"].toString(), cue = order["cue"].toString();
             if (!QStringList{"go", "pause", "stop", "cue", "start", "seek", "lock", "unlock"}.contains(action) || (action == "cue") == cue.isEmpty() ||
-                (action == "seek") != request["seconds"].isDouble()) { respond(400, "Bad Request"); return; }
+                (action == "seek") != order["seconds"].isDouble()) { respond(400, "Bad Request"); return; }
             if (action == "lock" || action == "unlock") {
-                auto result = setShowMode(action == "lock", socket->peerAddress().toString(), request["reviewed"].toString());
+                auto result = setShowMode(action == "lock", socket->peerAddress().toString(), order["reviewed"].toString());
                 result.insert("state", state()); json(result); return;
             }
-            const bool accepted = command(action, socket->peerAddress().toString(), cue, request["confirmed"].toBool(), request["seconds"].toDouble());
+            const bool accepted = this->command(action, socket->peerAddress().toString(), cue, order["confirmed"].toBool(), order["seconds"].toDouble());
             json({{"accepted", accepted}, {"state", state()}});
         });
     }

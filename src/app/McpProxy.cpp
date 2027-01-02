@@ -1,4 +1,5 @@
 #include "app/McpProxy.h"
+#include "app/JsonRpc.h"
 #include <QCoreApplication>
 #include <QHostAddress>
 #include <QJsonDocument>
@@ -11,8 +12,6 @@
 #include <QPointer>
 #include <QSet>
 #include <QUuid>
-#include <QVariant>
-#include <cmath>
 #include <deque>
 #include <functional>
 #include <iostream>
@@ -28,34 +27,10 @@ void writeLine(const QByteArray& bytes) {
 }
 void writeError(const QJsonValue& id, int code, const QString& message) {
     if (id.isUndefined()) return;
-    const QJsonObject payload{{"jsonrpc", "2.0"}, {"id", id},
-        {"error", QJsonObject{{"code", code}, {"message", message}}}};
-    writeLine(QJsonDocument(payload).toJson(QJsonDocument::Compact));
-}
-bool isValidRequestId(const QJsonValue& id) {
-    if (id.isString()) return true;
-    if (!id.isDouble()) return false;
-    const QVariant var = id.toVariant();
-    if (var.typeId() == QMetaType::LongLong || var.typeId() == QMetaType::ULongLong) return true;
-    const double d = id.toDouble();
-    return std::isfinite(d) && std::floor(d) == d && d >= -9007199254740992.0 && d <= 9007199254740992.0;
-}
-QString requestIdKey(const QJsonValue& id) {
-    if (id.isString()) return "s:" + id.toString();
-    if (id.isDouble()) {
-        const QVariant var = id.toVariant();
-        if (var.typeId() == QMetaType::LongLong) return "i:" + QString::number(var.toLongLong());
-        if (var.typeId() == QMetaType::ULongLong) return "u:" + QString::number(var.toULongLong());
-        const double d = id.toDouble();
-        if (std::isfinite(d) && std::floor(d) == d && d >= -9007199254740992.0 && d <= 9007199254740992.0)
-            return "i:" + QString::number(static_cast<qint64>(d));
-    }
-    return {};
+    writeLine(QJsonDocument(jsonrpc::error(id, code, message)).toJson(QJsonDocument::Compact));
 }
 bool isLongFileToolCall(const QJsonObject& obj) {
-    if (obj["method"].toString() != "tools/call") return false;
-    const QString name = obj["params"].toObject()["name"].toString();
-    return name == "project_action" || name == "relink_media" || name == "import_media";
+    return obj["method"].toString() == "tools/call" && jsonrpc::isLongFileTool(obj["params"].toObject()["name"].toString());
 }
 bool isMutatingToolCall(const QJsonObject& obj) {
     if (obj["method"].toString() != "tools/call") return false;
@@ -114,6 +89,16 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
     std::deque<PendingRequest> controlQueue;
     bool controlInFlight = false;
 
+    const auto makeRequest = [&](int timeoutMs, const QByteArray& protocol, const QByteArray& session) {
+        QNetworkRequest request(url);
+        request.setTransferTimeout(timeoutMs);
+        request.setRawHeader("Content-Type", "application/json");
+        request.setRawHeader("Accept", "application/json, text/event-stream");
+        request.setRawHeader("MCP-Protocol-Version", protocol);
+        if (!session.isEmpty()) request.setRawHeader("Mcp-Session-Id", session);
+        if (!token.isEmpty()) request.setRawHeader("Authorization", "Bearer " + token);
+        return request;
+    };
     auto maybeQuit = [&] {
         if (eof && inFlight == 0 && !reinitializing && deferredQueue.empty() && controlQueue.empty()) app.quit();
     };
@@ -172,14 +157,8 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
         if (reinitializing || initPayload.isEmpty()) return;
         reinitializing = true;
         const quint64 reinitStartGen = sessionGeneration;
-        QNetworkRequest reinitReq(url);
-        reinitReq.setTransferTimeout(15000);
-        reinitReq.setRawHeader("Content-Type", "application/json");
-        reinitReq.setRawHeader("Accept", "application/json, text/event-stream");
-        reinitReq.setRawHeader("MCP-Protocol-Version", protocolVersion);
-        if (!token.isEmpty()) reinitReq.setRawHeader("Authorization", "Bearer " + token);
         ++inFlight;
-        auto* reinitReply = network.post(reinitReq, initPayload);
+        auto* reinitReply = network.post(makeRequest(15000, protocolVersion, {}), initPayload);
         QObject::connect(reinitReply, &QNetworkReply::finished, &app, [&, reinitReply, reinitStartGen] {
             const QByteArray newSid = reinitReply->rawHeader("Mcp-Session-Id").trimmed();
             const int reinitStatus = reinitReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -192,15 +171,8 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
                 const QByteArray nextProto = negotiated.isEmpty() ? protocolVersion : negotiated.toUtf8();
                 // Complete the MCP lifecycle handshake with notifications/initialized BEFORE publishing
                 // newSid to sessionId so a failed notification never leaves a half-initialized session active.
-                QNetworkRequest notifReq(url);
-                notifReq.setTransferTimeout(15000);
-                notifReq.setRawHeader("Content-Type", "application/json");
-                notifReq.setRawHeader("Accept", "application/json, text/event-stream");
-                notifReq.setRawHeader("MCP-Protocol-Version", nextProto);
-                notifReq.setRawHeader("Mcp-Session-Id", newSid);
-                if (!token.isEmpty()) notifReq.setRawHeader("Authorization", "Bearer " + token);
                 ++inFlight;
-                auto* notifReply = network.post(notifReq, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+                auto* notifReply = network.post(makeRequest(15000, nextProto, newSid), "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
                 QObject::connect(notifReply, &QNetworkReply::finished, &app, [&, notifReply, reinitStartGen, newSid, nextProto] {
                     const int notifStatus = notifReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                     const auto notifErr = notifReply->error();
@@ -215,17 +187,10 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
     };
 
     sendRequest = [&](const QByteArray& trimmed, const QJsonObject& msgObj, const QJsonValue& requestId, const QString& idKey, bool isRetry) {
-        QNetworkRequest request(url);
-        request.setTransferTimeout(isLongFileToolCall(msgObj) ? (30 * 60 * 1000) : 60000);
-        request.setRawHeader("Content-Type", "application/json");
-        request.setRawHeader("Accept", "application/json, text/event-stream");
-        request.setRawHeader("MCP-Protocol-Version", protocolVersion);
         const QByteArray sentSession = sessionId;
         const quint64 sentGeneration = sessionGeneration;
-        if (!sentSession.isEmpty() && msgObj["method"].toString() != "initialize")
-            request.setRawHeader("Mcp-Session-Id", sentSession);
-        if (!token.isEmpty()) request.setRawHeader("Authorization", "Bearer " + token);
-
+        const auto request = makeRequest(isLongFileToolCall(msgObj) ? jsonrpc::longFileTimeoutMs : jsonrpc::requestTimeoutMs, protocolVersion,
+            msgObj["method"].toString() == "initialize" ? QByteArray() : sentSession);
         ++inFlight;
         const bool orderedControl = isOrderedControlCall(msgObj);
         auto* reply = network.post(request, trimmed);
@@ -387,7 +352,7 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
             return;
         }
         // Per MCP 2025-11-25 JSON-RPC schema, request IDs must be string or representable integer (never null).
-        const bool validRequestId = !hasId || isValidRequestId(rawId);
+        const bool validRequestId = !hasId || jsonrpc::validId(rawId);
         const QJsonValue methodVal = msgObj.value("method");
         if (msgObj["jsonrpc"].toString() != "2.0" || !methodVal.isString() || methodVal.toString().isEmpty() || !validRequestId) {
             writeError(validRequestId && hasId ? rawId : QJsonValue(QJsonValue::Null), -32600, "Invalid Request");
@@ -395,7 +360,7 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
             return;
         }
         const QJsonValue requestId = rawId;
-        const QString idKey = requestIdKey(requestId);
+        const QString idKey = jsonrpc::idKey(requestId);
         const QString method = methodVal.toString();
         if (method == "initialize") {
             initPayload = trimmed;
@@ -408,7 +373,7 @@ int runMcpProxy(int argc, char** argv, const QString& endpointUrl) {
         // Honor MCP notifications/cancelled locally as well as forwarding it to the server so
         // the original HTTP socket closes immediately and in-flight workers abort before publishing.
         if (method == "notifications/cancelled") {
-            const QString targetKey = requestIdKey(msgObj["params"].toObject().value("requestId"));
+            const QString targetKey = jsonrpc::idKey(msgObj["params"].toObject().value("requestId"));
             if (!targetKey.isEmpty()) {
                 if (auto it = inflightReplies.find(targetKey); it != inflightReplies.end()) {
                     locallyCancelled.insert(targetKey);

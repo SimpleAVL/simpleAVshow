@@ -85,7 +85,7 @@ if(SAV_BUILD_APP)
     src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp
     src/app/Osc.cpp src/app/OscOutput.cpp src/app/OscCueEditor.cpp
     src/app/SimpleAUHost.cpp src/app/SimpleAUHostCredentials.cpp src/app/SimpleAUHostSettings.cpp
-    src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp
+    src/app/Theme.cpp src/app/McpServer.cpp src/app/McpProxy.cpp src/app/JsonRpc.cpp src/app/LocalHttp.cpp
     src/app/AcpClient.cpp src/app/AgentChatPanel.cpp src/app/RemoteServer.cpp src/app/UpdateChecker.cpp
     src/media/Media.cpp src/media/AudioSources.cpp src/media/AudioDevice.cpp src/media/MidiOutput.cpp
   )
