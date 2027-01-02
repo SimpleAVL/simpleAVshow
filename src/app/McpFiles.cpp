@@ -83,15 +83,18 @@ void McpServer::relinkMedia(const Call& call) {
         auto result = snapshot(); result.insert("relink", relink); finish(toolResult(result));
     };
     // Looking at the files can stall on a network share, so a worker does it. The show is locked, which ends
-    // the operator's audition of a source, only when something is missing.
+    // the operator's audition of a source, only when something is missing. Until then the operator can go on
+    // working, so everything that allows the change is checked again right before.
     runJob(call.cancelled, 0, [assets = c_.project.assets] { return std::any_of(assets.cbegin(), assets.cend(), needsRelink); },
            [this, folder, call, unchanged, report](bool missing) {
-        if (!unchanged()) return;
         if (!missing) {
-            report({{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
+            if (unchanged()) report({{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
             return;
         }
-        runJob(call.cancelled, acquireBusyLease(call.cancelled), [folder, assets = c_.project.assets, cancelled = call.cancelled, editCancelled = editSessionCancelled_] {
+        quint64 lease = 0;
+        try { checkWrite(call.arguments); lease = acquireBusyLease(call.cancelled); }
+        catch (const std::exception& e) { call.finish(errorResult(QString::fromUtf8(e.what()))); return; }
+        runJob(call.cancelled, lease, [folder, assets = c_.project.assets, cancelled = call.cancelled, editCancelled = editSessionCancelled_] {
             constexpr int maxScanned = 32768;
             return findMissingMedia(folder, {assets.cbegin(), assets.cend()}, maxScanned, [&] { return cancelled->load() || editCancelled->load(); });
         }, [this, unchanged, report, finish = call.finish](const RelinkSearch& search) {

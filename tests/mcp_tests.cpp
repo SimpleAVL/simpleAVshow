@@ -22,13 +22,17 @@ using namespace sav;
 using namespace sav::test;
 namespace {
 struct Response { int status = 0; QJsonObject body; QByteArray sessionId; };
-Response http(McpServer& server, QByteArray body, QByteArray method = "POST", QMap<QByteArray, QByteArray> headers = {}) {
-    QNetworkAccessManager manager;
+QNetworkRequest requestTo(McpServer& server) {
     QNetworkRequest request{QUrl(server.endpoint())};
     request.setRawHeader("Authorization", "Bearer " + server.token().toUtf8());
     request.setRawHeader("Content-Type", "application/json");
     request.setRawHeader("Accept", "application/json, text/event-stream");
     request.setRawHeader("MCP-Protocol-Version", "2025-11-25");
+    return request;
+}
+Response http(McpServer& server, QByteArray body, QByteArray method = "POST", QMap<QByteArray, QByteArray> headers = {}) {
+    QNetworkAccessManager manager;
+    auto request = requestTo(server);
     for (auto it = headers.begin(); it != headers.end(); ++it) request.setRawHeader(it.key(), it.value());
     const auto reply = exchange(manager, request, method, body);
     return {reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), QJsonDocument::fromJson(reply->readAll()).object(),
@@ -39,6 +43,19 @@ Response rpc(McpServer& server, QString method, QJsonObject params = {}) {
 }
 QJsonObject call(McpServer& server, const QString& name, QJsonObject arguments = {}) {
     return rpc(server, "tools/call", {{"name", name}, {"arguments", arguments}}).body["result"].toObject();
+}
+// Calls a tool that works in the background, and runs meanwhile on this thread before the workers get to it.
+QJsonObject callMeanwhile(McpServer& server, const QString& name, const QJsonObject& arguments, const std::function<void()>& meanwhile) {
+    auto* pool = QThreadPool::globalInstance(); const int threads = pool->maxThreadCount(); pool->setMaxThreadCount(1);
+    QSemaphore gate; pool->start([&gate] { gate.acquire(); });
+    QNetworkAccessManager manager;
+    std::unique_ptr<QNetworkReply> reply(manager.post(requestTo(server), QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+        {"params", QJsonObject{{"name", name}, {"arguments", arguments}}}}).toJson()));
+    QTest::qWait(200); const bool waiting = !reply->isFinished();
+    meanwhile();
+    gate.release(); pool->setMaxThreadCount(threads);
+    if (!waiting || !QTest::qWaitFor([&] { return reply->isFinished(); }, 5000)) return {{"problem", "The call did not wait for the workers"}};
+    return QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject();
 }
 double revision(McpServer& server) { return call(server, "get_show")["structuredContent"].toObject()["revision"].toDouble(); }
 // Qt 6.4 on Linux has no unambiguous std::int64_t JSON constructor.
@@ -331,19 +348,8 @@ private slots:
             if (withText) { Clip text; text.id = "text"; text.text = "Title"; text.track = 0; text.duration = frames(2); p.show.clips.push_back(text); }
             Controller c; McpServer server(c); QVERIFY(server.start(0)); c.replace(p);
             const double before = revision(server);
-            // Hold the workers back until the show has changed.
-            auto* pool = QThreadPool::globalInstance(); const int threads = pool->maxThreadCount(); pool->setMaxThreadCount(1);
-            QSemaphore gate; pool->start([&gate] { gate.acquire(); });
-            QNetworkAccessManager manager; QNetworkRequest request{QUrl(server.endpoint())};
-            request.setRawHeader("Authorization", "Bearer " + server.token().toUtf8()); request.setRawHeader("Content-Type", "application/json");
-            request.setRawHeader("Accept", "application/json, text/event-stream"); request.setRawHeader("MCP-Protocol-Version", "2025-11-25");
-            std::unique_ptr<QNetworkReply> reply(manager.post(request, QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
-                {"params", QJsonObject{{"name", "render_preview"}, {"arguments", QJsonObject{{"time", 0}, {"width", 320}}}}}}).toJson()));
-            QTest::qWait(200); const bool waiting = !reply->isFinished();
-            c.replace(newProject()); const double after = revision(server);
-            gate.release(); pool->setMaxThreadCount(threads);
-            QVERIFY(waiting); QVERIFY(after > before); QTRY_VERIFY(reply->isFinished());
-            const auto result = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject();
+            const auto result = callMeanwhile(server, "render_preview", {{"time", 0}, {"width", 320}}, [&] { c.replace(newProject()); });
+            QVERIFY(revision(server) > before);
             QVERIFY(result["isError"].toBool()); QCOMPARE(result["structuredContent"].toObject()["revision"].toDouble(), before);
         }
     }
@@ -353,6 +359,25 @@ private slots:
         const auto result = call(server, "relink_media", {{"expected_revision", revision(server)}, {"directory", dir.path()}});
         QVERIFY(!result["isError"].toBool()); QCOMPARE(result["structuredContent"].toObject()["relink"].toObject()["remaining_offline"].toInt(), 0);
         QCOMPARE(interrupted.count(), 0);
+    }
+    void relinkingRespectsWhatTheOperatorDoesMeanwhile() {
+        QTemporaryDir dir; QImage image(4, 4, QImage::Format_RGB32); image.fill(Qt::red); QVERIFY(image.save(dir.filePath("gone.png")));
+        MainWindow window; window.show(); auto& c = window.controller(); auto& server = window.mcpServer(); QVERIFY(server.start(0)); server.setEditingEnabled(true);
+        auto p = demoProject(); MediaAsset gone; gone.id = "gone"; gone.name = "Gone"; gone.path = "/old/gone.png"; gone.offline = true; p.assets.insert(gone.id, gone); c.replace(p);
+        const auto relink = [&](const std::function<void()>& meanwhile) {
+            return callMeanwhile(server, "relink_media", {{"expected_revision", revision(server)}, {"directory", dir.path()}}, meanwhile);
+        };
+        // What is being typed in the inspector is saved, and the agent told that the show changed.
+        window.findChild<Timeline*>()->selectTrack(0); QLineEdit* name = nullptr;
+        for (auto* field : window.findChildren<QLineEdit*>()) if (field->isVisible() && field->text() == QString::fromStdString(c.project.show.tracks[0].name)) name = field;
+        QVERIFY(name);
+        auto result = relink([&] { name->setFocus(); name->selectAll(); QTest::keyClicks(name, "Typed"); });
+        QVERIFY(result["isError"].toBool()); QCOMPARE(c.project.show.tracks[0].name, std::string("Typed")); QVERIFY(c.project.assets["gone"].offline);
+        // Nothing changes while the operator answers the Show mode checks.
+        result = relink([&] { c.preflightLock = true; });
+        QVERIFY(result["isError"].toBool()); QVERIFY(c.project.assets["gone"].offline); c.preflightLock = false;
+        result = relink([] {});
+        QVERIFY(!result["isError"].toBool()); QVERIFY(!c.project.assets["gone"].offline); c.dirty = false;
     }
     void previewPreflightAndExtendedEditOperations() {
         Controller c;
