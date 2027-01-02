@@ -100,7 +100,7 @@ void McpServer::renderPreview(const Call& call) {
     const auto answer = [this, job, stopped, finish = call.finish, revision = revision_, time, fps = project.fps,
                             projectSize = QSize(project.width, project.height), activeClips, activeMarkers](const Encoded& encoded) {
         if (stopped()) return;
-        if (!encoded.error.isEmpty()) { finish(errorResult(encoded.error)); return; }
+        if (!encoded.error.isEmpty()) { finish(errorResult(encoded.error, revision)); return; }
         const QJsonObject meta{{"revision", static_cast<double>(revision)}, {"time", static_cast<double>(time)},
             {"seconds", seconds(time)}, {"timecode", timecode(time, fps)}, {"width", encoded.width}, {"height", encoded.height},
             {"project_width", projectSize.width()}, {"project_height", projectSize.height()},
@@ -120,9 +120,9 @@ void McpServer::renderPreview(const Call& call) {
         return;
     }
     // Text is drawn on this thread, like the program output's.
-    const auto composeHere = [this, job, stopped, compose, encode, answer, finish = call.finish, cancelled = call.cancelled](const DecodedVideos& videos) {
+    const auto composeHere = [this, job, stopped, compose, encode, answer, finish = call.finish, cancelled = call.cancelled, revision = revision_](const DecodedVideos& videos) {
         if (stopped()) return;
-        if (!videos.error.isEmpty()) { finish(errorResult(videos.error)); return; }
+        if (!videos.error.isEmpty()) { finish(errorResult(videos.error, revision)); return; }
         runJob(cancelled, 0, [encode, image = compose(videos)] { return encode(image); }, answer);
     };
     if (requests.empty()) composeHere({});

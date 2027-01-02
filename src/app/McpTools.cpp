@@ -81,7 +81,7 @@ CommandSource McpServer::commandSource(const QString& bearerToken) const {
     return chatTokens_.contains(bearerToken) ? CommandSource::ChatAgent : CommandSource::ExternalAgent;
 }
 
-QJsonObject McpServer::errorResult(const QString& message) const {
-    return toolResult({{"error", message}, {"revision", static_cast<double>(revision_)}}, true);
+QJsonObject McpServer::errorResult(const QString& message, std::optional<quint64> about) const {
+    return toolResult({{"error", message}, {"revision", static_cast<double>(about.value_or(revision_))}}, true);
 }
 }

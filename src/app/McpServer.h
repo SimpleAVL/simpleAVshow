@@ -5,6 +5,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace sav {
 // Optional UI/window hooks supplied by MainWindow so MCP tools can inspect and control
@@ -119,7 +120,8 @@ private:
     QJsonObject environmentReport() const;
     QJsonObject preflightReport() const;
     QJsonObject importStatus() const;
-    QJsonObject errorResult(const QString& message) const;
+    // Names the show's current revision, or the one the failed work was about.
+    QJsonObject errorResult(const QString& message, std::optional<quint64> about = {}) const;
 
     void getShow(const Call& call);
     void getPreflight(const Call& call);

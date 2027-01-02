@@ -15,6 +15,8 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QTcpSocket>
+#include <QSemaphore>
+#include <QThreadPool>
 
 using namespace sav;
 using namespace sav::test;
@@ -319,6 +321,31 @@ private slots:
         QCOMPARE(window.controller().project.show.tracks.front().name, std::string("Operator overlay"));
         QCOMPARE(window.controller().project.show.markers.size(), size_t(1));
         window.controller().dirty = false; server.stop();
+    }
+    void failedPreviewNamesTheRevisionItWasAbout() {
+        for (const bool withText : {false, true}) { // Text takes another path: it is drawn on the GUI thread.
+            auto p = newProject(); p.show.clips.clear(); p.show.markers.clear();
+            MediaAsset video; video.id = "gone"; video.name = "Gone"; video.video = true; video.duration = 2; video.path = "/SimpleAVShow/gone.mov";
+            p.assets.insert(video.id, video);
+            Clip picture; picture.id = "picture"; picture.assetId = "gone"; picture.track = 1; picture.duration = frames(2); p.show.clips.push_back(picture);
+            if (withText) { Clip text; text.id = "text"; text.text = "Title"; text.track = 0; text.duration = frames(2); p.show.clips.push_back(text); }
+            Controller c; McpServer server(c); QVERIFY(server.start(0)); c.replace(p);
+            const double before = revision(server);
+            // Hold the workers back until the show has changed.
+            auto* pool = QThreadPool::globalInstance(); const int threads = pool->maxThreadCount(); pool->setMaxThreadCount(1);
+            QSemaphore gate; pool->start([&gate] { gate.acquire(); });
+            QNetworkAccessManager manager; QNetworkRequest request{QUrl(server.endpoint())};
+            request.setRawHeader("Authorization", "Bearer " + server.token().toUtf8()); request.setRawHeader("Content-Type", "application/json");
+            request.setRawHeader("Accept", "application/json, text/event-stream"); request.setRawHeader("MCP-Protocol-Version", "2025-11-25");
+            std::unique_ptr<QNetworkReply> reply(manager.post(request, QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                {"params", QJsonObject{{"name", "render_preview"}, {"arguments", QJsonObject{{"time", 0}, {"width", 320}}}}}}).toJson()));
+            QTest::qWait(200); const bool waiting = !reply->isFinished();
+            c.replace(newProject()); const double after = revision(server);
+            gate.release(); pool->setMaxThreadCount(threads);
+            QVERIFY(waiting); QVERIFY(after > before); QTRY_VERIFY(reply->isFinished());
+            const auto result = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject();
+            QVERIFY(result["isError"].toBool()); QCOMPARE(result["structuredContent"].toObject()["revision"].toDouble(), before);
+        }
     }
     void previewPreflightAndExtendedEditOperations() {
         Controller c;
