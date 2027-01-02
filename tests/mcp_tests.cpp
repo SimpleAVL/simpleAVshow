@@ -376,6 +376,10 @@ private slots:
         // Nothing changes while the operator answers the Show mode checks.
         result = relink([&] { c.preflightLock = true; });
         QVERIFY(result["isError"].toBool()); QVERIFY(c.project.assets["gone"].offline); c.preflightLock = false;
+        // Turning agent editing off ends the request, even when it is on again before the workers are done.
+        QSignalSpy interrupted(&c, &Controller::returnToProgram);
+        result = relink([&] { server.setEditingEnabled(false); server.setEditingEnabled(true); });
+        QVERIFY(result["isError"].toBool()); QVERIFY(c.project.assets["gone"].offline); QCOMPARE(interrupted.count(), 0);
         result = relink([] {});
         QVERIFY(!result["isError"].toBool()); QVERIFY(!c.project.assets["gone"].offline); c.dirty = false;
     }

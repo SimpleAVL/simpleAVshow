@@ -87,8 +87,9 @@ void McpServer::relinkMedia(const Call& call) {
     // working, so everything that allows the change is checked again right before.
     runJob(call.cancelled, 0, [assets = c_.project.assets] { return std::any_of(assets.cbegin(), assets.cend(), needsRelink); },
            [this, folder, call, unchanged, report](bool missing) {
+        if (!unchanged()) return;
         if (!missing) {
-            if (unchanged()) report({{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
+            report({{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
             return;
         }
         quint64 lease = 0;
