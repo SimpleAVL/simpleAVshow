@@ -1,4 +1,5 @@
 #include "app/Controller.h"
+#include "app/Settings.h"
 #include "media/AudioSources.h"
 #include <QDir>
 #include <QElapsedTimer>
@@ -17,6 +18,50 @@ namespace {
 QString videoFallback(bool hadPicture) {
     return hadPicture ? QStringLiteral(" The picture holds its last frame; audio continues.")
                       : QStringLiteral(" This clip shows nothing until its file can be read again; audio continues.");
+}
+// The highest output any audible track plays on, at least one.
+unsigned requiredOutputs(const Show& show) {
+    unsigned required = 1;
+    for (const auto& track : show.tracks) if (!track.visual && !track.muted)
+        required = std::max(required, static_cast<unsigned>(std::max(track.left, track.right) + 1));
+    return required;
+}
+QString tooFewOutputs(const DeviceDescription& device, unsigned required) {
+    return QString("%1 has %2 outputs, but a track is routed to output %3. Choose a larger interface in Outputs or change track routing.")
+        .arg(device.name).arg(device.channels).arg(required);
+}
+// Draws the picture clips at position over what painter holds, back to front: like other timeline editors,
+// the topmost track is the front layer. image supplies a media clip's picture; null draws nothing.
+void drawClips(QPainter& painter, const Project& project, Frame position,
+               const std::function<QImage(std::size_t clip, const MediaAsset& asset, Frame local)>& image) {
+    painter.setRenderHint(QPainter::SmoothPixmapTransform); painter.setRenderHint(QPainter::TextAntialiasing);
+    const auto& show = project.show;
+    const QRectF bounds(-project.width * .5, -project.height * .5, project.width, project.height);
+    for (std::size_t track = show.tracks.size(); track-- > 0;) {
+        if (!show.tracks[track].visual || show.tracks[track].muted) continue;
+        for (std::size_t index = 0; index < show.clips.size(); ++index) {
+            const auto& c = show.clips[index];
+            if (c.track != static_cast<int>(track) || !c.contains(position)) continue;
+            const Frame local = position - c.start;
+            const double opacity = c.alpha.at(local, c.opacity);
+            if (opacity <= 0) continue;
+            painter.save(); painter.setOpacity(opacity);
+            painter.translate(project.width * (.5 + c.positionX.at(local, c.x)), project.height * (.5 + c.positionY.at(local, c.y)));
+            const double scale = c.size.at(local, c.scale); painter.scale(scale, scale);
+            if (!c.text.empty()) {
+                QFont font("Arial"); font.setPixelSize(project.height / 22); font.setWeight(QFont::Medium);
+                painter.setFont(font); painter.setPen(Qt::white);
+                painter.drawText(bounds.adjusted(project.width * .08, project.height * .08, -project.width * .08, -project.height * .08),
+                    Qt::AlignCenter | Qt::TextWordWrap, QString::fromStdString(c.text));
+            } else if (const auto* asset = clipAsset(project, c)) {
+                if (const QImage source = image(index, *asset, local); !source.isNull()) {
+                    const QSizeF fitted = QSizeF(source.size()).scaled(bounds.size(), Qt::KeepAspectRatio);
+                    painter.drawImage(QRectF(-fitted.width() / 2, -fitted.height() / 2, fitted.width(), fitted.height()), source);
+                }
+            }
+            painter.restore();
+        }
+    }
 }
 }
 
@@ -114,7 +159,7 @@ struct Controller::ClipVideoReader {
 Controller::Controller(QObject* parent) : QObject(parent), project(newProject()), device(transport) {
     connect(&http_, &HttpOutput::message, this, &Controller::report);
     connect(&osc_, &OscOutput::message, this, &Controller::report);
-    midiName_ = QSettings().value("midi/port").toString();
+    midiName_ = settings::midiPort();
     transport.setLateAudio(QSettings().value("audio/late").toString() == "gap" ? LateAudio::Gap : LateAudio::Freeze);
     sav::setAudioPreparation(QSettings().value("audio/sources").toString() == "prepared" ? AudioPreparation::Prepared : AudioPreparation::Stream);
     arm(0);
@@ -124,21 +169,16 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
         // A stream that stops calling back without reporting an error has stalled just the same.
         if (device.callbacks() != heartbeat_ || !device.running()) { heartbeat_ = device.callbacks(); stall_.restart(); }
         if (transport.state() != State::Held) wasHeld_ = false; // Each hold, however short the gap, is a new one.
-        {
-            // Leaving a live show (a seek, the end, Stop All) drops what its checks found: a stale list would
-            // keep fresh readers of restored files from holding the picture while they open.
-            const State now = transport.state();
-            const bool live = now == State::Playing || now == State::Held || transport.asyncVoices() || (now == State::Paused && pausedLive_);
-            if (wasLive_ && !live) resetMediaState();
-            wasLive_ = live;
-        }
+        // Leaving a live show (a seek, the end, Stop All) drops what its checks found: a stale list would
+        // keep fresh readers of restored files from holding the picture while they open.
+        if (const bool live = showLive(transport.state()); std::exchange(wasLive_, live) && !live) resetMediaState();
         const bool stalled = configured_ && device.running() && stall_.hasExpired(750);
         if (configured_ && (!device.running() || stalled)) {
             const QString reason = stalled ? QString("stopped responding") : device.lastError().isEmpty() ? QString("stopped") : "failed: " + device.lastError();
             configured_ = false; device.close();
             // Once the device is closed, force-stop directly so even a full command queue cannot leave Playing behind.
             transport.forceStopAll();
-            commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear(); pausedLive_ = false; resetMediaState();
+            forgetCommands(); pausedLive_ = false; resetMediaState();
             report("Audio output " + reason + ". Press Play to reconnect, or choose another device in Outputs.");
             playbackProblem = status;
         }
@@ -154,8 +194,7 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
             midiWatch_.restart(); watchMidi(); closeIdleStreams(); retryPackageRemovals();
             // During a live show, media is checked in the background; a hold says when a later cue's file goes missing.
             const State state = transport.state();
-            const bool live = state == State::Playing || state == State::Held || transport.asyncVoices() || (state == State::Paused && pausedLive_);
-            if (!busy && live) {
+            if (!busy && showLive(state)) {
                 wasLive_ = true; // This check's results belong to a live show.
                 QStringList offline, needed; mediaToCheck(offline, needed);
                 // The finished check is read and the next one reserved under one lock, so no result goes unseen.
@@ -165,10 +204,8 @@ Controller::Controller(QObject* parent) : QObject(parent), project(newProject())
                 const QSet<QString> still(missing.cbegin(), missing.cend());
                 QSet<QString> back; for (const auto& path : missingNow_) if (!still.contains(path)) back.insert(path);
                 if (!back.isEmpty()) {
-                    for (const auto& clip : project.show.clips) {
-                        const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
-                        if (asset != project.assets.cend() && back.contains(asset->path)) retireVideo(clip.id);
-                    }
+                    for (const auto& clip : project.show.clips)
+                        if (const auto* asset = clipAsset(project, clip); asset && back.contains(asset->path)) retireVideo(clip.id);
                     for (const auto& path : back) missingSeen_.remove(path); // Its readers are new now.
                     lastComposed_ = -1;
                 }
@@ -215,6 +252,9 @@ QString Controller::untitledAutosavePath() {
 QString Controller::autosavePath() const { return path.isEmpty() ? untitledAutosavePath() : path + ".autosave"; }
 void Controller::discardAutosave() {
     QFile::remove(autosavePath());
+    removeRecoveredAutosave();
+}
+void Controller::removeRecoveredAutosave() {
     if (!recoveredAutosavePath_.isEmpty()) {
         QFile::remove(recoveredAutosavePath_);
         recoveredAutosavePath_.clear();
@@ -233,7 +273,12 @@ void Controller::releaseBusy(quint64 lease) {
         busy = false;
     }
 }
-bool Controller::postTransportCommand(Command cmd) {
+bool Controller::showLive(State state) const {
+    return state == State::Playing || state == State::Held || transport.asyncVoices() || (state == State::Paused && pausedLive_);
+}
+void Controller::forgetCommands() { commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear(); }
+bool Controller::postTransportCommand(Action action, CommandSource source, Frame position) {
+    const Command cmd{action, position, source, transport.epochFor(source)};
     if (!transport.command(cmd)) { report("Transport command queue is full"); return false; }
     const std::uint64_t applied = transport.commandsApplied();
     while (!pendingCommands_.empty() && pendingCommands_.front().seq <= applied)
@@ -327,7 +372,7 @@ void Controller::replace(Project next, QString projectPath, bool markDirty, QStr
     // Readers hold extracted package files open; Windows cannot remove them while open. The previous
     // project and its history (which may own an extraction) outlive re-arming, which releases the
     // transport's streamed decoders, and are destroyed at the end of this function.
-    videos_.clear(); missingSeen_.clear(); clipFrames_.clear(); recovering_.clear(); videoProblems_.clear(); lastPicture_ = {};
+    forgetVideos(); missingSeen_.clear();
     auto retired = std::move(project); auto retiredUndo = std::move(undo_), retiredRedo = std::move(redo_);
     project = std::move(next); path = std::move(projectPath); unsavedName_ = std::move(unsavedName); dirty = markDirty; playbackProblem.clear();
     recoveredAutosavePath_.clear();
@@ -345,14 +390,11 @@ QString Controller::showName() const {
     if (!path.isEmpty()) return sav::showName(path);
     return unsavedName_.isEmpty() ? QString("Untitled show") : unsavedName_;
 }
-void Controller::undo() {
-    if (!canEdit() || undo_.empty()) return;
-    redo_.push_back(std::move(project)); project = std::move(undo_.back()); undo_.pop_back(); dirty = true; ++projectRevision_; ++historyEpoch_;
-    arm(); emit changed();
-}
-void Controller::redo() {
-    if (!canEdit() || redo_.empty()) return;
-    undo_.push_back(std::move(project)); project = std::move(redo_.back()); redo_.pop_back(); dirty = true; ++projectRevision_; ++historyEpoch_;
+void Controller::undo() { stepHistory(undo_, redo_); }
+void Controller::redo() { stepHistory(redo_, undo_); }
+void Controller::stepHistory(std::deque<Project>& from, std::deque<Project>& to) {
+    if (!canEdit() || from.empty()) return;
+    to.push_back(std::move(project)); project = std::move(from.back()); from.pop_back(); dirty = true; ++projectRevision_; ++historyEpoch_;
     arm(); emit changed();
 }
 bool Controller::arm(std::optional<Frame> position) {
@@ -369,7 +411,7 @@ bool Controller::arm(std::optional<Frame> position) {
     } catch (const std::exception& e) {
         // The previous snapshot goes too, so nothing (a MIDI consumer started from Outputs) acts on it.
         osc_.stop(); http_.stop(); stopMidiThread(); device.close(); configured_ = false; transport.disarm(); armed_.reset();
-        commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear();
+        forgetCommands();
         armFailed_ = true;
         report("Playback could not be prepared: " + QString::fromUtf8(e.what()) + ". Press Play to try again.");
         playbackProblem = armProblem_ = status; return false;
@@ -393,15 +435,15 @@ void Controller::armOrThrow(std::optional<Frame> position) {
         if (status == problem) report(QString());
     }
     // missingSeen_ stays: a confirmed absence still needs a confirmed return, even after re-arming.
-    videos_.clear(); videoErrors_.clear(); clipFrames_.clear(); recovering_.clear(); videoProblems_.clear(); lastPicture_ = {}; lastComposed_ = -1; lateFrames = 0;
+    forgetVideos(); lateFrames = 0;
     auto armed = std::make_shared<Show>(project.show);
     for (auto& clip : armed->clips) {
         if (!armed->tracks[clip.track].visual) continue;
-        const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
-        if (asset != project.assets.cend() && asset->video && !asset->offline) clip.videoLength = frames(asset->duration);
+        const auto* asset = clipAsset(project, clip);
+        if (asset && asset->video && !asset->offline) clip.videoLength = frames(asset->duration);
     }
     armed_ = std::move(armed); transport.configure(armed_, targetPosition);
-    commandsPosted_ = 0; operatorStopSeq_ = 0; pendingCommands_.clear();
+    forgetCommands();
     if (keep && device.resume()) stall_.restart();
     else if (configured_) {
         // Reopening detaches the preview player. Cancel pending preparation too,
@@ -431,7 +473,7 @@ void Controller::startMidiThread() {
     // std::jthread is unavailable in the libc++ shipped with older macOS SDKs.
     midiThread_ = std::thread([this, snapshot] {
         while (!midiStop_.load()) {
-            MidiEvent event;
+            CueEvent event;
             while (!midiStop_.load(std::memory_order_acquire) && transport.takeMidi(event)) {
                 if (event.epoch != transport.epoch() || event.marker < 0 || static_cast<std::size_t>(event.marker) >= snapshot->markers.size()) continue;
                 const auto& marker = snapshot->markers[event.marker]; QString error;
@@ -446,18 +488,22 @@ void Controller::startMidiThread() {
                 if (midiStop_.load()) break;
                 PendingTestMidi item;
                 std::shared_ptr<std::atomic<bool>> preSubmitCancel;
+                // Nothing since the operator's click may have stopped, locked, replaced or started the show.
+                const auto stillAllowed = [&] {
+                    return !midiStop_.load(std::memory_order_acquire) &&
+                        !showModeAtomic_.load(std::memory_order_acquire) &&
+                        !(item.ownerCancelled && item.ownerCancelled->load(std::memory_order_acquire)) &&
+                        item.epoch == transport.epoch() &&
+                        item.gen == testMidiGen_.load(std::memory_order_acquire) &&
+                        transport.state() != State::Playing && transport.state() != State::Held;
+                };
                 bool authorized = false;
                 {
                     std::lock_guard lock(testMidiMutex_);
                     if (testMidiQueue_.empty()) break;
                     item = std::move(testMidiQueue_.front());
                     testMidiQueue_.pop_front();
-                    authorized = !midiStop_.load(std::memory_order_acquire) &&
-                        !showModeAtomic_.load(std::memory_order_acquire) &&
-                        !(item.ownerCancelled && item.ownerCancelled->load(std::memory_order_acquire)) &&
-                        item.epoch == transport.epoch() &&
-                        item.gen == testMidiGen_.load(std::memory_order_acquire) &&
-                        transport.state() != State::Playing && transport.state() != State::Held;
+                    authorized = stillAllowed();
                     if (authorized) {
                         preSubmitCancel = std::make_shared<std::atomic<bool>>(false);
                         inFlightTestCancel_ = preSubmitCancel;
@@ -466,15 +512,7 @@ void Controller::startMidiThread() {
                     }
                 }
                 if (!authorized) continue;
-                auto allowSubmit = [&]() -> bool {
-                    return !midiStop_.load(std::memory_order_acquire) &&
-                        !showModeAtomic_.load(std::memory_order_acquire) &&
-                        !(item.ownerCancelled && item.ownerCancelled->load(std::memory_order_acquire)) &&
-                        !(preSubmitCancel && preSubmitCancel->load(std::memory_order_acquire)) &&
-                        item.epoch == transport.epoch() &&
-                        item.gen == testMidiGen_.load(std::memory_order_acquire) &&
-                        transport.state() != State::Playing && transport.state() != State::Held;
-                };
+                const auto allowSubmit = [&] { return stillAllowed() && !preSubmitCancel->load(std::memory_order_acquire); };
                 QString error;
                 const bool sent = midi.send(item.bytes, error, allowSubmit);
                 testMidiInFlight_.store(false, std::memory_order_release);
@@ -546,7 +584,7 @@ bool Controller::play(CommandSource source) {
         // Continuing a live show does not look for missing files itself: a stalled share would hold up the
         // cue. It warns with what the background check last found. Paused after Stop All or a seek is a
         // fresh start and checks.
-        const bool live = state == State::Held || transport.asyncVoices() || (state == State::Paused && pausedLive_);
+        const bool live = showLive(state);
         // A fresh start first takes in what the last background check confirmed missing.
         if (!live) { const std::lock_guard lock(mediaCheck_->mutex); for (const auto& path : mediaCheck_->missing) missingSeen_.insert(path); }
         auto missing = live ? lastMissingMedia() : missingMedia();
@@ -568,9 +606,8 @@ bool Controller::play(CommandSource source) {
                 std::vector<std::string> failed(videoErrors_.begin(), videoErrors_.end());
                 for (const auto& [clip, reader] : videos_) {
                     if (videoErrors_.contains(clip)) continue;
-                    const auto found = std::find_if(project.show.clips.begin(), project.show.clips.end(), [&](const Clip& c) { return c.id == clip; });
-                    const auto asset = found == project.show.clips.end() ? project.assets.cend() : project.assets.constFind(QString::fromStdString(found->assetId));
-                    if (!reader->error().isEmpty() || (asset != project.assets.cend() && missingSeen_.contains(asset->path))) failed.push_back(clip);
+                    const auto* found = project.show.clip(clip); const auto* asset = found ? clipAsset(project, *found) : nullptr;
+                    if (!reader->error().isEmpty() || (asset && missingSeen_.contains(asset->path))) failed.push_back(clip);
                 }
                 missingSeen_.clear();
                 for (const auto& clip : failed) retireVideo(clip);
@@ -587,10 +624,8 @@ bool Controller::play(CommandSource source) {
         if (!prepareAudio()) { playbackProblem = status; return false; }
         if (!routesValid()) { report("A track needs more output channels. Open Outputs to increase channels, or change the track's routing."); playbackProblem = status; return false; }
     }
-    const std::uint64_t ep = source == CommandSource::ExternalAgent ? transport.externalAgentEpoch()
-        : source == CommandSource::ChatAgent ? transport.chatAgentEpoch() : 0;
     // Always enqueue Action::Play so a Play queued immediately after a Pause is honored in arrival order.
-    if (!postTransportCommand({Action::Play, 0, source, ep})) return false;
+    if (!postTransportCommand(Action::Play, source)) return false;
     if (source == CommandSource::Operator) operatorStopSeq_ = 0;
     pausedLive_ = false;
     if (starting && warning.isEmpty()) {
@@ -604,12 +639,10 @@ bool Controller::play(CommandSource source) {
 }
 bool Controller::pause(CommandSource source) {
     if (busy) return false;
-    const std::uint64_t ep = source == CommandSource::ExternalAgent ? transport.externalAgentEpoch()
-        : source == CommandSource::ChatAgent ? transport.chatAgentEpoch() : 0;
     const bool wasPlaying = effectiveState() == State::Playing;
     // Always enqueue Action::Pause (never Play) so a Pause queued behind Play runs in order and
     // a Playing → Held transition can never accidentally resume a hold.
-    if (!postTransportCommand({Action::Pause, 0, source, ep})) return false;
+    if (!postTransportCommand(Action::Pause, source)) return false;
     if (wasPlaying) pausedLive_ = true; // Paused during playback: Play continues the live show.
     if (!device.streamActive()) transport.render(nullptr, 0, 0);
     return true;
@@ -623,9 +656,7 @@ bool Controller::seek(Frame time, CommandSource source) {
     emit returnToProgram();
     // Disarmed after a failed arm: the transport cannot take the seek, so it is where Play arms again.
     if (armFailed_) { pendingPosition_ = std::clamp(time, Frame{0}, maxFrame); lastComposed_ = -1; pausedLive_ = false; return true; }
-    const std::uint64_t ep = source == CommandSource::ExternalAgent ? transport.externalAgentEpoch()
-        : source == CommandSource::ChatAgent ? transport.chatAgentEpoch() : 0;
-    if (!postTransportCommand({Action::Seek, time, source, ep})) return false;
+    if (!postTransportCommand(Action::Seek, source, time)) return false;
     if (!device.streamActive()) transport.render(nullptr, 0, 0);
     lastComposed_ = -1; pausedLive_ = false;
     return true;
@@ -639,10 +670,7 @@ bool Controller::stopAll(CommandSource source) {
     // agents' later commands carry the new epoch and work as usual.
     if (source == CommandSource::Operator) transport.invalidateAllAgentCommands();
     // Post Stop All to the transport FIRST so operator Stop All is never delayed by MIDI work.
-    const std::uint64_t ep = source == CommandSource::ExternalAgent ? transport.externalAgentEpoch()
-        : source == CommandSource::ChatAgent ? transport.chatAgentEpoch() : 0;
-    const Command cmd{Action::StopAll, 0, source, ep};
-    if (!postTransportCommand(cmd)) {
+    if (!postTransportCommand(Action::StopAll, source)) {
         if (source != CommandSource::Operator) return false;
         // Emergency operator Stop All must never be rejected by a full bounded command queue.
         transport.requestStopAll();
@@ -666,15 +694,11 @@ bool Controller::configureAudioByName(RtAudio::Api api, const QString& wantedNam
     const RtAudio::Api prevApi = api_;
     const QString prevName = audioName;
     const unsigned prevChannels = channels_, prevBuffer = buffer_;
-    QSettings settings;
     QString resolvedName, error;
     unsigned resolvedId = deviceId_;
-    if (device.openByName(api, wantedName, settings.value("audio/device").toString(), channels, buffer, resolvedName, error, &resolvedId)) {
+    if (device.openByName(api, wantedName, settings::audio().device, channels, buffer, resolvedName, error, &resolvedId)) {
         api_ = api; deviceId_ = resolvedId; channels_ = channels; buffer_ = buffer; audioName = resolvedName; configured_ = true;
-        stall_.restart(); playbackProblem.clear();
-        settings.setValue("audio/api", static_cast<int>(api)); settings.setValue("audio/device", resolvedName);
-        settings.setValue("audio/channels", channels); settings.setValue("audio/buffer", buffer);
-        report(QString("%1 · %2 channels · 48 kHz · %3 samples").arg(resolvedName).arg(channels).arg(device.bufferFrames()));
+        stall_.restart(); audioConnected();
         return true;
     }
     configured_ = false;
@@ -697,14 +721,14 @@ bool Controller::openAudio(RtAudio::Api api, unsigned id, QString name, unsigned
     api_ = api; deviceId_ = id; channels_ = channels; buffer_ = buffer; audioName = name;
     QString error;
     configured_ = device.open(api, id, channels, buffer, error); stall_.restart();
-    if (configured_) {
-        playbackProblem.clear();
-        QSettings settings; settings.setValue("audio/api", static_cast<int>(api)); settings.setValue("audio/device", name);
-        settings.setValue("audio/channels", channels); settings.setValue("audio/buffer", buffer);
-        report(QString("%1 · %2 channels · 48 kHz · %3 samples").arg(name).arg(channels).arg(device.bufferFrames()));
-    }
+    if (configured_) audioConnected();
     else report("Audio output unavailable: " + error);
     return configured_;
+}
+void Controller::audioConnected() {
+    playbackProblem.clear();
+    settings::setAudio({api_, audioName, channels_, buffer_});
+    report(QString("%1 · %2 channels · 48 kHz · %3 samples").arg(audioName).arg(channels_).arg(device.bufferFrames()));
 }
 bool Controller::configureMidi(int port) {
     if (!canEdit()) return false;
@@ -720,7 +744,7 @@ bool Controller::configureMidiByName(const QString& portName) {
     QString error;
     const bool ok = midi.openByName(trimmed, error);
     startMidiThread();
-    if (ok) { midiConnected(); QSettings().setValue("midi/port", midiName_); }
+    if (ok) { midiConnected(); settings::setMidiPort(midiName_); }
     report(ok ? ("MIDI output: " + midi.name()) : error);
     return ok;
 }
@@ -734,7 +758,7 @@ bool Controller::openMidi(int port) {
     stopMidiThread();
     cancelPendingTestMidi();
     QString error; const bool ok = midi.open(port, error); startMidiThread();
-    if (ok) { midiConnected(); QSettings().setValue("midi/port", midiName_); }
+    if (ok) { midiConnected(); settings::setMidiPort(midiName_); }
     report(ok ? (port < 0 ? "MIDI output disconnected" : "MIDI output: " + midi.name()) : error); return ok;
 }
 void Controller::setLateAudio(LateAudio policy) {
@@ -791,8 +815,8 @@ QStringList Controller::preflight(bool probeHardware) {
     QStringList streaming;
     for (const auto& clip : project.show.clips) {
         if (project.show.tracks[clip.track].visual || !clip.audio || !clip.audio->storage || !clip.audio->storage->decodes()) continue;
-        const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
-        const auto name = asset == project.assets.cend() ? QString("audio") : asset->name;
+        const auto* asset = clipAsset(project, clip);
+        const auto name = asset ? asset->name : QString("audio");
         if (!streaming.contains(name)) streaming << name;
     }
     // With Prepared chosen, a streaming source is one that could not be prepared: say which, and how to retry.
@@ -808,31 +832,22 @@ QStringList Controller::preflight(bool probeHardware) {
         if (const auto error = console_.error(); !error.isEmpty()) problems << error + " Check Outputs.";
     }
     if (needsMidi() && !midi.connected()) {
-        const QString remembered = QSettings().value("midi/port").toString();
+        const QString remembered = settings::midiPort();
         if (remembered.isEmpty()) problems << "MIDI cues need a destination. Choose one in Outputs.";
         else if (!probeHardware) problems << "MIDI destination “" + remembered + "” is not connected.";
         else if (!midi.hasPortByName(remembered)) problems << "MIDI destination “" + remembered + "” is missing.";
     }
     // Probe audio drivers only while nothing is playing and hardware probing is permitted.
     if (probeHardware && !device.running() && transport.state() != State::Playing && transport.state() != State::Held && !transport.asyncVoices()) {
-        QSettings settings; const QString remembered = settings.value("audio/device").toString();
-        const auto api = remembered.isEmpty() ? RtAudio::UNSPECIFIED : static_cast<RtAudio::Api>(settings.value("audio/api", 0).toInt());
+        const auto saved = settings::audio(); const QString& remembered = saved.device;
         try {
-            const auto selected = playbackDevice(device.devices(api), remembered);
+            const auto selected = playbackDevice(device.devices(saved.lookupApi()), remembered);
             if (!selected) {
                 problems << (remembered.isEmpty() ? "No audio output is available." : "Audio output “" + remembered + "” is missing.");
-            } else {
-                unsigned required = 1;
-                for (const auto& track : project.show.tracks) if (!track.visual && !track.muted)
-                    required = std::max(required, static_cast<unsigned>(std::max(track.left, track.right) + 1));
-                if (required > selected->channels) {
-                    problems << QString("%1 has %2 outputs, but a track is routed to output %3. Choose a larger interface in Outputs or change track routing.")
-                        .arg(selected->name).arg(selected->channels).arg(required);
-                }
-            }
+            } else if (const unsigned required = requiredOutputs(project.show); required > selected->channels) problems << tooFewOutputs(*selected, required);
         } catch (const std::exception& e) { problems << "Cannot check audio outputs: " + QString::fromUtf8(e.what()); }
     } else if (!device.running()) {
-        const QString remembered = QSettings().value("audio/device").toString();
+        const QString remembered = settings::audio().device;
         problems << (remembered.isEmpty()
             ? QString("Audio output is not connected.")
             : QString("Audio output “%1” is not connected.").arg(remembered));
@@ -858,8 +873,8 @@ bool Controller::relink(const std::vector<MediaAsset>& found) {
 void Controller::mediaToCheck(QStringList& offline, QStringList& needed) const {
     QSet<QString> seen, wanted; // Large shows reuse files across many clips: listed once each, in show order.
     for (const auto& clip : project.show.clips) {
-        const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
-        if (asset == project.assets.cend()) continue;
+        const auto* asset = clipAsset(project, clip);
+        if (!asset) continue;
         if (asset->offline) { if (!seen.contains(asset->path)) { seen.insert(asset->path); offline << asset->path; } continue; }
         // Picture clips need their video; audio clips need the file only while they play from it rather than
         // from a prepared cache (a video's soundtrack on an audio track included).
@@ -906,24 +921,26 @@ void Controller::retireVideo(const std::string& clip) {
     // Its worker may still be blocked reading a share; joining it here would freeze the controls.
     closeVideo(std::move(it->second)); videos_.erase(it);
 }
+void Controller::forgetVideos() {
+    videos_.clear(); videoErrors_.clear(); clipFrames_.clear(); recovering_.clear(); videoProblems_.clear(); lastPicture_ = {}; lastComposed_ = -1;
+}
 QStringList Controller::lastMissingMedia() const { QStringList offline, needed; mediaToCheck(offline, needed); return lastMissingMedia(offline, needed); }
-QStringList Controller::lastMissingMedia(const QStringList& offline, const QStringList& needed) const {
-    QSet<QString> found; { const std::lock_guard lock(mediaCheck_->mutex); found = QSet<QString>(mediaCheck_->missing.cbegin(), mediaCheck_->missing.cend()); }
+QStringList Controller::lastMissingMedia(const QStringList& offline, const QStringList& needed, bool* claimCheck) const {
+    QSet<QString> found;
+    {
+        const std::lock_guard lock(mediaCheck_->mutex);
+        found = QSet<QString>(mediaCheck_->missing.cbegin(), mediaCheck_->missing.cend());
+        if (claimCheck && (*claimCheck = !mediaCheck_->running)) mediaCheck_->running = true;
+    }
     // A check from before an edit or relink can name files the show no longer uses.
     QStringList missing = offline;
     for (const auto& path : needed) if (found.contains(path)) missing << path;
     return missing;
 }
 QStringList Controller::lastMissingMediaAndCheck(const QStringList& offline, const QStringList& needed) {
-    const auto check = mediaCheck_; QSet<QString> found; bool start = false;
-    {
-        const std::lock_guard lock(check->mutex);
-        found = QSet<QString>(check->missing.cbegin(), check->missing.cend());
-        if (!check->running) start = check->running = true;
-    }
-    QStringList missing = offline;
-    for (const auto& path : needed) if (found.contains(path)) missing << path;
-    if (start) startMediaCheck(check, needed, false);
+    bool start = false;
+    const auto missing = lastMissingMedia(offline, needed, &start);
+    if (start) startMediaCheck(mediaCheck_, needed, false);
     return missing;
 }
 void Controller::checkMediaInBackground(bool wait) {
@@ -970,7 +987,7 @@ bool Controller::prepareMidi() {
     if (midi.connected()) return true;
     // Automatic preparation is allowed in Show mode and while voices are live: queued cues wait in the transport.
     if (busy) { report("Wait for media preparation to finish."); return false; }
-    const QString remembered = QSettings().value("midi/port").toString();
+    const QString remembered = settings::midiPort();
     midiName_ = remembered;
     if (remembered.isEmpty()) {
         report("Choose a MIDI destination in Outputs once. It will reconnect automatically when you press Play."); return false;
@@ -999,28 +1016,20 @@ bool Controller::prepareAudio(bool forPreview) {
     if (busy || transport.state() == State::Playing || transport.state() == State::Held || transport.asyncVoices()) {
         report("Use Stop All before reconnecting audio in Outputs."); return false;
     }
-    QSettings settings;
-    const QString remembered = settings.value("audio/device").toString();
-    const auto api = remembered.isEmpty() ? RtAudio::UNSPECIFIED : static_cast<RtAudio::Api>(settings.value("audio/api", 0).toInt());
+    const auto saved = settings::audio(); const QString& remembered = saved.device; const auto api = saved.lookupApi();
     try {
         const auto selected = playbackDevice(device.devices(api), remembered);
         if (!selected) {
             report(remembered.isEmpty() ? "No audio output found. Plug in speakers or an interface, then press Play again." :
                 "Audio output “" + remembered + "” is missing. Plug it in, or choose another device in Outputs."); return false;
         }
-        unsigned required = 1;
-        for (const auto& track : project.show.tracks) if (!track.visual && !track.muted)
-            required = std::max(required, static_cast<unsigned>(std::max(track.left, track.right) + 1));
+        unsigned required = requiredOutputs(project.show);
         // A multichannel show can still be edited on a laptop. An audition needs
         // only its own channels; Play still checks every show route before starting.
         if (forPreview && required > selected->channels) required = 1;
-        if (required > selected->channels) {
-            report(QString("%1 has %2 outputs, but a track is routed to output %3. Choose a larger interface in Outputs or change track routing.")
-                .arg(selected->name).arg(selected->channels).arg(required)); return false;
-        }
-        const unsigned channels = std::min(selected->channels, std::max(required, settings.value("audio/channels", 2).toUInt()));
-        const unsigned buffer = settings.value("audio/buffer", 512).toUInt();
-        return openAudio(api, selected->id, selected->name, channels, buffer);
+        if (required > selected->channels) { report(tooFewOutputs(*selected, required)); return false; }
+        const unsigned channels = std::min(selected->channels, std::max(required, saved.channels));
+        return openAudio(api, selected->id, selected->name, channels, saved.buffer);
     } catch (const std::exception& error) { report("Cannot prepare audio. Open Outputs to choose a device. " + QString::fromUtf8(error.what())); return false; }
 }
 void Controller::cancelPendingTestMidi(const QString& owner) {
@@ -1130,8 +1139,8 @@ QImage Controller::compose() {
         const Clip* upcoming = nullptr;
         for (const auto& clip : project.show.clips) {
             if (clip.track != static_cast<int>(track)) continue;
-            const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
-            if (asset == project.assets.cend() || !asset->video) continue;
+            const auto* asset = clipAsset(project, clip);
+            if (!asset || !asset->video) continue;
             if (clip.contains(position)) needed.insert(clip.id);
             else if (clip.start > position && (!upcoming || clip.start < upcoming->start)) upcoming = &clip;
         }
@@ -1160,8 +1169,8 @@ QImage Controller::compose() {
     std::erase_if(recovering_, [&](const std::string& clip) { return !needed.contains(clip); });
     for (const auto& clip : project.show.clips) {
         if (!needed.contains(clip.id)) continue;
-        const auto asset = project.assets.constFind(QString::fromStdString(clip.assetId));
-        if (asset != project.assets.cend() && asset->video && !videos_.contains(clip.id)) {
+        const auto* asset = clipAsset(project, clip);
+        if (asset && asset->video && !videos_.contains(clip.id)) {
             videos_[clip.id] = std::make_unique<ClipVideoReader>(clip, *asset, QSize(project.width, project.height), project.show.tracks[clip.track].async);
         }
     }
@@ -1184,82 +1193,55 @@ QImage Controller::compose() {
     if (frame == lastComposed_ && clocks == lastClocks_ && !lastPicture_.isNull() && !recoveringDrawn_ && !newError) return lastPicture_;
     recoveringDrawn_ = false;
     QImage picture(project.width, project.height, QImage::Format_RGB32); picture.fill(Qt::black);
-    QPainter painter(&picture); painter.setRenderHint(QPainter::SmoothPixmapTransform); painter.setRenderHint(QPainter::TextAntialiasing);
+    QPainter painter(&picture);
     bool waiting = false;
-    // Like other timeline editors, the topmost track is the front layer: draw from the last track up to track 0.
-    for (std::size_t track = project.show.tracks.size(); track-- > 0;) {
-        if (!project.show.tracks[track].visual || project.show.tracks[track].muted) continue;
-        for (std::size_t index = 0; index < project.show.clips.size(); ++index) {
-            const auto& c = project.show.clips[index];
-            if (c.track != static_cast<int>(track) || !c.contains(position)) continue;
-            const Frame local = position - c.start;
-            const double opacity = c.alpha.at(local, c.opacity);
-            if (opacity <= 0) continue;
-            painter.save(); painter.setOpacity(opacity);
-            painter.translate(project.width * (.5 + c.positionX.at(local, c.x)), project.height * (.5 + c.positionY.at(local, c.y)));
-            const double scale = c.size.at(local, c.scale); painter.scale(scale, scale);
-            const QRectF bounds(-project.width * .5, -project.height * .5, project.width, project.height);
-            if (!c.text.empty()) {
-                QFont font("Arial"); font.setPixelSize(project.height / 22); font.setWeight(QFont::Medium);
-                painter.setFont(font); painter.setPen(Qt::white);
-                painter.drawText(bounds.adjusted(project.width * .08, project.height * .08, -project.width * .08, -project.height * .08),
-                    Qt::AlignCenter | Qt::TextWordWrap, QString::fromStdString(c.text));
-            } else {
-                const auto& a = project.assets[QString::fromStdString(c.assetId)];
-                QImage source = a.still;
-                if (a.video) {
-                    const Frame cursor = project.show.tracks[track].async ? transport.asyncSource(index) : Transport::dormantSource;
-                    auto it = videos_.find(c.id);
-                    QString error; // One reading: the reader's worker can fail at any moment.
-                    if (it != videos_.end()) {
-                        source = it->second->imageAt(videoSampleAt(c, a, local, cursor));
-                        // A failed reader freezes its picture; audio and cues continue.
-                        error = it->second->error();
-                        if (!error.isEmpty() && !videoErrors_.contains(c.id)) {
-                            videoErrors_.insert(c.id);
-                            report("Video error in " + a.name + ": " + error + videoFallback(!source.isNull() || clipFrames_.contains(c.id)));
-                            playbackProblem = videoProblems_[c.id] = status;
-                        }
-                        if (!error.isEmpty()) recovering_.erase(c.id); // Failed again: no longer polled every frame.
-                    }
-                    if (!source.isNull()) {
-                        clipFrames_[c.id] = source;
-                        // A reopened reader that delivers a picture resolves its own warning, not a newer problem.
-                        if (recovering_.erase(c.id) && error.isEmpty()) {
-                            const auto problem = videoProblems_.find(c.id);
-                            if (problem != videoProblems_.end()) {
-                                const bool shown = playbackProblem == problem->second;
-                                if (shown) playbackProblem.clear();
-                                if (status == problem->second) report("Picture restored: " + a.name + ".");
-                                videoProblems_.erase(problem);
-                                if (shown) promoteVideoWarning();
-                            }
-                        }
-                    } else if (recovering_.contains(c.id) || !error.isEmpty() || missingNow_.contains(a.path)) {
-                        // A reopened reader starting, one that failed without a picture, or a file known to be
-                        // missing (its read may be stalled): this layer keeps its last frame (or none) and the
-                        // others go on.
-                        recoveringDrawn_ |= recovering_.contains(c.id);
-                        if (const auto held = clipFrames_.find(c.id); held != clipFrames_.end()) source = held->second;
-                    } else waiting = true;
-                }
-                if (!source.isNull()) {
-                    const QSizeF fitted = QSizeF(source.size()).scaled(bounds.size(), Qt::KeepAspectRatio);
-                    painter.drawImage(QRectF(-fitted.width() / 2, -fitted.height() / 2, fitted.width(), fitted.height()), source);
+    drawClips(painter, project, position, [&](std::size_t index, const MediaAsset& a, Frame local) {
+        if (!a.video) return a.still;
+        const auto& c = project.show.clips[index];
+        const auto it = videos_.find(c.id);
+        if (it == videos_.end()) { waiting = true; return QImage(); }
+        const Frame cursor = project.show.tracks[c.track].async ? transport.asyncSource(index) : Transport::dormantSource;
+        const QImage source = it->second->imageAt(videoSampleAt(c, a, local, cursor));
+        const QString error = it->second->error(); // One reading: the reader's worker can fail at any moment.
+        // A failed reader freezes its picture; audio and cues continue.
+        if (!error.isEmpty() && !videoErrors_.contains(c.id)) {
+            videoErrors_.insert(c.id);
+            report("Video error in " + a.name + ": " + error + videoFallback(!source.isNull() || clipFrames_.contains(c.id)));
+            playbackProblem = videoProblems_[c.id] = status;
+        }
+        if (!error.isEmpty()) recovering_.erase(c.id); // Failed again: no longer polled every frame.
+        if (!source.isNull()) {
+            clipFrames_[c.id] = source;
+            // A reopened reader that delivers a picture resolves its own warning, not a newer problem.
+            if (recovering_.erase(c.id) && error.isEmpty()) {
+                const auto problem = videoProblems_.find(c.id);
+                if (problem != videoProblems_.end()) {
+                    const bool shown = playbackProblem == problem->second;
+                    if (shown) playbackProblem.clear();
+                    if (status == problem->second) report("Picture restored: " + a.name + ".");
+                    videoProblems_.erase(problem);
+                    if (shown) promoteVideoWarning();
                 }
             }
-            painter.restore();
+            return source;
         }
-    }
+        if (recovering_.contains(c.id) || !error.isEmpty() || missingNow_.contains(a.path)) {
+            // A reopened reader starting, one that failed without a picture, or a file known to be
+            // missing (its read may be stalled): this layer keeps its last frame (or none) and the
+            // others go on.
+            recoveringDrawn_ |= recovering_.contains(c.id);
+            if (const auto held = clipFrames_.find(c.id); held != clipFrames_.end()) return held->second;
+        } else waiting = true;
+        return QImage();
+    });
     painter.end();
     // Readers not drawn this pass (upcoming, or a layer at zero opacity) report their failures too, once.
     for (const auto& [clip, reader] : videos_) {
         if (videoErrors_.contains(clip)) continue;
         const QString error = reader->error(); if (error.isEmpty()) continue;
-        const auto found = std::find_if(project.show.clips.begin(), project.show.clips.end(), [&](const Clip& c) { return c.id == clip; });
-        const auto asset = found == project.show.clips.end() ? project.assets.cend() : project.assets.constFind(QString::fromStdString(found->assetId));
+        const auto* found = project.show.clip(clip); const auto* asset = found ? clipAsset(project, *found) : nullptr;
         videoErrors_.insert(clip); recovering_.erase(clip);
-        report("Video error in " + (asset == project.assets.cend() ? QString("a video") : asset->name) + ": " + error + videoFallback(clipFrames_.contains(clip)));
+        report("Video error in " + (asset ? asset->name : QString("a video")) + ": " + error + videoFallback(clipFrames_.contains(clip)));
         playbackProblem = videoProblems_[clip] = status;
     }
     if (waiting) {
@@ -1274,48 +1256,18 @@ QImage Controller::composeProjectAt(const Project& project, Frame position, QSiz
     if (maximum.isValid() && (outSize.width() > maximum.width() || outSize.height() > maximum.height()))
         outSize = outSize.scaled(maximum, Qt::KeepAspectRatio);
     QImage picture(outSize, QImage::Format_RGB32); picture.fill(Qt::black);
-    QPainter painter(&picture); painter.setRenderHint(QPainter::SmoothPixmapTransform); painter.setRenderHint(QPainter::TextAntialiasing);
+    QPainter painter(&picture);
     painter.scale(static_cast<double>(outSize.width()) / std::max(1, project.width),
                   static_cast<double>(outSize.height()) / std::max(1, project.height));
-    // Match the live program: draw the background first and track 0 last.
-    for (std::size_t track = project.show.tracks.size(); track-- > 0;) {
-        if (!project.show.tracks[track].visual || project.show.tracks[track].muted) continue;
-        for (const auto& c : project.show.clips) {
-            if (c.track != static_cast<int>(track) || !c.contains(position)) continue;
-            const Frame local = position - c.start;
-            const double opacity = c.alpha.at(local, c.opacity);
-            if (opacity <= 0) continue;
-            painter.save(); painter.setOpacity(opacity);
-            painter.translate(project.width * (.5 + c.positionX.at(local, c.x)), project.height * (.5 + c.positionY.at(local, c.y)));
-            const double scale = c.size.at(local, c.scale); painter.scale(scale, scale);
-            const QRectF bounds(-project.width * .5, -project.height * .5, project.width, project.height);
-            if (!c.text.empty()) {
-                QFont font("Arial"); font.setPixelSize(project.height / 22); font.setWeight(QFont::Medium);
-                painter.setFont(font); painter.setPen(Qt::white);
-                painter.drawText(bounds.adjusted(project.width * .08, project.height * .08, -project.width * .08, -project.height * .08),
-                    Qt::AlignCenter | Qt::TextWordWrap, QString::fromStdString(c.text));
-            } else {
-                const auto asset = project.assets.constFind(QString::fromStdString(c.assetId));
-                if (asset != project.assets.cend() && !asset->offline) {
-                    QImage source = asset->still;
-                    if (asset->video) {
-                        if (videoFrames) {
-                            source = videoFrames->value(c.id);
-                        } else {
-                            const auto sample = videoSampleAt(c, *asset, local);
-                            source = videoFrameAt(asset->path, sample.time, outSize);
-                            if (sample.mix > 0) source = sample.blend(source, videoFrameAt(asset->path, sample.headTime, outSize));
-                        }
-                    }
-                    if (!source.isNull()) {
-                        const QSizeF fitted = QSizeF(source.size()).scaled(bounds.size(), Qt::KeepAspectRatio);
-                        painter.drawImage(QRectF(-fitted.width() / 2, -fitted.height() / 2, fitted.width(), fitted.height()), source);
-                    }
-                }
-            }
-            painter.restore();
-        }
-    }
+    drawClips(painter, project, position, [&](std::size_t index, const MediaAsset& asset, Frame local) {
+        if (asset.offline) return QImage();
+        if (!asset.video) return asset.still;
+        const auto& clip = project.show.clips[index];
+        if (videoFrames) return videoFrames->value(clip.id);
+        const auto sample = videoSampleAt(clip, asset, local);
+        const QImage source = videoFrameAt(asset.path, sample.time, outSize);
+        return sample.mix > 0 ? sample.blend(source, videoFrameAt(asset.path, sample.headTime, outSize)) : source;
+    });
     painter.end();
     return picture;
 }
@@ -1335,13 +1287,7 @@ bool Controller::commitSave(Project candidate, QString target, bool allowOverwri
         const auto sourceDirectory = project.packageDirectory;
         const auto preSaveAssets = project.assets;
         const QString previous = path;
-        const bool sameTarget = [&] {
-            if (previous.isEmpty()) return false;
-            const QFileInfo ia(target), ib(previous);
-            const QString ca = ia.canonicalFilePath(), cb = ib.canonicalFilePath();
-            if (!ca.isEmpty() && !cb.isEmpty()) return ca == cb;
-            return QDir::cleanPath(ia.absoluteFilePath()) == QDir::cleanPath(ib.absoluteFilePath());
-        }();
+        const bool sameTarget = sameFile(target, previous);
         if (!allowOverwrite && !sameTarget) {
             const QString targetAutosave = target + ".autosave";
             if (QFileInfo::exists(targetAutosave) || QFileInfo(targetAutosave).isSymLink())
@@ -1380,10 +1326,7 @@ bool Controller::commitSave(Project candidate, QString target, bool allowOverwri
         // Only remove target's sidecar when overwriting or saving back to the same project path.
         if (allowOverwrite || sameTarget) QFile::remove(target + ".autosave");
         if (!previous.isEmpty()) QFile::remove(previous + ".autosave");
-        if (!recoveredAutosavePath_.isEmpty()) {
-            QFile::remove(recoveredAutosavePath_);
-            recoveredAutosavePath_.clear();
-        }
+        removeRecoveredAutosave();
         QFile::remove(untitledAutosavePath());
         report("Saved " + QFileInfo(target).fileName()); emit changed();
         return true;

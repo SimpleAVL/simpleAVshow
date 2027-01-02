@@ -1018,7 +1018,7 @@ private slots:
     }
     void missingMidiExplainsSetupAndDoesNotStartPlayback() {
         Controller c; auto project = newProject();
-        project.show.markers = {{"midi", "Lighting cue", frames(1), false, MidiTiming::Arrival, {0xc0, 0}}};
+        project.show.markers = {{"midi", "Lighting cue", frames(1), false, CueTiming::Arrival, {0xc0, 0}}};
         c.replace(project); QVERIFY(c.needsMidi()); c.toggle();
         QCOMPARE(c.transport.state(), State::Stopped); QVERIFY(!c.device.running());
         QVERIFY(c.status.contains("Choose a MIDI destination")); QCOMPARE(c.playbackProblem, c.status);
@@ -1060,7 +1060,7 @@ private slots:
     }
     void cueEditorSavesMidiImmediatelyAndRejectsIncompleteSysex() {
         MainWindow window; auto project = newProject();
-        project.show.markers = {{"cue", "Select scene", frames(1), false, MidiTiming::Arrival, {0xc0, 0}}};
+        project.show.markers = {{"cue", "Select scene", frames(1), false, CueTiming::Arrival, {0xc0, 0}}};
         window.controller().replace(project); window.show();
         window.findChild<Timeline*>()->selectMarker("cue");
         auto* type = window.findChild<QComboBox*>("midiMessageType");
@@ -1089,7 +1089,7 @@ private slots:
     }
     void playAndSaveKeepInspectorInputTypedWithoutEnter() {
         MainWindow window; auto project = newProject();
-        project.show.markers = {{"cue", "Select scene", frames(1), false, MidiTiming::Arrival, {0xc0, 0}}};
+        project.show.markers = {{"cue", "Select scene", frames(1), false, CueTiming::Arrival, {0xc0, 0}}};
         window.controller().replace(project); window.show(); window.activateWindow();
         window.findChild<Timeline*>()->selectMarker("cue");
         auto* value = window.findChild<QSpinBox*>("midiValue"); QVERIFY(value);
@@ -1754,7 +1754,7 @@ private slots:
         const QColor purple(95, 64, 95), yellow(190, 254, 0);
         for (const auto& [time, color] : std::vector<std::pair<double, QColor>>{
                  {0, {190, 64, 0}}, {1.5, {0, 64, 190}}, {2, purple}, {2.5, yellow}, {3.5, purple}, {4, yellow}}) {
-            const auto still = c.composeAt(frames(time));
+            const auto still = Controller::composeProjectAt(c.project, frames(time));
             QVERIFY2(matches(still, color), qPrintable(QString("At %1 s, expected %2, got %3")
                 .arg(time).arg(color.name(), still.pixelColor(160, 120).name())));
             QVERIFY(c.seek(frames(time)));
@@ -1944,7 +1944,7 @@ private slots:
         QFETCH(int, entry); QFETCH(bool, async);
         MainWindow window; auto& controller = window.controller();
         auto project = async ? demoProject() : newProject();
-        project.show.markers = {{"hold", "Wait", 0, true, MidiTiming::Arrival, {}}};
+        project.show.markers = {{"hold", "Wait", 0, true, CueTiming::Arrival, {}}};
         controller.replace(std::move(project)); window.show();
         QVERIFY(controller.transport.command({Action::Play})); controller.transport.render(nullptr, 1, 0);
         QCOMPARE(controller.transport.state(), State::Held);
@@ -3224,7 +3224,7 @@ private slots:
         auto p = demoProject();
         auto& show = p.show;
         // The ambience spans the edit. The click starts and a MIDI hold fires exactly there.
-        show.markers.push_back({"midi", "GO", frames(18), true, MidiTiming::Resume, {0x90, 60, 127}});
+        show.markers.push_back({"midi", "GO", frames(18), true, CueTiming::Resume, {0x90, 60, 127}});
         auto& bed = show.clips[2];
         for (int i = 0; i < 6; ++i)
             envelope(bed, i)->points = {{frames(16), .25}, {frames(20), .75, CurveShape::SCurve, .5}, {frames(23), .5}};
@@ -3236,7 +3236,7 @@ private slots:
         QCOMPARE(show.clips[3].volume.points.back().time, frames(1));
         QCOMPARE(show.markers[0].time, frames(12));
         QCOMPARE(show.markers.back().time, frames(21));
-        QCOMPARE(show.markers.back().timing, MidiTiming::Resume);
+        QCOMPARE(show.markers.back().timing, CueTiming::Resume);
         QCOMPARE(show.markers.back().message.size(), std::size_t{3});
         QCOMPARE(bed.start, Frame{0}); QCOMPARE(bed.end(), frames(41)); QVERIFY(bed.loop);
         for (int i = 0; i < 6; ++i) {

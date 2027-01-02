@@ -67,7 +67,7 @@ Frame sourceLength(const Project& project, const Clip& clip) {
 void retime(Clip& clip, Frame start, Frame duration, Frame offset) {
     // Left trims keep automation at its show time. A loop's left trim keeps its source in, so its fixed end tells it from a move.
     const Frame shift = start - clip.start;
-    if (shift != 0 && (offset - clip.offset == shift || (clip.loop && start + duration == clip.end()))) for (int property = 0; property < 6; ++property) {
+    if (shift != 0 && (offset - clip.offset == shift || (clip.loop && start + duration == clip.end()))) for (int property = 0; property < propertyCount; ++property) {
         auto* e = envelope(clip, property);
         if (e->points.empty()) continue;
         Keyframe atTrim = cutPoint(*e, shift, propertyValue(clip, property)); atTrim.time = 0;
@@ -78,10 +78,10 @@ void retime(Clip& clip, Frame start, Frame duration, Frame offset) {
     clip.start = start; clip.duration = duration; clip.offset = offset;
 }
 void retimeLinked(Project& p, const std::string& id, Frame start, Frame duration, Frame offset) {
-    const auto it = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == id; });
-    if (it == p.show.clips.end()) return;
-    const Frame dStart = start - it->start, dDuration = duration - it->duration, dOffset = offset - it->offset; const auto link = it->link;
-    retime(*it, start, duration, offset);
+    auto* clip = p.show.clip(id);
+    if (!clip) return;
+    const Frame dStart = start - clip->start, dDuration = duration - clip->duration, dOffset = offset - clip->offset; const auto link = clip->link;
+    retime(*clip, start, duration, offset);
     if (!link.empty()) for (auto& c : p.show.clips) if (c.link == link && c.id != id) retime(c, c.start + dStart, c.duration + dDuration, c.offset + dOffset);
 }
 void setLinkedLoop(Project& p, const Clip& settings) {
@@ -92,8 +92,8 @@ void setLinkedLoop(Project& p, const Clip& settings) {
 }
 Frame ownSourceLength(const Project& p, const Clip& clip) {
     if (!p.show.tracks[clip.track].visual) return clip.audio ? clip.audio->length() : 0;
-    const auto asset = p.assets.constFind(QString::fromStdString(clip.assetId));
-    return asset != p.assets.cend() && asset->video ? frames(asset->duration) : 0;
+    const auto* asset = clipAsset(p, clip);
+    return asset && asset->video ? frames(asset->duration) : 0;
 }
 bool fitLinkedToSource(Project& p, const std::string& id) {
     const auto ids = linkedClips(p, id); Frame limit = std::numeric_limits<Frame>::max(); bool changed = false;
@@ -171,7 +171,7 @@ void rippleTime(Project& p, Frame at, Frame delta, RippleMode mode, const std::s
             c.duration = at - c.start;
             continue;
         }
-        for (int i = 0; i < 6; ++i) rippleCurve(*envelope(c, i), at - c.start, delta, c.end() == cutEnd);
+        for (int i = 0; i < propertyCount; ++i) rippleCurve(*envelope(c, i), at - c.start, delta, c.end() == cutEnd);
         c.duration += delta;
     }
     show.duration += delta;
@@ -214,9 +214,27 @@ void deleteTrack(Show& show, int index) {
         if (linked[clip.link] == 1) clip.link.clear();
     }
 }
+QString clipName(const Project& p, const Clip& clip) {
+    if (!clip.text.empty()) return QString::fromStdString(clip.text).section('\n', 0, 0);
+    const auto* asset = clipAsset(p, clip); return asset ? asset->name : QString();
+}
+const MediaAsset* clipAsset(const Project& p, const Clip& clip) {
+    const auto it = p.assets.constFind(QString::fromStdString(clip.assetId));
+    return it == p.assets.cend() ? nullptr : &*it;
+}
+std::vector<const Marker*> cuesInOrder(const Show& show) {
+    std::vector<const Marker*> cues;
+    for (const auto& marker : show.markers) cues.push_back(&marker);
+    std::stable_sort(cues.begin(), cues.end(), [](const Marker* a, const Marker* b) { return a->time < b->time; });
+    return cues;
+}
+bool deleteLinked(Project& p, const std::string& id) {
+    const auto ids = linkedClips(p, id);
+    return std::erase_if(p.show.clips, [&](const Clip& c) { return std::find(ids.begin(), ids.end(), c.id) != ids.end(); }) > 0;
+}
 std::vector<std::string> linkedClips(const Project& p, const std::string& id) {
     std::vector<std::string> ids{id}; std::string link;
-    for (const auto& c : p.show.clips) if (c.id == id) link = c.link;
+    if (const auto* clip = p.show.clip(id)) link = clip->link;
     if (!link.empty()) for (const auto& c : p.show.clips) if (c.link == link && c.id != id) ids.push_back(c.id);
     return ids;
 }
@@ -225,7 +243,7 @@ namespace {
 bool cutsShapedCurve(const Clip& c, Frame time) {
     if (time <= c.start || time >= c.end()) return false;
     const Frame cut = time - c.start;
-    for (int property = 0; property < 6; ++property) {
+    for (int property = 0; property < propertyCount; ++property) {
         const auto* e = envelope(c, property);
         const auto right = std::upper_bound(e->points.begin(), e->points.end(), cut,
             [](Frame t, const Keyframe& k) { return t < k.time; });
@@ -237,8 +255,8 @@ bool cutsShapedCurve(const Clip& c, Frame time) {
 }
 }
 std::string splitLinked(Project& p, const std::string& id, Frame time, const std::string& tailId, bool rejectShapedCut) {
-    const auto primary = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == id; });
-    if (primary == p.show.clips.end()) throw std::runtime_error("Unknown clip ID");
+    const auto* primary = p.show.clip(id);
+    if (!primary) throw std::runtime_error("Unknown clip ID");
     if (time <= primary->start || time >= primary->end()) throw std::runtime_error("Split time must fall strictly inside the clip");
     const auto ids = linkedClips(p, id);
     for (const auto& c : p.show.clips) {
@@ -264,7 +282,7 @@ std::string splitLinked(Project& p, const std::string& id, Frame time, const std
         tail.link = link; tail.start = time; tail.duration = c.duration - cut; tail.offset = c.offset + cut;
         if (c.id == ids.front()) second = tail.id;
         // Clip-relative automation continues across the cut with the value at the cut.
-        for (int property = 0; property < 6; ++property) {
+        for (int property = 0; property < propertyCount; ++property) {
             auto* head = envelope(c, property); auto* rest = envelope(tail, property);
             if (head->points.empty()) continue;
             Keyframe at = cutPoint(*head, cut, propertyValue(c, property)); at.time = 0;
@@ -292,8 +310,7 @@ SplitCount splitAllClips(Project& p, Frame time) {
     count.split = static_cast<int>(ids.size());
     for (const auto& id : ids) {
         // Splitting a clip also splits its linked partners, which then end at the cut.
-        const auto clip = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == id; });
-        if (spans(*clip)) splitLinked(p, id, time);
+        if (spans(*p.show.clip(id))) splitLinked(p, id, time);
     }
     return count;
 }
@@ -363,8 +380,8 @@ Project demoProject() {
     p.show.clips.push_back(ambience);
     Clip click; click.id = newId().toStdString(); click.track = 5; click.assetId = tone("demo-click", "Click · 120 BPM (generated)", 20, true);
     click.start = frames(18); click.duration = frames(20); p.show.clips.push_back(click);
-    p.show.markers = {{newId().toStdString(), "Wait for the actor", frames(12), true, MidiTiming::Arrival, {}},
-        {newId().toStdString(), "Scene change", frames(38), true, MidiTiming::Arrival, {}}, {newId().toStdString(), "Curtain", frames(60), true, MidiTiming::Arrival, {}}};
+    p.show.markers = {{newId().toStdString(), "Wait for the actor", frames(12), true, CueTiming::Arrival, {}},
+        {newId().toStdString(), "Scene change", frames(38), true, CueTiming::Arrival, {}}, {newId().toStdString(), "Curtain", frames(60), true, CueTiming::Arrival, {}}};
     bindAudio(p); return p;
 }
 void bindAudio(Project& p) {
@@ -492,7 +509,7 @@ void validate(const Project& p) {
             !std::isfinite(c.x) || std::abs(c.x) > 2 || !std::isfinite(c.y) || std::abs(c.y) > 2 ||
             !std::isfinite(c.scale) || c.scale < .01 || c.scale > 8 || !std::isfinite(c.opacity) || c.opacity < 0 || c.opacity > 1)
             fail("Invalid clip transformation");
-        for (int property = 0; property < 6; ++property) { const auto [min, max] = propertyRange(property); curve(*envelope(c, property), min, max); }
+        for (int property = 0; property < propertyCount; ++property) { const auto [min, max] = propertyRange(property); curve(*envelope(c, property), min, max); }
     }
     // An async picture's linked sound must keep playing with it, or the two drift apart at the first hold.
     std::set<std::string> asyncPictures;
@@ -585,7 +602,7 @@ int readInt(const QJsonObject& o, const char* key, int fallback) {
     return static_cast<int>(n);
 }
 MediaAsset loadAsset(const MediaAsset& entry, const std::function<bool()>& isCancelled = {}) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Project load cancelled");
+    throwIfCancelled(isCancelled, "Project load cancelled");
     try {
         auto a = loadMedia(entry.path, isCancelled);
         a.id = entry.id; a.binId = entry.binId; if (!entry.name.isEmpty()) a.name = entry.name;
@@ -616,10 +633,72 @@ QString canonicalizeDirectoryPath(const QString& dirPath) {
     return rebuilt.path();
 }
 }
+namespace {
+bool isInside(const QString& folder, const QString& path) {
+    if (folder.isEmpty() || path.isEmpty()) return false;
+    return folder == path || path.startsWith(folder.endsWith('/') ? folder : folder + '/');
+}
+// How a manifest in directory refers to a media file. canonicalBase is the directory with its links resolved.
+QString manifestPath(const QString& assetPath, const QString& directory, const QString& canonicalBase) {
+    if (directory.isEmpty() || assetPath.isEmpty()) return assetPath;
+    // If the asset path is already lexically inside the manifest directory (e.g.
+    // root/show/media/title.png with media -> root), compute the relative path directly
+    // without dereferencing any media directory or file symlinks.
+    const QString cleanBase = QDir::cleanPath(QDir(directory).absolutePath());
+    const QString cleanAsset = QDir::cleanPath(QFileInfo(assetPath).absoluteFilePath());
+    if (isInside(cleanBase, cleanAsset)) return QDir(cleanBase).relativeFilePath(cleanAsset);
+    // Walk top-down through the asset's parent directory segments, advancing only while
+    // each prefix's canonical path is an ancestor of canonicalBase (and stopping as
+    // soon as it equals canonicalBase or diverges). This reconciles shared OS symlink
+    // aliases (/var -> /private/var, /tmp -> /private/tmp) without ever stepping into
+    // or dereferencing a media directory symlink in a divergent branch or below base
+    // (e.g. show/media -> volume-a saved into volume-a/pictures).
+    const QFileInfo assetInfo(assetPath);
+    const QString absDir = QDir::cleanPath(assetInfo.absolutePath());
+    QString matchedCanonical;
+    qsizetype matchedLen = 0;
+    qsizetype pos = 0;
+    if (absDir.startsWith("//")) {
+        const qsizetype s1 = absDir.indexOf('/', 2);
+        const qsizetype s2 = s1 >= 0 ? absDir.indexOf('/', s1 + 1) : -1;
+        pos = s2 >= 0 ? s2 + 1 : absDir.size();
+    } else if (absDir.size() >= 3 && absDir[1] == ':' && absDir[2] == '/') {
+        pos = 3;
+    } else if (absDir.startsWith('/')) {
+        pos = 1;
+    }
+    auto checkPrefix = [&](qsizetype endPos) -> int {
+        const QString sub = absDir.left(endPos);
+        // Only follow root-level OS directory aliases (e.g. /var -> /private/var,
+        // /tmp -> /private/tmp); never dereference user-created directory symlinks
+        // (e.g. sibling media -> vol-a) into their current target.
+        const bool isRootChild = sub.lastIndexOf('/') == 0 && sub.size() > 1;
+        if (QFileInfo(sub).isSymLink() && !isRootChild) return 0;
+        const QString can = QDir(sub).canonicalPath();
+        if (!isInside(can, canonicalBase)) return 0;
+        matchedCanonical = can;
+        matchedLen = endPos;
+        return can == canonicalBase ? 2 : 1;
+    };
+    if (pos > 0 && checkPrefix(pos) == 1) {
+        while (pos < absDir.size()) {
+            const qsizetype slash = absDir.indexOf('/', pos);
+            const qsizetype endPos = slash >= 0 ? slash : absDir.size();
+            if (checkPrefix(endPos) != 1) break;
+            pos = slash >= 0 ? slash + 1 : absDir.size();
+        }
+    }
+    if (matchedCanonical.isEmpty()) return QDir(directory).relativeFilePath(assetPath);
+    QString remainder = absDir.mid(matchedLen);
+    while (remainder.startsWith('/')) remainder.remove(0, 1);
+    QDir rebuilt(matchedCanonical);
+    if (!remainder.isEmpty()) rebuilt.setPath(rebuilt.filePath(remainder));
+    return QDir(canonicalBase).relativeFilePath(rebuilt.filePath(assetInfo.fileName()));
+}
+}
 QJsonObject projectJson(const Project& p, const QString& directory) {
     QJsonArray tracks, clips, markers, assets;
     const QString canonicalBase = canonicalizeDirectoryPath(directory);
-    const QDir dir(canonicalBase);
     for (const auto& t : p.show.tracks) tracks.append(QJsonObject{
         {"id", QString::fromStdString(t.id)}, {"name", QString::fromStdString(t.name)}, {"visual", t.visual}, {"async", t.async},
         {"muted", t.muted}, {"gain", t.gain}, {"pan", t.pan}, {"left", t.left}, {"right", t.right}});
@@ -657,76 +736,8 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
         }
         markers.append(marker);
     }
-    auto isCanonicalAncestor = [](const QString& ancestor, const QString& target) {
-        if (ancestor.isEmpty() || target.isEmpty()) return false;
-        if (ancestor == target) return true;
-        const QString prefix = ancestor.endsWith('/') ? ancestor : (ancestor + '/');
-        return target.startsWith(prefix);
-    };
-    const QString cleanBase = directory.isEmpty() ? QString() : QDir::cleanPath(QDir(directory).absolutePath());
     for (const auto& a : p.assets) {
-        QString assetPath = a.path;
-        if (!directory.isEmpty() && !assetPath.isEmpty()) {
-            // If the asset path is already lexically inside the manifest directory (e.g.
-            // root/show/media/title.png with media -> root), compute the relative path directly
-            // without dereferencing any media directory or file symlinks.
-            const QString cleanAsset = QDir::cleanPath(QFileInfo(assetPath).absoluteFilePath());
-            if (isCanonicalAncestor(cleanBase, cleanAsset)) {
-                assetPath = QDir(cleanBase).relativeFilePath(cleanAsset);
-            } else {
-                // Walk top-down through the asset's parent directory segments, advancing only while
-                // each prefix's canonical path is an ancestor of canonicalBase (and stopping as
-                // soon as it equals canonicalBase or diverges). This reconciles shared OS symlink
-                // aliases (/var -> /private/var, /tmp -> /private/tmp) without ever stepping into
-                // or dereferencing a media directory symlink in a divergent branch or below base
-                // (e.g. show/media -> volume-a saved into volume-a/pictures).
-                const QFileInfo assetInfo(assetPath);
-                const QString absDir = QDir::cleanPath(assetInfo.absolutePath());
-                QString matchedCanonical;
-                qsizetype matchedLen = 0;
-                qsizetype pos = 0;
-                if (absDir.startsWith("//")) {
-                    const qsizetype s1 = absDir.indexOf('/', 2);
-                    const qsizetype s2 = s1 >= 0 ? absDir.indexOf('/', s1 + 1) : -1;
-                    pos = s2 >= 0 ? s2 + 1 : absDir.size();
-                } else if (absDir.size() >= 3 && absDir[1] == ':' && absDir[2] == '/') {
-                    pos = 3;
-                } else if (absDir.startsWith('/')) {
-                    pos = 1;
-                }
-                auto checkPrefix = [&](qsizetype endPos) -> int {
-                    const QString sub = absDir.left(endPos);
-                    // Only follow root-level OS directory aliases (e.g. /var -> /private/var,
-                    // /tmp -> /private/tmp); never dereference user-created directory symlinks
-                    // (e.g. sibling media -> vol-a) into their current target.
-                    const bool isRootChild = sub.lastIndexOf('/') == 0 && sub.size() > 1;
-                    if (QFileInfo(sub).isSymLink() && !isRootChild) return 0;
-                    const QString can = QDir(sub).canonicalPath();
-                    if (!isCanonicalAncestor(can, canonicalBase)) return 0;
-                    matchedCanonical = can;
-                    matchedLen = endPos;
-                    return can == canonicalBase ? 2 : 1;
-                };
-                if (pos > 0 && checkPrefix(pos) == 1) {
-                    while (pos < absDir.size()) {
-                        const qsizetype slash = absDir.indexOf('/', pos);
-                        const qsizetype endPos = slash >= 0 ? slash : absDir.size();
-                        if (checkPrefix(endPos) != 1) break;
-                        pos = slash >= 0 ? slash + 1 : absDir.size();
-                    }
-                }
-                if (!matchedCanonical.isEmpty()) {
-                    QString remainder = absDir.mid(matchedLen);
-                    while (remainder.startsWith('/')) remainder.remove(0, 1);
-                    QDir rebuilt(matchedCanonical);
-                    if (!remainder.isEmpty()) rebuilt.setPath(rebuilt.filePath(remainder));
-                    assetPath = dir.relativeFilePath(rebuilt.filePath(assetInfo.fileName()));
-                } else {
-                    assetPath = QDir(directory).relativeFilePath(assetPath);
-                }
-            }
-        }
-        QJsonObject entry{{"id", a.id}, {"name", a.name}, {"path", assetPath}};
+        QJsonObject entry{{"id", a.id}, {"name", a.name}, {"path", manifestPath(a.path, directory, canonicalBase)}};
         if (!a.binId.isEmpty()) entry.insert("bin", a.binId);
         assets.append(entry);
     }
@@ -741,16 +752,32 @@ QJsonObject projectJson(const Project& p, const QString& directory) {
     return root;
 }
 namespace {
-QString canonicalManifestDirectory(const QString& filePath) {
-    const QFileInfo fi(filePath);
-    // Only follow the manifest file's symlink target when the manifest itself is a symlink;
-    // regular files keep their literal parent path spelling (e.g. /var/folders/... on macOS).
-    if (fi.isSymLink()) {
-        if (const QString canonicalFile = fi.canonicalFilePath(); !canonicalFile.isEmpty())
-            return QFileInfo(canonicalFile).absolutePath();
-    }
-    return fi.absolutePath();
+// The file a symbolic link leads to; path as it is when it is no link, or a broken one.
+QString followLink(const QString& path) {
+    const QFileInfo info(path);
+    const QString target = info.isSymLink() ? info.canonicalFilePath() : QString();
+    return target.isEmpty() ? path : target;
 }
+bool isShowFile(const QString& path) { return path.endsWith(".savshow", Qt::CaseInsensitive); }
+// Only follow the manifest file's symlink target when the manifest itself is a symlink;
+// regular files keep their literal parent path spelling (e.g. /var/folders/... on macOS).
+QString canonicalManifestDirectory(const QString& filePath) { return QFileInfo(followLink(filePath)).absolutePath(); }
+}
+bool sameFile(const QString& a, const QString& b) {
+    if (a.isEmpty() || b.isEmpty()) return false;
+    const QFileInfo ia(a), ib(b);
+    const QString ca = ia.canonicalFilePath(), cb = ib.canonicalFilePath();
+    if (!ca.isEmpty() && !cb.isEmpty()) return ca == cb;
+    return QDir::cleanPath(ia.absoluteFilePath()) == QDir::cleanPath(ib.absoluteFilePath());
+}
+QString openTarget(const QString& path) {
+    const QString target = followLink(path);
+    return isShowFile(target) ? target : path;
+}
+QString saveTarget(const QString& path) {
+    const QString target = followLink(path);
+    if (target != path && !isShowFile(target)) throw std::runtime_error("Refusing to overwrite symlink target that is not a .savshow file");
+    return target;
 }
 QString showName(const QString& path) {
     const QString file = QFileInfo(path).fileName(); QString name = file;
@@ -763,25 +790,9 @@ void writeProject(const Project& p, const QString& path, bool allowOverwrite, co
     validate(p);
     for (const auto& a : p.assets)
         if (a.path.isEmpty()) throw std::runtime_error("Use Export demo first to save generated media");
-    const QFileInfo targetInfo(path);
-    if (allowOverwrite && targetInfo.isSymLink()) {
-        const QString canonical = targetInfo.canonicalFilePath();
-        if (!canonical.isEmpty() && !canonical.endsWith(".savshow", Qt::CaseInsensitive))
-            throw std::runtime_error("Refusing to overwrite symlink target that is not a .savshow file");
-    }
-    const QString resolvedPath = (allowOverwrite && targetInfo.isSymLink() && !targetInfo.canonicalFilePath().isEmpty())
-        ? targetInfo.canonicalFilePath()
-        : path;
-    const auto normalizedPath = [](const QString& pth) {
-        const QFileInfo fi(pth);
-        const QString can = fi.canonicalFilePath();
-        return can.isEmpty() ? QDir::cleanPath(fi.absoluteFilePath()) : can;
-    };
-    const QString resolvedNorm = normalizedPath(resolvedPath);
-    for (const auto& a : p.assets) {
-        if (!a.path.isEmpty() && normalizedPath(a.path) == resolvedNorm)
-            throw std::runtime_error("Cannot overwrite a media file referenced by this show");
-    }
+    const QString resolvedPath = allowOverwrite ? saveTarget(path) : path;
+    for (const auto& a : p.assets)
+        if (sameFile(a.path, resolvedPath)) throw std::runtime_error("Cannot overwrite a media file referenced by this show");
     auto root = projectJson(p, canonicalManifestDirectory(resolvedPath));
     root.insert("pathBase", "canonical");
     root.insert("title", name.isEmpty() ? showName(path) : name);
@@ -928,14 +939,14 @@ Project parseProject(const QByteArray& json, const QString& directory, const QSt
 }
 void loadProjectMedia(Project& p, const std::function<bool()>& isCancelled) {
     for (auto& a : p.assets) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Project load cancelled");
+        throwIfCancelled(isCancelled, "Project load cancelled");
         a = loadAsset(a, isCancelled);
     }
-    if (isCancelled && isCancelled()) throw std::runtime_error("Project load cancelled");
+    throwIfCancelled(isCancelled, "Project load cancelled");
     bindAudio(p); validate(p);
 }
 Project readProject(const QString& path, const std::function<bool()>& isCancelled) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Project load cancelled");
+    throwIfCancelled(isCancelled, "Project load cancelled");
     if (isProjectPackage(path)) return readProjectPackage(path, isCancelled);
     constexpr qint64 maxLeadingWhitespaceBytes = 1024 * 1024;
     QFile file(path);
@@ -987,13 +998,13 @@ void copyFileCancellable(const QString& source, const QString& target, const std
     if (!out.open(QIODevice::WriteOnly)) throw std::runtime_error("Cannot copy packaged media: " + target.toStdString());
     QByteArray buffer(1024 * 1024, '\0');
     while (!in.atEnd()) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
+        throwIfCancelled(isCancelled, "Save cancelled");
         const qint64 n = in.read(buffer.data(), buffer.size());
         if (n < 0) throw std::runtime_error("Cannot read packaged media: " + source.toStdString());
         if (n == 0) break;
         if (out.write(buffer.constData(), n) != n) throw std::runtime_error("Cannot write packaged media: " + target.toStdString());
     }
-    if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
+    throwIfCancelled(isCancelled, "Save cancelled");
     if (!out.commit()) throw std::runtime_error("Cannot finalize packaged media: " + target.toStdString());
 }
 
@@ -1001,7 +1012,7 @@ void writeGeneratedAsset(const MediaAsset& a, const QString& target, const std::
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly)) throw std::runtime_error(file.errorString().toStdString());
     if (a.image) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
+        throwIfCancelled(isCancelled, "Save cancelled");
         if (!a.still.save(&file, "PNG")) throw std::runtime_error("Cannot save generated image");
     } else if (a.audio && !a.audio->storage) {
         QDataStream out(&file); out.setByteOrder(QDataStream::LittleEndian);
@@ -1014,48 +1025,64 @@ void writeGeneratedAsset(const MediaAsset& a, const QString& target, const std::
         out.writeRawData("data", 4); out << bytes;
         const std::size_t step = a.audio->mono ? 2 : 1;
         for (std::size_t i = 0; i < a.audio->samples.size(); i += step) {
-            if (((i / step) & 0xffff) == 0 && isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
+            if (((i / step) & 0xffff) == 0) throwIfCancelled(isCancelled, "Save cancelled");
             out << static_cast<qint16>(std::clamp(a.audio->samples[i], -1.f, 1.f) * 32767);
         }
         if (out.status() != QDataStream::Ok) throw std::runtime_error("Cannot write generated audio");
     } else {
         throw std::runtime_error("Asset has no source file");
     }
-    if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
+    throwIfCancelled(isCancelled, "Save cancelled");
     if (!file.commit()) throw std::runtime_error(file.errorString().toStdString());
 }
 }
 
-void materializeProjectMedia(Project& p, const QString& directory, const std::function<bool()>& isCancelled) {
-    QDir dir(directory);
-    const bool existed = dir.exists();
+namespace {
+// Gives every asset without a lasting file one in dir: a copy of media extracted from a package, shared by
+// the assets that use it, or generated media written out. files receives each one's name by asset id as it
+// is written, so that a caller can clean up after a failure.
+void writeUnsavedMedia(const Project& p, const QDir& dir, const std::function<bool()>& isCancelled, QMap<QString, QString>& files) {
     QMap<QString, QString> copied;
-    QStringList created;
+    for (auto it = p.assets.cbegin(); it != p.assets.cend(); ++it) {
+        throwIfCancelled(isCancelled, "Save cancelled");
+        const auto& a = *it;
+        const bool extracted = p.packageDirectory && !a.path.isEmpty() &&
+            QFileInfo(a.path).absoluteFilePath().startsWith(p.packageDirectory->path() + "/");
+        if (!a.path.isEmpty() && !extracted) continue;
+        if (!QDir().mkpath(dir.absolutePath())) throw std::runtime_error("Cannot create media directory");
+        if (!extracted) {
+            const QString name = newId() + (a.image ? ".png" : ".wav");
+            writeGeneratedAsset(a, dir.filePath(name), isCancelled);
+            files.insert(it.key(), name);
+            continue;
+        }
+        QString& name = copied[a.path];
+        if (name.isEmpty()) {
+            const QString fresh = newId() + "." + QFileInfo(a.path).suffix();
+            copyFileCancellable(a.path, dir.filePath(fresh), isCancelled);
+            name = fresh;
+        }
+        files.insert(it.key(), name);
+    }
+}
+}
+
+void materializeProjectMedia(Project& p, const QString& directory, const std::function<bool()>& isCancelled) {
+    const QDir dir(directory);
+    const bool existed = dir.exists();
+    QMap<QString, QString> files;
     try {
-        for (auto& a : p.assets) {
-            if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
-            const bool extracted = p.packageDirectory && !a.path.isEmpty() &&
-                QFileInfo(a.path).absoluteFilePath().startsWith(p.packageDirectory->path() + "/");
-            if (!a.path.isEmpty() && !extracted) continue;
-            if (!QDir().mkpath(dir.absolutePath())) throw std::runtime_error("Cannot create media directory");
-            if (extracted) {
-                if (!copied.contains(a.path)) {
-                    const QString target = dir.filePath(newId() + "." + QFileInfo(a.path).suffix());
-                    copyFileCancellable(a.path, target, isCancelled);
-                    created.append(target); copied.insert(a.path, target);
-                }
-                a.path = copied.value(a.path);
-                // Direct and streamed storage must follow the saved copy before package
-                // extraction is released. Prepared sources reuse their disk cache.
-                if (a.audio) a.audio = loadMedia(a.path).audio;
-                continue;
-            }
-            const QString target = dir.filePath(newId() + (a.image ? ".png" : ".wav"));
-            writeGeneratedAsset(a, target, isCancelled);
-            created.append(target); a.path = target;
+        writeUnsavedMedia(p, dir, isCancelled, files);
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            auto& a = p.assets[it.key()];
+            const bool extracted = !a.path.isEmpty();
+            a.path = dir.filePath(it.value());
+            // Direct and streamed storage must follow the saved copy before package
+            // extraction is released. Prepared sources reuse their disk cache.
+            if (extracted && a.audio) a.audio = loadMedia(a.path).audio;
         }
     } catch (...) {
-        for (const auto& file : created) QFile::remove(file);
+        for (const auto& file : files) QFile::remove(dir.filePath(file));
         if (!existed) QDir().rmdir(dir.absolutePath());
         throw;
     }
@@ -1066,37 +1093,16 @@ void materializeProjectMedia(Project& p, const QString& directory, const std::fu
 StagedProjectMedia stageProjectMedia(const Project& p, const QString& stagingDirectory,
                                      const QString& finalTargetDirectory,
                                      const std::function<bool()>& isCancelled) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
-    QDir dir(stagingDirectory);
-    QDir finalDir(finalTargetDirectory);
-    if (!QDir().mkpath(dir.absolutePath())) throw std::runtime_error("Cannot create media staging directory");
+    throwIfCancelled(isCancelled, "Save cancelled");
+    const QDir dir(stagingDirectory), finalDir(finalTargetDirectory);
     StagedProjectMedia staged;
-    QMap<QString, QString> copiedNames;
-    for (auto it = p.assets.cbegin(); it != p.assets.cend(); ++it) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Save cancelled");
-        const auto& a = it.value();
-        const bool extracted = p.packageDirectory && !a.path.isEmpty() &&
-            QFileInfo(a.path).absoluteFilePath().startsWith(p.packageDirectory->path() + "/");
-        if (!a.path.isEmpty() && !extracted) continue;
-        if (extracted) {
-            if (!copiedNames.contains(a.path)) {
-                const QString fileName = newId() + "." + QFileInfo(a.path).suffix();
-                const QString stagedPath = dir.filePath(fileName);
-                copyFileCancellable(a.path, stagedPath, isCancelled);
-                copiedNames.insert(a.path, fileName);
-            }
-            const QString fileName = copiedNames.value(a.path);
-            staged.assetFileNames.insert(it.key(), fileName);
-            // Pre-build rebound source storage + peaks on the worker thread so GUI publish is pointer-swap only.
-            if (a.audio) {
-                if (auto rebound = rebindAudioSource(a.audio, dir.filePath(fileName), finalDir.filePath(fileName)))
-                    staged.reboundAudio.insert(it.key(), std::move(rebound));
-            }
-        } else {
-            const QString fileName = newId() + (a.image ? ".png" : ".wav");
-            writeGeneratedAsset(a, dir.filePath(fileName), isCancelled);
-            staged.assetFileNames.insert(it.key(), fileName);
-        }
+    writeUnsavedMedia(p, dir, isCancelled, staged.assetFileNames);
+    // Pre-build rebound source storage + peaks on the worker thread so GUI publish is pointer-swap only.
+    for (auto it = staged.assetFileNames.cbegin(); it != staged.assetFileNames.cend(); ++it) {
+        const auto a = p.assets.constFind(it.key());
+        if (a->path.isEmpty() || !a->audio) continue;
+        if (auto rebound = rebindAudioSource(a->audio, dir.filePath(it.value()), finalDir.filePath(it.value())))
+            staged.reboundAudio.insert(it.key(), std::move(rebound));
     }
     return staged;
 }

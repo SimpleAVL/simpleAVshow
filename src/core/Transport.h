@@ -20,7 +20,6 @@ enum class LateAudio { Freeze, Gap };
 enum class CommandSource : std::uint8_t { Operator = 0, ExternalAgent = 1, ChatAgent = 2 };
 struct Command { Action action; Frame position = 0; CommandSource source = CommandSource::Operator; std::uint64_t sourceEpoch = 0; };
 struct CueEvent { int marker = -1; Frame time = 0; std::uint64_t epoch = 0; };
-using MidiEvent = CueEvent;
 
 class Transport {
 public:
@@ -44,10 +43,12 @@ public:
         externalAgentEpoch_.fetch_add(1, std::memory_order_acq_rel);
         chatAgentEpoch_.fetch_add(1, std::memory_order_acq_rel);
     }
+    // The epoch a command from source carries now; the operator's have none.
+    std::uint64_t epochFor(CommandSource source) const noexcept {
+        return source == CommandSource::ExternalAgent ? externalAgentEpoch() : source == CommandSource::ChatAgent ? chatAgentEpoch() : 0;
+    }
     bool isSourceValid(CommandSource source, std::uint64_t sourceEpoch) const noexcept {
-        if (source == CommandSource::Operator) return true;
-        if (source == CommandSource::ExternalAgent) return sourceEpoch == externalAgentEpoch_.load(std::memory_order_acquire);
-        return sourceEpoch == chatAgentEpoch_.load(std::memory_order_acquire);
+        return source == CommandSource::Operator || sourceEpoch == epochFor(source);
     }
     // Lock-free emergency Stop All that succeeds even when the bounded command queue is full.
     void requestStopAll() noexcept { urgentStop_.store(true, std::memory_order_release); }

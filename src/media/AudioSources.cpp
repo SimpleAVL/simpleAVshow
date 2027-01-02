@@ -1,4 +1,5 @@
 #include "media/AudioSources.h"
+#include "media/Media.h"
 #include "core/AudioBuffer.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -341,7 +342,7 @@ public:
     void prepare(AudioData& data, const std::function<bool()>& isCancelled = {}) {
         // A sidecar keyed like the source index skips reading unchanged files on reopen;
         // read() still verifies every block against the recorded hashes.
-        if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled");
+        throwIfCancelled(isCancelled, "Media load cancelled");
         const auto source = stamp(path_);
         if (!source.path.isEmpty())
             sidecar_ = audioCacheDirectory() + '/' + QString::fromLatin1(QCryptographicHash::hash(source.path.toUtf8(), QCryptographicHash::Sha256).toHex()) + ".wave";
@@ -351,7 +352,7 @@ public:
         std::array<float, AudioBuffer::blockFrames * 2> scratch{};
         auto hashes = std::make_shared<std::vector<QByteArray>>();
         for (Frame first = 0; first < length_; first += AudioBuffer::blockFrames) {
-            if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled");
+            throwIfCancelled(isCancelled, "Media load cancelled");
             const auto count = std::min(AudioBuffer::blockFrames, length_ - first);
             const auto bytes = readBytes(first, static_cast<std::size_t>(count));
             hashes->push_back(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256));
@@ -677,7 +678,7 @@ qint64 audioCacheBytes() {
 }
 
 std::shared_ptr<const AudioData> loadPcmWave(const QString& path, const std::function<bool()>& isCancelled) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled");
+    throwIfCancelled(isCancelled, "Media load cancelled");
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return {};
     const auto header = file.read(12);

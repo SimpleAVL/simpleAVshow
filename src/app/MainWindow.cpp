@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "app/Settings.h"
 #include "app/Relink.h"
 #include "app/MediaPool.h"
 #include "app/SourceMonitor.h"
@@ -140,7 +141,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
                 {"width", list[i]->size().width()}, {"height", list[i]->size().height()},
                 {"is_editor", list[i] == screen()}});
         }
-        return QJsonObject{{"screens", screens}, {"remembered_screen", QSettings().value("display/screen").toString()},
+        return QJsonObject{{"screens", screens}, {"remembered_screen", settings::outputScreen()},
             {"output_open", bool(outputWindow_ && outputWindow_->isVisible())},
             {"output_screen", outputScreen_}};
     };
@@ -172,13 +173,13 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     host.closeDisplay = [this] { closeOutput(); };
     host.remoteStatus = [this] {
         return QJsonObject{{"available", true}, {"running", remote_.running()},
-            {"port", remote_.running() ? static_cast<int>(remote_.port()) : QSettings().value("remote/port", 48124).toInt()},
+            {"port", remote_.running() ? static_cast<int>(remote_.port()) : settings::remotePort()},
             {"clients", remote_.clients()}, {"has_network", !remote_.links().isEmpty()}};
     };
     host.configureRemote = [this](bool enable, int port, bool changeKey, QString& error) {
         const quint16 targetPort = port >= 1024 && port <= 65535
             ? static_cast<quint16>(port)
-            : static_cast<quint16>(remote_.running() ? remote_.port() : QSettings().value("remote/port", 48124).toInt());
+            : static_cast<quint16>(remote_.running() ? remote_.port() : settings::remotePort());
         return remote_.reconfigure(enable, targetPort, changeKey, error);
     };
     host.selectItem = [this](int track, const QString& clipId, const QString& markerId) {
@@ -384,7 +385,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(import, &QPushButton::clicked, this, &MainWindow::importMedia);
     connect(cues_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { if (item->data(Qt::UserRole).isValid()) timeline_->selectMarker(item->data(Qt::UserRole).toString()); });
     connect(cues_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-        for (const auto& m : c_.project.show.markers) if (m.id == item->data(Qt::UserRole).toString().toStdString()) c_.seek(m.time);
+        if (const auto* marker = c_.project.show.marker(item->data(Qt::UserRole).toString().toStdString())) c_.seek(marker->time);
     });
     libraryPane->setMinimumWidth(226); upper->addWidget(libraryPane);
     auto* previewPane = new QWidget; auto* previewLayout = new QVBoxLayout(previewPane); previewLayout->setContentsMargins(16, 8, 16, 12); previewLayout->setSpacing(8);
@@ -491,7 +492,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(&c_, &Controller::message, this, [this](QString message) { statusBar()->showMessage(message); });
     connect(qApp, &QGuiApplication::screenRemoved, this, &MainWindow::screensChanged, Qt::QueuedConnection);
     connect(qApp, &QGuiApplication::screenAdded, this, &MainWindow::screensChanged, Qt::QueuedConnection);
-    outputScreen_ = QSettings().value("display/screen").toString();
+    outputScreen_ = settings::outputScreen();
     setAcceptDrops(true);
     qApp->installEventFilter(this); refresh();
 }
@@ -605,7 +606,7 @@ void MainWindow::buildInspector() {
     connect(fadeIn, &QPushButton::clicked, this, [this] {
         auto* clip = selectedClip(); if (!clip || !c_.canEdit()) return; const auto id = clip->id;
         const int property = c_.project.show.tracks[clip->track].visual ? 5 : 0;
-        c_.edit([=](Project& p) { for (auto& c : p.show.clips) if (c.id == id) envelope(c, property)->points = {{0, 0}, {std::min(c.duration, frames(2)), propertyValue(c, property)}}; });
+        c_.edit([=](Project& p) { if (auto* c = p.show.clip(id)) envelope(*c, property)->points = {{0, 0}, {std::min(c->duration, frames(2)), propertyValue(*c, property)}}; });
         curveProperty_->setCurrentIndex(property); updateCurve();
     });
     connect(fadeOut, &QPushButton::clicked, this, [this] {
@@ -614,10 +615,10 @@ void MainWindow::buildInspector() {
         for (const auto& m : c_.project.show.markers) if (m.hold && m.time >= std::max(c_.position(), clip->start) && m.time < clip->end()) time = std::min(time, m.time - clip->start);
         if (time >= clip->duration) { c_.report("No following hold marker inside this clip"); return; }
         const auto id = clip->id; const int property = c_.project.show.tracks[clip->track].visual ? 5 : 0;
-        c_.edit([=](Project& p) { for (auto& c : p.show.clips) if (c.id == id) {
-            auto* e = envelope(c, property); const double value = e->at(time, propertyValue(c, property));
+        c_.edit([=](Project& p) { if (auto* c = p.show.clip(id)) {
+            auto* e = envelope(*c, property); const double value = e->at(time, propertyValue(*c, property));
             std::erase_if(e->points, [=](const Keyframe& point) { return point.time >= time; });
-            e->points.push_back({time, value}); e->points.push_back({std::min(c.duration, time + frames(4)), 0});
+            e->points.push_back({time, value}); e->points.push_back({std::min(c->duration, time + frames(4)), 0});
         }});
         curveProperty_->setCurrentIndex(property); updateCurve();
     });
@@ -686,8 +687,8 @@ void MainWindow::buildInspector() {
             markerName_, markerTime_, markerHold_, cueTiming_}) autoApply(field);
 }
 
-Clip* MainWindow::selectedClip() { for (auto& clip : c_.project.show.clips) if (clip.id == timeline_->selectedClip.toStdString()) return &clip; return nullptr; }
-Marker* MainWindow::selectedMarker() { for (auto& marker : c_.project.show.markers) if (marker.id == timeline_->selectedMarker.toStdString()) return &marker; return nullptr; }
+Clip* MainWindow::selectedClip() { return c_.project.show.clip(timeline_->selectedClip.toStdString()); }
+Marker* MainWindow::selectedMarker() { return c_.project.show.marker(timeline_->selectedMarker.toStdString()); }
 namespace {
 // A quiet, unselectable row for an empty list.
 void placeholder(QListWidget* list, const QString& text) {
@@ -709,9 +710,7 @@ void MainWindow::refresh() {
     mediaPool_->refresh();
     if (source_->active()) showSource(mediaPool_->selectedAsset());
     const int cueScroll = cues_->verticalScrollBar()->value();
-    cues_->clear(); std::vector<const Marker*> sorted;
-    for (const auto& marker : c_.project.show.markers) sorted.push_back(&marker);
-    std::stable_sort(sorted.begin(), sorted.end(), [](const Marker* a, const Marker* b) { return a->time < b->time; });
+    cues_->clear(); const auto sorted = cuesInOrder(c_.project.show);
     for (const auto* m : sorted) {
         QString text = QString::fromStdString(m->name) + "\n" + timecode(m->time, c_.project.fps);
         if (!m->message.empty()) text += "  ·  " + midiSummary(m->message);
@@ -863,7 +862,7 @@ void MainWindow::updateInspector() {
     const auto kindColor = [](const Track& track) { return track.visual ? theme::picture : track.async ? theme::asyncAudio : theme::audio; };
     if (auto* clip = selectedClip()) {
         const auto& track = c_.project.show.tracks[clip->track];
-        heading(kindColor(track), clip->text.empty() ? c_.project.assets.value(QString::fromStdString(clip->assetId)).name : QString::fromStdString(clip->text).section('\n', 0, 0),
+        heading(kindColor(track), clipName(c_.project, *clip),
             clip->text.empty() ? "Clip on " + QString::fromStdString(track.name).toHtmlEscaped() : "Text on " + QString::fromStdString(track.name).toHtmlEscaped());
         inspector_->setCurrentIndex(1); clipStart_->setValue(seconds(clip->start)); clipDuration_->setValue(seconds(clip->duration)); clipOffset_->setValue(seconds(clip->offset)); clipLoop_->setChecked(clip->loop);
         const Frame span = clip->linkedLoopSpan > 0 ? clip->linkedLoopSpan : ownSourceLength(c_.project, *clip) - clip->offset;
@@ -931,7 +930,7 @@ void MainWindow::applyTrack() {
 }
 void MainWindow::applyClip() {
     inspectorDirty_ = false;
-    const Clip* clip = nullptr; for (const auto& c : c_.project.show.clips) if (c.id == inspectedClip_) clip = &c;
+    const Clip* clip = c_.project.show.clip(inspectedClip_);
     if (!clip) return; Clip edited = *clip;
     const auto real = [this](QDoubleSpinBox* field, auto model) { return use(field) ? kept(field, model) : model; };
     edited.start = real(clipStart_, clip->start); edited.duration = real(clipDuration_, clip->duration); edited.offset = real(clipOffset_, clip->offset);
@@ -948,8 +947,8 @@ void MainWindow::applyClip() {
         edited.duration = std::max<Frame>(1, source - edited.offset); limited = true;
     }
     const auto apply = [&](Project& p) {
-        const auto it = std::find_if(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == edited.id; });
-        if (it == p.show.clips.end()) return;
+        auto* it = p.show.clip(edited.id);
+        if (!it) return;
         Clip properties = edited; properties.start = it->start; properties.duration = it->duration; properties.offset = it->offset;
         const bool loopChanged = it->loop != edited.loop || it->crossfade != edited.crossfade || it->crossfadeLength != edited.crossfadeLength;
         *it = properties;
@@ -973,7 +972,7 @@ void MainWindow::applyClip() {
 }
 void MainWindow::applyMarker() {
     inspectorDirty_ = false;
-    const Marker* marker = nullptr; for (const auto& m : c_.project.show.markers) if (m.id == inspectedMarker_) marker = &m;
+    const Marker* marker = c_.project.show.marker(inspectedMarker_);
     if (!marker) return; Marker edited = *marker;
     if (use(markerName_)) edited.name = markerName_->text().toStdString();
     if (use(markerTime_)) edited.time = kept(markerTime_, marker->time);
@@ -998,7 +997,7 @@ void MainWindow::applyMarker() {
         }
     }
     if (edited != *marker)
-        c_.edit([=](Project& p) { for (auto& m : p.show.markers) if (m.id == edited.id) m = edited; });
+        c_.edit([=](Project& p) { if (auto* m = p.show.marker(edited.id)) *m = edited; });
     if (!error.isEmpty()) c_.report(error);
 }
 void MainWindow::commitInspector() {
@@ -1044,7 +1043,7 @@ void MainWindow::applyCurve() {
         curve.points.push_back({frames(time), value, shape ? static_cast<CurveShape>(shape->currentIndex()) : CurveShape::Linear, bend});
     }
     std::sort(curve.points.begin(), curve.points.end(), [](const Keyframe& a, const Keyframe& b) { return a.time < b.time; });
-    c_.edit([=](Project& p) { for (auto& c : p.show.clips) if (c.id == id) *envelope(c, property) = curve; });
+    c_.edit([=](Project& p) { if (auto* c = p.show.clip(id)) *envelope(*c, property) = curve; });
 }
 
 void MainWindow::importMedia() {
@@ -1108,7 +1107,7 @@ void MainWindow::nudge(int step) {
         c_.edit([=](Project& p) { retimeLinked(p, id, start, duration, offset); });
     } else if (const auto* marker = selectedMarker()) {
         const auto id = marker->id; const Frame time = std::clamp(marker->time + delta, Frame{0}, maxFrame);
-        c_.edit([=](Project& p) { for (auto& m : p.show.markers) if (m.id == id) m.time = time; });
+        c_.edit([=](Project& p) { if (auto* m = p.show.marker(id)) m->time = time; });
     }
 }
 void MainWindow::jumpToCue(bool forward) {
@@ -1301,10 +1300,7 @@ void MainWindow::showTrackMenu(QPoint globalPos, bool onTrack) {
     menu.exec(globalPos);
 }
 void MainWindow::deleteSelection() {
-    if (auto* clip = selectedClip()) {
-        const auto ids = linkedClips(c_.project, clip->id);
-        c_.edit([=](Project& p) { std::erase_if(p.show.clips, [&](const Clip& c) { return std::find(ids.begin(), ids.end(), c.id) != ids.end(); }); });
-    }
+    if (auto* clip = selectedClip()) c_.edit([id = clip->id](Project& p) { deleteLinked(p, id); });
     else if (auto* marker = selectedMarker()) { const auto id = marker->id; c_.edit([=](Project& p) { std::erase_if(p.show.markers, [=](const Marker& m) { return m.id == id; }); }); }
 }
 
@@ -1337,7 +1333,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     auto* connectionStatus = new QLabel; connectionStatus->setObjectName("outputConnectionStatus"); connectionStatus->setWordWrap(true);
     layout->addWidget(connectionStatus);
     auto* stopForSettings = button("Stop All to change connections", layout); stopForSettings->setObjectName("stopForOutputSettings"); theme::setRole(stopForSettings, "danger");
-    QSettings preferences;
+    const auto audio = settings::audio();
     auto* audioBox = new QGroupBox("Audio · speakers or show interface"); auto* audioLayout = new QVBoxLayout(audioBox);
     auto* audioHint = new QLabel("Play prepares audio automatically. Selecting a device below switches audio to it. Use audio settings to apply channel or latency changes.");
     audioHint->setWordWrap(true); audioHint->setProperty("tone", "muted"); audioLayout->addWidget(audioHint);
@@ -1345,7 +1341,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     auto* api = new QComboBox; auto* devices = new QComboBox; auto* channels = intSpin(1, std::numeric_limits<int>::max()); channels->setValue(2);
     auto* buffer = new QComboBox; for (int n : {128, 256, 512, 1024, 2048}) buffer->addItem(QString::number(n) + " samples", n); buffer->setCurrentIndex(2);
     const auto apis = c_.device.apis(); for (const auto& [id, name] : apis) api->addItem(name, static_cast<int>(id));
-    const int previousApi = api->findData(preferences.value("audio/api", static_cast<int>(RtAudio::UNSPECIFIED)).toInt());
+    const int previousApi = api->findData(static_cast<int>(audio.api));
     if (previousApi >= 0) api->setCurrentIndex(previousApi);
     auto refreshDevices = [&] {
         const int requestedChannels = channels->value();
@@ -1359,8 +1355,8 @@ void MainWindow::showOutputs(OutputSection focus) {
         }
         try {
             const auto list = c_.device.devices(selected); int defaultIndex = -1;
-            const auto savedApi = static_cast<RtAudio::Api>(preferences.value("audio/api", 0).toInt());
-            const QString savedName = selected == savedApi || savedApi == RtAudio::UNSPECIFIED ? preferences.value("audio/device").toString() : QString();
+            const auto saved = settings::audio();
+            const QString savedName = selected == saved.api || saved.api == RtAudio::UNSPECIFIED ? saved.device : QString();
             const auto preferred = playbackDevice(list, savedName);
             for (const auto& d : list) { devices->addItem(QString("%1 (%2 outputs)").arg(d.name).arg(d.channels), d.id); devices->setItemData(devices->count() - 1, d.channels, Qt::UserRole + 1);
                 devices->setItemData(devices->count() - 1, d.name, Qt::UserRole + 2); if (preferred && d.id == preferred->id) defaultIndex = devices->count() - 1; }
@@ -1375,8 +1371,8 @@ void MainWindow::showOutputs(OutputSection focus) {
     };
     connect(api, &QComboBox::currentIndexChanged, &dialog, refreshDevices);
     connect(devices, &QComboBox::currentIndexChanged, &dialog, [&] { channels->setMaximum(std::max(1, devices->currentData(Qt::UserRole + 1).toInt())); }); refreshDevices();
-    channels->setValue(preferences.value("audio/channels", 2).toInt());
-    const int savedBufferVal = preferences.value("audio/buffer", 512).toInt();
+    channels->setValue(static_cast<int>(audio.channels));
+    const int savedBufferVal = static_cast<int>(audio.buffer);
     int savedBuffer = buffer->findData(savedBufferVal);
     if (savedBuffer < 0 && savedBufferVal >= 32 && savedBufferVal <= 8192) {
         buffer->addItem(QString::number(savedBufferVal) + " samples", savedBufferVal);
@@ -1441,7 +1437,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     auto* midiPort = new QComboBox; midiPort->setObjectName("midiOutputDevice");
     auto refreshMidi = [&] {
         midiPort->clear(); midiPort->addItem("No MIDI device", -1);
-        const QString remembered = c_.midi.connected() ? c_.midi.name() : QSettings().value("midi/port").toString();
+        const QString remembered = c_.midi.connected() ? c_.midi.name() : settings::midiPort();
         const auto ports = c_.canEdit(false) ? c_.midi.ports() : QStringList{c_.midi.name()};
         for (int i = 0; i < ports.size(); ++i) if (!ports[i].isEmpty()) midiPort->addItem(ports[i], i);
         const int savedPort = midiPort->findText(remembered);
@@ -1463,7 +1459,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     auto* displays = new QComboBox; displays->setObjectName("audienceOutputDisplay"); const auto screens = QGuiApplication::screens();
     for (int i = 0; i < screens.size(); ++i) displays->addItem(QString("%1 · %2 × %3%4").arg(screens[i]->name()).arg(screens[i]->size().width()).arg(screens[i]->size().height()).arg(screens[i] == screen() ? " (editor)" : ""), i);
     displayForm->addRow("Show picture on", displays); auto* displayOpen = button("Open fullscreen program output"); displayOpen->setObjectName("openProgramDisplay"); displayForm->addRow(displayOpen);
-    if (const int remembered = displays->findText(QSettings().value("display/screen").toString(), Qt::MatchStartsWith); remembered >= 0) displays->setCurrentIndex(remembered);
+    if (const int remembered = displays->findText(settings::outputScreen(), Qt::MatchStartsWith); remembered >= 0) displays->setCurrentIndex(remembered);
     connect(displayOpen, &QPushButton::clicked, &dialog, [&] { openOutput(displays->currentData().toInt()); });
     auto* displayClose = button("Close program output"); displayForm->addRow(displayClose); connect(displayClose, &QPushButton::clicked, this, &MainWindow::closeOutput);
     auto* host = new SimpleAUHostSettings(c_);
@@ -1483,7 +1479,7 @@ void MainWindow::showOutputs(OutputSection focus) {
         if (c_.showMode || c_.busy) { dialog.reject(); return; }
         const bool editable = c_.canEdit(false);
         if (editable && !wasEditable) {
-            const int requestedChannels = preferences.value("audio/channels", 2).toInt();
+            const int requestedChannels = static_cast<int>(settings::audio().channels);
             refreshDevices(); refreshMidi(); channels->setValue(requestedChannels);
         }
         wasEditable = editable;
@@ -1542,7 +1538,7 @@ void MainWindow::openOutput(int index, bool confirmEditorCover) {
             outputTwinScreens_.append(s);
         }
     }
-    QSettings().setValue("display/screen", outputScreen_);
+    settings::setOutputScreen(outputScreen_);
     openingOutput_ = true;
     output_->setPicture(c_.compose()); outputWindow_->hide(); outputWindow_->winId();
     if (auto* handle = outputWindow_->windowHandle()) {
@@ -1712,13 +1708,7 @@ void MainWindow::openPath(const QString& rawPath, bool discardPreviousAutosave) 
     // A sidecar opens as unsaved edits to its show, so Save replaces the show rather than writing "x.savshow.autosave.savshow".
     QString source = path, target = isProjectPackage(path) ? QString() : path;
     bool recovered = path.endsWith(".savshow.autosave", Qt::CaseInsensitive);
-    if (!recovered && !target.isEmpty()) {
-        const QFileInfo targetInfo(target);
-        if (targetInfo.isSymLink() && !targetInfo.canonicalFilePath().isEmpty() &&
-            targetInfo.canonicalFilePath().endsWith(".savshow", Qt::CaseInsensitive)) {
-            target = targetInfo.canonicalFilePath();
-        }
-    }
+    if (!recovered && !target.isEmpty()) target = openTarget(target);
     if (recovered) target = path == Controller::untitledAutosavePath() ? QString() : target.chopped(QString(".autosave").size());
     else if (!target.isEmpty()) {
         // Check both the canonical show's sidecar and (for legacy symlink opens) the symlink's own sidecar.
@@ -1750,12 +1740,6 @@ void MainWindow::openPath(const QString& rawPath, bool discardPreviousAutosave) 
         const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
         if (!result.error.isEmpty()) { QMessageBox::warning(this, "Could not open project", result.error); return; }
         if (!c_.canEdit() || c_.projectRevision() != expectedRev) { c_.report("Open cancelled because the show changed while loading."); return; }
-        const auto sameFile = [](const QString& a, const QString& b) {
-            if (a.isEmpty() || b.isEmpty()) return false;
-            const QFileInfo ia(a), ib(b);
-            if (ia.exists() && ib.exists() && ia.canonicalFilePath() == ib.canonicalFilePath()) return true;
-            return QDir::cleanPath(ia.absoluteFilePath()) == QDir::cleanPath(ib.absoluteFilePath());
-        };
         if (!previousAutosave.isEmpty() && !sameFile(previousAutosave, source) && !sameFile(previousAutosave, path))
             QFile::remove(previousAutosave);
         if (!previousRecoveredAutosave.isEmpty() && !sameFile(previousRecoveredAutosave, source) && !sameFile(previousRecoveredAutosave, path))
@@ -1780,24 +1764,24 @@ void MainWindow::openPath(const QString& rawPath, bool discardPreviousAutosave) 
 namespace { constexpr int maxRecentProjects = 10; }
 void MainWindow::addRecentProject(const QString& rawPath) {
     const QString path = QFileInfo(rawPath).absoluteFilePath();
-    QStringList recent = QSettings().value("recent/projects").toStringList();
+    QStringList recent = settings::recentProjects();
     recent.removeAll(path); recent.prepend(path);
     while (recent.size() > maxRecentProjects) recent.removeLast();
-    QSettings().setValue("recent/projects", recent);
+    settings::setRecentProjects(recent);
     rebuildRecentMenu();
 }
 void MainWindow::rebuildRecentMenu() {
     if (!recentMenu_) return;
     recentMenu_->clear();
-    const QStringList recent = QSettings().value("recent/projects").toStringList();
+    const QStringList recent = settings::recentProjects();
     for (int i = 0; i < recent.size(); ++i) {
         const QString path = recent[i];
         const QFileInfo info(path);
         auto* action = recentMenu_->addAction(QString("&%1  %2").arg((i + 1) % 10).arg(info.fileName()), this, [this, path] {
             if (!QFileInfo::exists(path)) {
                 if (QMessageBox::question(this, "Show not found", "“" + path + "” no longer exists. Remove it from the recent list?") == QMessageBox::Yes) {
-                    QStringList list = QSettings().value("recent/projects").toStringList(); list.removeAll(path);
-                    QSettings().setValue("recent/projects", list); rebuildRecentMenu();
+                    QStringList list = settings::recentProjects(); list.removeAll(path);
+                    settings::setRecentProjects(list); rebuildRecentMenu();
                 }
                 return;
             }
@@ -1813,7 +1797,7 @@ void MainWindow::rebuildRecentMenu() {
     if (recent.isEmpty()) recentMenu_->addAction("No recent shows")->setEnabled(false);
     else {
         recentMenu_->addSeparator();
-        recentMenu_->addAction("Clear recent shows", this, [this] { QSettings().remove("recent/projects"); rebuildRecentMenu(); });
+        recentMenu_->addAction("Clear recent shows", this, [this] { settings::setRecentProjects({}); rebuildRecentMenu(); });
     }
 }
 void MainWindow::save(bool as) {
@@ -1825,13 +1809,11 @@ void MainWindow::save(bool as) {
     if (target.isEmpty()) return;
     if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Save cancelled because the show changed."); return; }
     if (!target.endsWith(".savshow", Qt::CaseInsensitive)) target += ".savshow";
-    if (const QFileInfo ti(target); ti.isSymLink() && !ti.canonicalFilePath().isEmpty()) {
-        if (!ti.canonicalFilePath().endsWith(".savshow", Qt::CaseInsensitive)) {
-            c_.report("Save failed: Refusing to overwrite symlink target that is not a .savshow file");
-            QMessageBox::warning(this, "Could not save", "Refusing to overwrite symlink target that is not a .savshow file");
-            return;
-        }
-        target = ti.canonicalFilePath();
+    try { target = saveTarget(target); }
+    catch (const std::exception& e) {
+        c_.report("Save failed: " + QString::fromUtf8(e.what()));
+        QMessageBox::warning(this, "Could not save", QString::fromUtf8(e.what()));
+        return;
     }
     if (!c_.savingCopiesMedia()) { c_.save(target); return; }
     // Copying package media can take minutes; stage into a temporary sibling directory first so
@@ -2211,7 +2193,7 @@ void MainWindow::remoteSettings() {
     auto* enabled = new QCheckBox("Enable phone remote"); enabled->setObjectName("remoteEnabled"); layout->addWidget(enabled);
     auto* form = new QFormLayout; layout->addLayout(form);
     auto* port = intSpin(1024, 65535); port->setObjectName("remotePort"); form->addRow("Network port", port);
-    port->setValue(remote_.running() ? remote_.port() : QSettings().value("remote/port", 48124).toInt());
+    port->setValue(remote_.running() ? remote_.port() : settings::remotePort());
     auto* links = new QTextEdit; links->setObjectName("remoteLinks"); links->setReadOnly(true); links->setMaximumHeight(96);
     links->setStyleSheet("font-family: 'Menlo', 'Consolas'; font-size: 14px;"); form->addRow("Open on the phone", links);
     auto* actions = new QHBoxLayout; layout->addLayout(actions);
@@ -2230,7 +2212,7 @@ void MainWindow::remoteSettings() {
             devices ? QString("%1 device%2 connected.").arg(devices).arg(devices == 1 ? "" : "s") : "Waiting for a phone to open the link.");
     };
     bool lastRunning = remote_.running();
-    int lastSavedPort = remote_.running() ? remote_.port() : QSettings().value("remote/port", 48124).toInt();
+    int lastSavedPort = remote_.running() ? remote_.port() : settings::remotePort();
     const auto refresh = [&] {
         QSignalBlocker block(enabled), blockPort(port);
         const bool nowRunning = remote_.running();
@@ -2239,7 +2221,7 @@ void MainWindow::remoteSettings() {
             port->setValue(remote_.port());
             lastSavedPort = remote_.port();
         } else {
-            const int persistedPort = QSettings().value("remote/port", 48124).toInt();
+            const int persistedPort = settings::remotePort();
             if (lastRunning || persistedPort != lastSavedPort) {
                 port->setValue(persistedPort);
                 lastSavedPort = persistedPort;

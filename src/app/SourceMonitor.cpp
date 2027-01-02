@@ -1,4 +1,5 @@
 #include "app/SourceMonitor.h"
+#include "app/Settings.h"
 #include "app/Controller.h"
 #include "app/MediaImages.h"
 #include "app/ProgramView.h"
@@ -200,7 +201,7 @@ void SourceMonitor::refreshRoutes() {
     const QSignalBlocker block(route_);
     const int selected = route_->count() ? route_->currentData().toInt() : 0;
     route_->clear();
-    const int channels = c_.device.running() ? int(c_.device.channels()) : QSettings().value("audio/channels", 2).toInt();
+    const int channels = c_.device.running() ? int(c_.device.channels()) : int(settings::audio().channels);
     for (int i = 0; i < std::clamp(channels, 1, 256); i += 2)
         route_->addItem(i + 1 < channels ? QString("Out %1 + %2").arg(i + 1).arg(i + 2) : QString("Out %1").arg(i + 1), i);
     route_->addItem("Muted", -1);

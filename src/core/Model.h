@@ -144,8 +144,7 @@ struct Clip {
     Frame end() const noexcept { return start + duration; }
     bool contains(Frame time) const noexcept { return time >= start && time < end(); }
 };
-enum class CueTiming { Arrival, Resume };
-using MidiTiming = CueTiming; // All outputs share the original MIDI timing.
+enum class CueTiming { Arrival, Resume }; // Shared by every output of a cue.
 struct HttpRequest {
     std::string method, url, body; // JSON text, sent as UTF-8 without reformatting.
     bool simpleAUHost = false; // A built-in Tune action follows this computer's connection.
@@ -181,11 +180,21 @@ struct Show {
     std::vector<Clip> clips;
     std::vector<Marker> markers;
     Frame duration = sampleRate * 60;
+    // Null when no clip or cue has this id.
+    Clip* clip(const std::string& id) { return find(clips, id); }
+    const Clip* clip(const std::string& id) const { return find(clips, id); }
+    Marker* marker(const std::string& id) { return find(markers, id); }
+    const Marker* marker(const std::string& id) const { return find(markers, id); }
     std::size_t httpCueCount() const {
         return std::count_if(markers.begin(), markers.end(), [](const Marker& m) { return !m.http.empty(); });
     }
     std::size_t oscCueCount() const {
         return std::count_if(markers.begin(), markers.end(), [](const Marker& m) { return m.hasOsc(); });
+    }
+private:
+    template <class Items> static auto find(Items& items, const std::string& id) -> decltype(items.data()) {
+        const auto it = std::find_if(items.begin(), items.end(), [&](const auto& item) { return item.id == id; });
+        return it == items.end() ? nullptr : &*it;
     }
 };
 }

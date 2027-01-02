@@ -892,14 +892,14 @@ private slots:
             Controller c;
             Project p = newProject();
             Marker hold; hold.id = "hold-1"; hold.name = "Hold"; hold.time = 0; hold.hold = true;
-            hold.timing = MidiTiming::Resume; hold.message = {0x90, 60, 100};
+            hold.timing = CueTiming::Resume; hold.message = {0x90, 60, 100};
             p.show.markers.push_back(hold);
             c.replace(std::move(p));
             c.transport.command({Action::Play});
             float buf[2]{};
             c.transport.render(buf, 1, 2);
             QCOMPARE(c.transport.state(), State::Held);
-            MidiEvent ev;
+            CueEvent ev;
             while (c.transport.takeMidi(ev)) {}
             // Ordinary queued Continue followed by StopAll must not publish resume MIDI,
             // while a queued Seek followed by StopAll preserves the seeked position.

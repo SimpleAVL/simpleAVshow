@@ -190,7 +190,7 @@ struct Input {
     // isCancelled/timeout interrupt FFmpeg's blocking open and stream probing (agent previews, imports).
     void open(const QString& path, Sharing sharing = Sharing::AllowReplace, const std::optional<detail::FileVersion>& expected = {},
               const std::function<bool()>& isCancelled = {}, std::chrono::milliseconds timeout = {}) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Media operation cancelled");
+        throwIfCancelled(isCancelled, "Media operation cancelled");
         // Set up before anything reads the file, so format detection is interruptible and within the deadline too.
         if (isCancelled || timeout.count() > 0) {
             interrupt = std::make_unique<InterruptState>();
@@ -689,7 +689,7 @@ std::shared_ptr<const AudioData> loadAudio(const QString& path, AudioPreparation
     return data;
 }
 std::shared_ptr<const AudioData> decodeAudio(const QString& path, AudioPreparation preparation, const std::function<bool()>& isCancelled) {
-    const auto cancelled = [&] { if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled"); };
+    const auto cancelled = [&] { throwIfCancelled(isCancelled, "Media load cancelled"); };
     cancelled();
     // The source is hashed before the decoder opens it: a replacement in between changes the stamp,
     // which saving the summary or publishing the cache checks, instead of filing the old decode
@@ -785,7 +785,7 @@ QStringList importableSuffixes() {
 }
 MediaAsset loadMedia(const QString& path, const std::function<bool()>& isCancelled) { return loadMedia(path, audioPreparation(), isCancelled); }
 MediaAsset loadMedia(const QString& path, AudioPreparation preparation, const std::function<bool()>& isCancelled) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled");
+    throwIfCancelled(isCancelled, "Media load cancelled");
     if (!QFileInfo(path).isFile()) throw std::runtime_error("Media file is missing: " + path.toStdString());
     MediaAsset asset;
     asset.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -821,7 +821,7 @@ MediaAsset loadMedia(const QString& path, AudioPreparation preparation, const st
         asset.audio = loadAudio(asset.path, preparation, isCancelled);
         if (!asset.video) asset.duration = seconds(asset.audio->length());
     }
-    if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled"); // Probing may have stopped early.
+    throwIfCancelled(isCancelled, "Media load cancelled"); // Probing may have stopped early.
     if (!asset.video && !asset.audio) throw std::runtime_error("File contains no supported audio, video, or still image");
     if (!std::isfinite(asset.duration) || asset.duration <= 0 || asset.duration > maxSeconds) throw std::runtime_error("Media needs a finite, representable duration");
     return asset;

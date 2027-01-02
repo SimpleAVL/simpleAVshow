@@ -62,7 +62,7 @@ la_int64_t seekBytes(archive* a, void* context, la_int64_t offset, int whence) {
     return file.pos();
 }
 void addFile(archive* writer, const QString& name, const QString& source, const std::function<bool()>& isCancelled) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
+    throwIfCancelled(isCancelled, "Package export cancelled");
     QFile input(source);
     if (!input.open(QIODevice::ReadOnly)) throw std::runtime_error("Cannot read media: " + source.toStdString() + ": " + input.errorString().toStdString());
     const auto size = input.size();
@@ -76,7 +76,7 @@ void addFile(archive* writer, const QString& name, const QString& source, const 
     QByteArray buffer(static_cast<int>(chunkSize), '\0');
     qint64 remaining = size;
     while (remaining > 0) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
+        throwIfCancelled(isCancelled, "Package export cancelled");
         const auto count = input.read(buffer.data(), std::min(remaining, chunkSize));
         if (count <= 0) throw std::runtime_error("Media could not be read completely: " + source.toStdString());
         qint64 written = 0;
@@ -109,7 +109,7 @@ template <class Write> void readEntry(archive* reader, const QString& name, qint
     qint64 remaining = size;
     QByteArray buffer(static_cast<int>(chunkSize), '\0');
     for (;;) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Package load cancelled");
+        throwIfCancelled(isCancelled, "Package load cancelled");
         const auto count = archive_read_data(reader, buffer.data(), static_cast<size_t>(buffer.size()));
         if (count < 0) checkArchive(reader, ARCHIVE_FATAL);
         if (count == 0) break;
@@ -183,7 +183,7 @@ bool isProjectPackage(const QString& path) { return path.endsWith(".savpack", Qt
 void writeProjectPackage(const Project& project, const QString& path,
                          const std::function<bool()>& isCancelled,
                          const QString& finalTargetPath) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
+    throwIfCancelled(isCancelled, "Package export cancelled");
     validate(project);
     QTemporaryDir staging(QDir::tempPath() + "/simpleavshow-export-XXXXXX");
     if (!staging.isValid()) throw std::runtime_error("Cannot create package staging directory");
@@ -200,7 +200,7 @@ void writeProjectPackage(const Project& project, const QString& path,
     const auto finalTarget = finalTargetPath.isEmpty() ? QString() : QFileInfo(finalTargetPath).absoluteFilePath();
     const auto finalCanonical = finalTargetPath.isEmpty() ? QString() : QFileInfo(finalTargetPath).canonicalFilePath();
     for (auto& asset : candidate.assets) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
+        throwIfCancelled(isCancelled, "Package export cancelled");
         const QFileInfo source(asset.path);
         const auto canonical = source.canonicalFilePath();
         if (!source.isFile() || canonical.isEmpty()) throw std::runtime_error("Media file is missing: " + asset.path.toStdString());
@@ -219,7 +219,7 @@ void writeProjectPackage(const Project& project, const QString& path,
     }
     const auto manifest = stagingDir.filePath("project.savshow");
     writeProject(candidate, manifest, true, showName(finalTargetPath.isEmpty() ? path : finalTargetPath));
-    if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
+    throwIfCancelled(isCancelled, "Package export cancelled");
     QSaveFile output(path);
     if (!output.open(QIODevice::WriteOnly)) throw std::runtime_error(output.errorString().toStdString());
     std::unique_ptr<archive, decltype(&archive_write_free)> writer(archive_write_new(), archive_write_free);
@@ -233,12 +233,12 @@ void writeProjectPackage(const Project& project, const QString& path,
     addFile(writer.get(), "project.savshow", manifest, isCancelled);
     for (auto it = sources.cbegin(); it != sources.cend(); ++it) addFile(writer.get(), it.key(), it.value(), isCancelled);
     checkArchive(writer.get(), archive_write_close(writer.get()));
-    if (isCancelled && isCancelled()) throw std::runtime_error("Package export cancelled");
+    throwIfCancelled(isCancelled, "Package export cancelled");
     if (!output.commit()) throw std::runtime_error(output.errorString().toStdString());
 }
 
 Project readProjectPackage(const QString& path, const std::function<bool()>& isCancelled) {
-    if (isCancelled && isCancelled()) throw std::runtime_error("Package load cancelled");
+    throwIfCancelled(isCancelled, "Package load cancelled");
     ReadContext input;
     input.file.setFileName(path);
     if (!input.file.open(QIODevice::ReadOnly)) throw std::runtime_error(input.file.errorString().toStdString());
@@ -252,7 +252,7 @@ Project readProjectPackage(const QString& path, const std::function<bool()>& isC
         auto reader = openPackage(input);
         archive_entry* entry = nullptr;
         for (;;) {
-            if (isCancelled && isCancelled()) throw std::runtime_error("Package load cancelled");
+            throwIfCancelled(isCancelled, "Package load cancelled");
             const auto result = archive_read_next_header(reader.get(), &entry);
             if (result == ARCHIVE_EOF) break;
             checkArchive(reader.get(), result);
@@ -303,7 +303,7 @@ Project readProjectPackage(const QString& path, const std::function<bool()>& isC
     auto reader = openPackage(input);
     archive_entry* entry = nullptr;
     for (;;) {
-        if (isCancelled && isCancelled()) throw std::runtime_error("Package load cancelled");
+        throwIfCancelled(isCancelled, "Package load cancelled");
         const auto result = archive_read_next_header(reader.get(), &entry);
         if (result == ARCHIVE_EOF) break;
         checkArchive(reader.get(), result);

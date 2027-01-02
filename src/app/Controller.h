@@ -123,9 +123,6 @@ public:
     // Side-effect-free composition at an arbitrary show time (safe during playback and Show mode).
     // Pre-decoded video frames keyed by clip ID may be supplied from a worker thread so the GUI thread stays non-blocking.
     static QImage composeProjectAt(const Project& project, Frame position, QSize maximum = QSize(), const QMap<std::string, QImage>* videoFrames = nullptr);
-    QImage composeAt(Frame position, QSize maximum = QSize(), const QMap<std::string, QImage>* videoFrames = nullptr) const {
-        return composeProjectAt(project, position, maximum, videoFrames);
-    }
     bool save(QString target, bool allowOverwrite = true);
     // Saving an opened package or generated media copies files; MainWindow runs that part on a worker.
     bool savingCopiesMedia() const;
@@ -172,7 +169,8 @@ private:
     std::shared_ptr<MediaCheck> mediaCheck_ = std::make_shared<MediaCheck>();
     QStringList missingNow_; // What the last media check during a show found missing.
     QString missingWarning_; // Its warning, kept with it.
-    QStringList lastMissingMedia(const QStringList& offline, const QStringList& needed) const;
+    // claimCheck: also reserves the next check, unless one is running, and tells whether the caller must start it.
+    QStringList lastMissingMedia(const QStringList& offline, const QStringList& needed, bool* claimCheck = nullptr) const;
     // Reads the latest result and, unless one is running, starts the next check, under one lock.
     QStringList lastMissingMediaAndCheck(const QStringList& offline, const QStringList& needed);
     static void startMediaCheck(const std::shared_ptr<MediaCheck>& check, const QStringList& needed, bool wait);
@@ -180,6 +178,7 @@ private:
     bool recoveringDrawn_ = false; // The last composed picture polled a recovering clip.
     QSet<QString> missingSeen_; // Files seen missing since the open video readers started; kept through Stop All.
     void promoteVideoWarning();
+    void forgetVideos(); // Closes every video reader and drops what was drawn and reported for them.
     // Closes a video reader on a thread of its own: its worker may be blocked reading a share.
     struct ClipVideoReader;
     static void closeVideo(std::unique_ptr<ClipVideoReader> reader);
@@ -229,7 +228,12 @@ private:
     std::uint64_t commandsPosted_ = 0, operatorStopSeq_ = 0;
     std::deque<PendingTransportCommand> pendingCommands_;
     std::pair<State, Frame> predictTransport(bool* hasPendingPlay = nullptr) const;
-    bool postTransportCommand(Command cmd);
+    bool postTransportCommand(Action action, CommandSource source, Frame position = 0);
+    void forgetCommands(); // Once the transport starts over, no earlier command counts.
+    // Playing, held, still sounding or paused by the operator: nothing may interrupt it.
+    bool showLive(State state) const;
+    void stepHistory(std::deque<Project>& from, std::deque<Project>& to);
+    void removeRecoveredAutosave();
     // False when preparing playback failed; see armFailed_. Without a position, arms at the effective one.
     bool arm(std::optional<Frame> position = std::nullopt);
     void armOrThrow(std::optional<Frame> position);
@@ -241,5 +245,6 @@ private:
     bool openAudio(RtAudio::Api api, unsigned id, QString name, unsigned channels, unsigned buffer);
     bool openMidi(int port);
     void midiConnected();
+    void audioConnected(); // Remembers the connection in use for the next time.
 };
 }

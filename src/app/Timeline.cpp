@@ -258,12 +258,11 @@ void Timeline::refresh() {
     lastTrackedIndex_ = selectedTrack;
     if (!c_.project.show.tracks.empty()) selectedTrackId_ = c_.project.show.tracks[selectedTrack].id;
     if (!selectedClip.isEmpty()) {
-        const auto it = std::find_if(c_.project.show.clips.begin(), c_.project.show.clips.end(),
-            [this](const Clip& clip) { return clip.id == selectedClip.toStdString(); });
-        if (it == c_.project.show.clips.end()) {
+        const auto* clip = c_.project.show.clip(selectedClip.toStdString());
+        if (!clip) {
             selectedClip.clear();
-        } else if (it->track >= 0 && static_cast<std::size_t>(it->track) < c_.project.show.tracks.size()) {
-            selectedTrack = it->track;
+        } else if (clip->track >= 0 && static_cast<std::size_t>(clip->track) < c_.project.show.tracks.size()) {
+            selectedTrack = clip->track;
             lastTrackedIndex_ = selectedTrack;
             selectedTrackId_ = c_.project.show.tracks[selectedTrack].id;
         }
@@ -313,7 +312,7 @@ int Timeline::clipAt(QPointF pos) const {
     return -1;
 }
 void Timeline::commitCurve(const std::string& id, int property, const Envelope& curve) {
-    c_.edit([=](Project& p) { for (auto& c : p.show.clips) if (c.id == id) *envelope(c, property) = curve; });
+    c_.edit([=](Project& p) { if (auto* clip = p.show.clip(id)) *envelope(*clip, property) = curve; });
 }
 void Timeline::resizeEvent(QResizeEvent* event) { QAbstractScrollArea::resizeEvent(event); refresh(); }
 double Timeline::xAt(Frame t) const { return header + seconds(t) * zoom_ - horizontalScrollBar()->value() * scrollScale_; }
@@ -336,13 +335,13 @@ Frame Timeline::snap(Frame time, const std::string& ignore, bool snapToPlayhead)
 QString Timeline::describe() const {
     // Screen readers announce the selection; the painted timeline has no child widgets to inspect.
     const auto& show = c_.project.show;
-    for (const auto& c : show.clips) if (c.id == selectedClip.toStdString()) {
-        const QString name = c.text.empty() ? c_.project.assets.value(QString::fromStdString(c.assetId)).name : QString::fromStdString(c.text).section('\n', 0, 0);
-        return QString("Clip %1 on %2, starts %3, length %4%5").arg(name, QString::fromStdString(show.tracks[c.track].name), timecode(c.start, c_.project.fps),
-            timecode(c.duration, c_.project.fps), c.link.empty() ? "" : ", linked");
+    if (const auto* c = show.clip(selectedClip.toStdString())) {
+        const QString name = clipName(c_.project, *c);
+        return QString("Clip %1 on %2, starts %3, length %4%5").arg(name, QString::fromStdString(show.tracks[c->track].name), timecode(c->start, c_.project.fps),
+            timecode(c->duration, c_.project.fps), c->link.empty() ? "" : ", linked");
     }
-    for (const auto& m : show.markers) if (m.id == selectedMarker.toStdString())
-        return QString("Cue %1 at %2, %3").arg(QString::fromStdString(m.name), timecode(m.time, c_.project.fps), cueSummary(m));
+    if (const auto* m = show.marker(selectedMarker.toStdString()))
+        return QString("Cue %1 at %2, %3").arg(QString::fromStdString(m->name), timecode(m->time, c_.project.fps), cueSummary(*m));
     if (selectedTrack >= 0 && static_cast<std::size_t>(selectedTrack) < show.tracks.size())
         return QString("Track %1 of %2: %3").arg(selectedTrack + 1).arg(show.tracks.size()).arg(QString::fromStdString(show.tracks[selectedTrack].name));
     return "Timeline";
@@ -370,7 +369,7 @@ void Timeline::keyPressEvent(QKeyEvent* event) {
     }
     case Qt::Key_Left: case Qt::Key_Right: {
         const bool forward = event->key() == Qt::Key_Right; Frame from = c_.position(); const Clip* best = nullptr;
-        for (const auto& c : show.clips) if (c.id == selectedClip.toStdString()) from = c.start;
+        if (const auto* selected = show.clip(selectedClip.toStdString())) from = selected->start;
         for (const auto& c : show.clips) {
             if (c.track != selectedTrack || c.id == selectedClip.toStdString()) continue;
             if (forward ? c.start >= from && (!best || c.start < best->start) : c.start <= from && (!best || c.start > best->start)) best = &c;
@@ -388,8 +387,8 @@ void Timeline::focusInEvent(QFocusEvent* event) { QAbstractScrollArea::focusInEv
 void Timeline::focusOutEvent(QFocusEvent* event) { QAbstractScrollArea::focusOutEvent(event); viewport()->update(); }
 void Timeline::selectClip(QString id) {
     selectedClip = std::move(id); selectedMarker.clear();
-    for (const auto& c : c_.project.show.clips) if (c.id == selectedClip.toStdString()) {
-        selectedTrack = c.track;
+    if (const auto* clip = c_.project.show.clip(selectedClip.toStdString())) {
+        selectedTrack = clip->track;
         lastTrackedIndex_ = selectedTrack;
         if (selectedTrack >= 0 && static_cast<std::size_t>(selectedTrack) < c_.project.show.tracks.size())
             selectedTrackId_ = c_.project.show.tracks[selectedTrack].id;
@@ -471,7 +470,7 @@ void Timeline::paintEvent(QPaintEvent* event) {
         // A thin top edge in the track color reads as the clip's kind without a heavy outline.
         if (!track.muted) { p.save(); p.setClipRect(rect.adjusted(0, 0, 0, -rect.height() + 3)); p.setPen(Qt::NoPen); p.setBrush(color); p.drawRoundedRect(rect.adjusted(.5, .5, -.5, -.5), 4, 4); p.restore(); }
         p.save(); p.setClipRect(rect.adjusted(2, 2, -2, -2));
-        QString name = clip.text.empty() ? c_.project.assets.value(QString::fromStdString(clip.assetId)).name : QString::fromStdString(clip.text).section('\n', 0, 0);
+        QString name = clipName(c_.project, clip);
         p.setPen(track.muted ? theme::muted : theme::text); QFont font = p.font(); font.setPixelSize(12); font.setWeight(QFont::DemiBold); p.setFont(font);
         p.drawText(rect.adjusted(9, 5, -10, -3), Qt::AlignTop | Qt::AlignLeft, (clip.loop ? "↻  " : "") + name + (clip.link.empty() ? "" : "  · linked"));
         if (clip.audio) {
@@ -672,7 +671,7 @@ void Timeline::mousePressEvent(QMouseEvent* event) {
             if (clip.start >= dragTime_) continue;
             if (clip.end() <= dragTime_) { moveLimit_ = std::max(moveLimit_, clip.end()); continue; }
             moveLimit_ = std::max(moveLimit_, clip.start + 1);
-            for (int i = 0; i < 6; ++i) for (const auto& k : envelope(clip, i)->points)
+            for (int i = 0; i < propertyCount; ++i) for (const auto& k : envelope(clip, i)->points)
                 if (clip.start + k.time < dragTime_) moveLimit_ = std::max(moveLimit_, clip.start + k.time + 1);
         }
         return;
@@ -860,7 +859,7 @@ void Timeline::mouseReleaseEvent(QMouseEvent*) {
         const auto markerId = dragMarkerId_; const Frame time = dragStart_;
         cancelDrag();
         c_.edit([=](Project& p) {
-            for (auto& m : p.show.markers) if (m.id == markerId) { m.time = time; break; }
+            if (auto* marker = p.show.marker(markerId)) marker->time = time;
         }); emit selectionChanged();
     }
     if (dragging_ && dragClip_ >= 0) {

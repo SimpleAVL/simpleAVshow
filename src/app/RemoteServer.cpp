@@ -1,4 +1,5 @@
 #include "app/RemoteServer.h"
+#include "app/Settings.h"
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QFile>
@@ -42,7 +43,7 @@ bool RemoteServer::start(quint16 port) {
     if (running()) return true;
     // Phones reach the computer through its network address, so this listens beyond loopback.
     if (!server_->listen(QHostAddress::AnyIPv4, port)) return false;
-    QSettings().setValue("remote/port", server_->serverPort());
+    settings::setRemotePort(server_->serverPort());
     c_.report("Phone remote enabled. Anyone with its link on this network can control playback.");
     emit stateChanged(); return true;
 }
@@ -54,7 +55,7 @@ void RemoteServer::stop() {
 bool RemoteServer::reconfigure(bool enable, quint16 targetPort, bool rotateKey, QString& error) {
     if (!enable) {
         const bool wasRunning = running();
-        if (targetPort >= 1024) QSettings().setValue("remote/port", targetPort);
+        if (targetPort >= 1024) settings::setRemotePort(targetPort);
         if (rotateKey) changeKey();
         if (wasRunning) { stop(); c_.report("Phone remote disabled."); }
         else if (targetPort >= 1024) emit stateChanged();
@@ -76,7 +77,7 @@ bool RemoteServer::reconfigure(bool enable, quint16 targetPort, bool rotateKey, 
     seen_.clear();
     server_ = std::move(replacement);
     connect(server_.get(), &QTcpServer::newConnection, this, &RemoteServer::acceptConnection);
-    QSettings().setValue("remote/port", server_->serverPort());
+    settings::setRemotePort(server_->serverPort());
     if (rotateKey) {
         key_ = newKey();
         QSettings().setValue("remote/key", key_);
@@ -112,11 +113,8 @@ int RemoteServer::clients() const {
     return static_cast<int>(std::count_if(seen_.cbegin(), seen_.cend(), [](const QElapsedTimer& t) { return !t.hasExpired(clientWindow); }));
 }
 QJsonArray RemoteServer::cueList() const {
-    std::vector<const Marker*> sorted;
-    for (const auto& marker : c_.project.show.markers) sorted.push_back(&marker);
-    std::stable_sort(sorted.begin(), sorted.end(), [](const Marker* a, const Marker* b) { return a->time < b->time; });
     QJsonArray result;
-    for (const auto* m : sorted)
+    for (const auto* m : cuesInOrder(c_.project.show))
         result.append(QJsonObject{{"id", QString::fromStdString(m->id)}, {"name", QString::fromStdString(m->name)}, {"hold", m->hold},
             {"midi", !m->message.empty()}, {"http", !m->http.empty()}, {"osc", m->hasOsc()},
             {"clock", timecode(m->time, c_.project.fps)}, {"seconds", seconds(m->time)}});
@@ -153,7 +151,7 @@ QJsonObject RemoteServer::timeline() const {
         tracks.append(QJsonObject{{"name", QString::fromStdString(track.name)}, {"kind", track.visual ? "picture" : track.async ? "async" : "audio"}, {"muted", track.muted}});
     for (const auto& clip : show.clips) {
         QJsonObject item{{"track", clip.track}, {"start", seconds(clip.start)}, {"length", seconds(clip.duration)}, {"loop", clip.loop},
-            {"name", clip.text.empty() ? c_.project.assets.value(QString::fromStdString(clip.assetId)).name : QString::fromStdString(clip.text).section('\n', 0, 0)}};
+            {"name", clipName(c_.project, clip)}};
         if (clip.audio) item.insert("levels", waveform(clip));
         clips.append(item);
     }
@@ -205,10 +203,9 @@ bool RemoteServer::run(const QString& action, const QString& cue, bool confirmed
     if (action == "cue" || action == "start" || action == "seek") {
         Frame target = 0; QString name = "the start";
         if (action == "cue") {
-            const auto& markers = c_.project.show.markers;
-            const auto it = std::find_if(markers.begin(), markers.end(), [id = cue.toStdString()](const Marker& m) { return m.id == id; });
-            if (it == markers.end()) { c_.report("That cue no longer exists"); return false; }
-            target = it->time; name = QString::fromStdString(it->name);
+            const auto* marker = c_.project.show.marker(cue.toStdString());
+            if (!marker) { c_.report("That cue no longer exists"); return false; }
+            target = marker->time; name = QString::fromStdString(marker->name);
         } else if (action == "seek") {
             target = frames(std::clamp(at, 0., seconds(c_.project.show.duration))); name = timecode(target, c_.project.fps);
         }

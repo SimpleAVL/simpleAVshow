@@ -48,6 +48,12 @@ QString showName(const QString& path);
 // The manifest still carries the name as its title, by default taken from path, because versions up to 1.5
 // need one to open the show. Reading ignores it.
 void writeProject(const Project& project, const QString& path, bool allowOverwrite = true, const QString& name = {});
+// Whether both paths name one file, following links to files that exist.
+bool sameFile(const QString& a, const QString& b);
+// Where a show opened or saved at path really is, when path is a symbolic link to it. Opening ignores a link
+// to anything but a show; saving throws, so that it never replaces another kind of file.
+QString openTarget(const QString& path);
+QString saveTarget(const QString& path);
 bool isProjectPackage(const QString& path);
 Project readProjectPackage(const QString& path, const std::function<bool()>& isCancelled = {});
 void writeProjectPackage(const Project& project, const QString& path,
@@ -87,6 +93,8 @@ enum class RippleMode { Cut, Move };
 // Positive delta opens space at 'at'. Negative delta removes [at, at - delta).
 // Apply to a working copy. A right-edge trim also extends the chosen clip and its link on insertion.
 void rippleTime(Project& project, Frame at, Frame delta, RippleMode mode = RippleMode::Cut, const std::string& trimId = {});
+// Clip properties with automation, by index: volume, balance, horizontal and vertical position, size, opacity.
+inline constexpr int propertyCount = 6;
 Envelope* envelope(Clip& clip, int property);
 // Sets a clip's timing; a left trim (start and offset moving together) shifts its automation.
 void retime(Clip& clip, Frame start, Frame duration, Frame offset);
@@ -108,6 +116,14 @@ void moveTrack(Show& show, int from, int to);
 int trackIndex(const Show& show, const std::string& id);
 // Removes a track and its clips. Linked partners on other tracks stay, unlinked once they are alone.
 void deleteTrack(Show& show, int index);
+// What the timeline and the phone remote call a clip: its media, or the first line of its text.
+QString clipName(const Project& project, const Clip& clip);
+// The media a clip plays; null for a text clip, or when the show no longer has it.
+const MediaAsset* clipAsset(const Project& project, const Clip& clip);
+// Cues by time; cues at the same time keep their order in the show.
+std::vector<const Marker*> cuesInOrder(const Show& show);
+// Removes a clip and its linked partners. False when there is no such clip.
+bool deleteLinked(Project& project, const std::string& id);
 // The clip followed by its linked partners.
 std::vector<std::string> linkedClips(const Project& project, const std::string& id);
 // Splits a clip and any linked partner at timeline frame time, preserving automation across the cut.

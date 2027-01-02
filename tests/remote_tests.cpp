@@ -137,8 +137,8 @@ private slots:
         QCOMPARE(http(server, base + "/cues", "POST", "{}").status, 405);
         auto project = demoProject();
         // Stored out of order; listed in show order.
-        project.show.markers = {{"c", "Third", frames(30), true, MidiTiming::Arrival, {}},
-            {"a", "First", frames(10), false, MidiTiming::Arrival, {0xC0, 4}}, {"b", "Second", frames(20), true, MidiTiming::Arrival, {}}};
+        project.show.markers = {{"c", "Third", frames(30), true, CueTiming::Arrival, {}},
+            {"a", "First", frames(10), false, CueTiming::Arrival, {0xC0, 4}}, {"b", "Second", frames(20), true, CueTiming::Arrival, {}}};
         c.replace(project);
         const auto list = http(server, base + "/cues").json(); const auto cues = list["cues"].toArray();
         QCOMPARE(cues.size(), 3);

@@ -1,4 +1,5 @@
 #include "app/McpServer.h"
+#include "app/Settings.h"
 #include "app/FilePublish.h"
 #include "app/Relink.h"
 #include <QNetworkInterface>
@@ -29,14 +30,6 @@ namespace {
 constexpr qsizetype maxBody = 2 * 1024 * 1024;
 const QStringList versions{"2025-11-25", "2025-06-18", "2025-03-26"};
 [[noreturn]] void fail(const QString& message) { throw std::runtime_error(message.toStdString()); }
-
-bool sameLocalPath(const QString& a, const QString& b) {
-    if (a.isEmpty() || b.isEmpty()) return false;
-    const QFileInfo ia(a), ib(b);
-    const QString ca = ia.canonicalFilePath(), cb = ib.canonicalFilePath();
-    if (!ca.isEmpty() && !cb.isEmpty()) return ca == cb;
-    return QDir::cleanPath(ia.absoluteFilePath()) == QDir::cleanPath(ib.absoluteFilePath());
-}
 
 bool isValidJsonRpcId(const QJsonValue& v) {
     if (v.isString()) return true;
@@ -274,9 +267,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
         if (kind == "delete_clip" || kind == "delete_marker" || kind == "delete_track" || kind == "delete_asset") {
             if (op.contains("fields")) fail("Delete operations do not accept fields");
             if (kind == "delete_clip") {
-                if (std::none_of(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.id == id.toStdString(); })) fail("Unknown clip ID");
-                const auto ids = linkedClips(p, id.toStdString());
-                std::erase_if(p.show.clips, [&](const Clip& c) { return std::find(ids.begin(), ids.end(), c.id) != ids.end(); });
+                if (!deleteLinked(p, id.toStdString())) fail("Unknown clip ID");
             } else if (kind == "delete_marker") {
                 if (!std::erase_if(p.show.markers, [&](const Marker& m) { return m.id == id.toStdString(); })) fail("Unknown marker ID");
             } else if (kind == "delete_track") {
@@ -589,22 +580,20 @@ QJsonObject McpServer::snapshot() const {
             {"redo_steps", static_cast<int>(c_.redoCount())}, {"status", c_.status}}}};
 }
 QJsonObject McpServer::environmentReport() const {
-    QSettings settings;
+    const auto saved = settings::audio();
     const bool safeToProbe = c_.canEdit(false);
 
     // Audio
-    const auto savedApi = static_cast<RtAudio::Api>(settings.value("audio/api", static_cast<int>(RtAudio::UNSPECIFIED)).toInt());
-    const QString savedDevice = settings.value("audio/device").toString();
     QJsonObject audio{
         {"running", c_.device.running()},
         {"active_device", c_.audioName},
         {"active_channels", static_cast<int>(c_.device.channels())},
         {"active_buffer", static_cast<int>(c_.device.bufferFrames())},
         {"routes_valid", c_.routesValid()},
-        {"remembered_api_id", static_cast<int>(savedApi)},
-        {"remembered_device", savedDevice},
-        {"remembered_channels", settings.value("audio/channels", 2).toInt()},
-        {"remembered_buffer", settings.value("audio/buffer", 512).toInt()},
+        {"remembered_api_id", static_cast<int>(saved.api)},
+        {"remembered_device", saved.device},
+        {"remembered_channels", static_cast<int>(saved.channels)},
+        {"remembered_buffer", static_cast<int>(saved.buffer)},
         {"underruns", static_cast<int>(c_.device.underruns())},
         {"clipped", c_.transport.clipped()},
         {"buffer_waits", static_cast<int>(c_.transport.bufferWaits())},
@@ -621,14 +610,13 @@ QJsonObject McpServer::environmentReport() const {
     QJsonArray apiList;
     for (const auto& [id, name] : c_.device.apis()) {
         apiList.append(QJsonObject{{"id", static_cast<int>(id)}, {"name", name}});
-        if (id == savedApi) audio.insert("remembered_api", name);
+        if (id == saved.api) audio.insert("remembered_api", name);
     }
     audio.insert("apis", apiList);
     if (safeToProbe) {
         QJsonArray devList;
         try {
-            const auto probeApi = savedDevice.isEmpty() ? RtAudio::UNSPECIFIED : savedApi;
-            for (const auto& d : c_.device.devices(probeApi))
+            for (const auto& d : c_.device.devices(saved.lookupApi()))
                 devList.append(QJsonObject{{"id", static_cast<int>(d.id)}, {"name", d.name}, {"channels", static_cast<int>(d.channels)}, {"is_default", d.isDefault}});
         } catch (const std::exception& e) {
             audio.insert("probe_error", QString::fromUtf8(e.what()));
@@ -641,7 +629,7 @@ QJsonObject McpServer::environmentReport() const {
         {"needs_midi", c_.needsMidi()},
         {"connected", c_.midi.connected()},
         {"active_port", c_.midi.name()},
-        {"remembered_port", settings.value("midi/port").toString()},
+        {"remembered_port", settings::midiPort()},
         {"probed", safeToProbe}
     };
     if (safeToProbe) {
@@ -660,7 +648,7 @@ QJsonObject McpServer::environmentReport() const {
         for (int i = 0; i < list.size(); ++i)
             screens.append(QJsonObject{{"index", i}, {"name", list[i]->name()},
                 {"width", list[i]->size().width()}, {"height", list[i]->size().height()}});
-        displays = {{"screens", screens}, {"remembered_screen", settings.value("display/screen").toString()}, {"output_open", false}};
+        displays = {{"screens", screens}, {"remembered_screen", settings::outputScreen()}, {"output_open", false}};
     }
 
     // Phone remote: never expose persistent keyed remote URLs over MCP.
@@ -806,8 +794,8 @@ void McpServer::renderPreviewAsync(const QJsonObject& arguments, std::shared_ptr
                 if (!clip.text.empty()) {
                     hasActiveText = true;
                 } else {
-                    const auto asset = projectSnapshot.assets.constFind(QString::fromStdString(clip.assetId));
-                    if (asset != projectSnapshot.assets.cend() && asset->video && !asset->offline) {
+                    const auto* asset = clipAsset(projectSnapshot, clip);
+                    if (asset && asset->video && !asset->offline) {
                         const Frame cursor = liveCursor && track.async ? c_.transport.asyncSource(index) : Transport::dormantSource;
                         const auto sample = videoSampleAt(clip, *asset, local, cursor);
                         uniqueVideoKeys.emplace(asset->path, sample.time);
@@ -1272,17 +1260,13 @@ QJsonObject McpServer::seekAndSelectTool(const QJsonObject& a, const QString& be
     if (a.contains("clip_id")) {
         if (!a["clip_id"].isString()) fail("clip_id must be a string");
         clipId = a["clip_id"].toString();
-        if (!clipId.isEmpty() && std::none_of(c_.project.show.clips.begin(), c_.project.show.clips.end(),
-                [&](const Clip& c) { return c.id == clipId.toStdString(); }))
-            fail("Unknown clip ID");
+        if (!clipId.isEmpty() && !c_.project.show.clip(clipId.toStdString())) fail("Unknown clip ID");
     }
     QString markerId;
     if (a.contains("marker_id")) {
         if (!a["marker_id"].isString()) fail("marker_id must be a string");
         markerId = a["marker_id"].toString();
-        if (!markerId.isEmpty() && std::none_of(c_.project.show.markers.begin(), c_.project.show.markers.end(),
-                [&](const Marker& m) { return m.id == markerId.toStdString(); }))
-            fail("Unknown marker ID");
+        if (!markerId.isEmpty() && !c_.project.show.marker(markerId.toStdString())) fail("Unknown marker ID");
     }
     if (targetTime && !c_.seek(*targetTime, src)) fail(c_.status);
     if (host_.selectItem && (track >= 0 || !clipId.isEmpty() || !markerId.isEmpty()))
@@ -1311,9 +1295,8 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
         const auto cfg = a["audio"].toObject();
         knownFields(cfg, {{"api", {}}, {"device", {}}, {"channels", {}}, {"buffer", {}}});
         if (cfg.isEmpty()) fail("audio must specify at least one setting");
-        QSettings settings;
-        const RtAudio::Api rememberedApi = static_cast<RtAudio::Api>(settings.value("audio/api", static_cast<int>(RtAudio::UNSPECIFIED)).toInt());
-        RtAudio::Api api = c_.audioConfigured() ? c_.activeAudioApi() : rememberedApi;
+        const auto saved = settings::audio();
+        RtAudio::Api api = c_.audioConfigured() ? c_.activeAudioApi() : saved.api;
         const RtAudio::Api initialApi = api;
         if (cfg.contains("api")) {
             if (!cfg["api"].isString()) fail("audio.api must be a string");
@@ -1340,7 +1323,7 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
                 ? QString()
                 : (c_.audioConfigured() && api == c_.activeAudioApi() && !c_.audioName.isEmpty()
                     ? c_.audioName
-                    : (rememberedApi == RtAudio::UNSPECIFIED || api == rememberedApi ? settings.value("audio/device").toString() : QString()));
+                    : (saved.api == RtAudio::UNSPECIFIED || api == saved.api ? saved.device : QString()));
         if (lookupName.isEmpty()) {
             chosen = playbackDevice(devices, {});
         } else {
@@ -1358,7 +1341,7 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
             else if (!wantedDevice.isEmpty()) fail("Audio device not found: " + wantedDevice);
         }
         if (!chosen) fail("No available audio output device found");
-        unsigned channels = settings.value("audio/channels", 2).toUInt();
+        unsigned channels = saved.channels;
         if (cfg.contains("channels")) {
             const auto v = cfg["channels"];
             if (!v.isDouble() || !std::isfinite(v.toDouble()) || std::floor(v.toDouble()) != v.toDouble() || v.toDouble() < 1 || v.toDouble() > 256)
@@ -1367,7 +1350,7 @@ QJsonObject McpServer::configureOutputsTool(const QJsonObject& a, const QString&
         }
         if (channels < 1 || channels > chosen->channels)
             fail(QString("Requested %1 channels, but %2 provides %3 outputs").arg(channels).arg(chosen->name).arg(chosen->channels));
-        unsigned buffer = settings.value("audio/buffer", 512).toUInt();
+        unsigned buffer = saved.buffer;
         if (cfg.contains("buffer")) {
             const auto v = cfg["buffer"];
             if (!v.isDouble() || !std::isfinite(v.toDouble()) || std::floor(v.toDouble()) != v.toDouble() || v.toDouble() < 32 || v.toDouble() > 8192)
@@ -1559,27 +1542,21 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
         if (!target.endsWith(".savshow", Qt::CaseInsensitive)) target += ".savshow";
         // Ordinary `save` may update the current project file; `save_as` (or saving to a different path)
         // requires explicit `overwrite: true` and publishes atomically without replacement by default.
-        const bool allowOverwrite = overwrite || (action == "save" && !c_.path.isEmpty() && sameLocalPath(target, c_.path));
+        const bool allowOverwrite = overwrite || (action == "save" && !c_.path.isEmpty() && sameFile(target, c_.path));
         if (allowOverwrite) {
             // When saving through a symlink to an existing show, resolve to the canonical manifest path so
             // relative media paths and sibling .media staging match the actual manifest directory, while
             // refusing to follow a symlink onto a non-.savshow file or a referenced media asset.
-            const QFileInfo targetInfo(target);
-            if (targetInfo.isSymLink() && !targetInfo.canonicalFilePath().isEmpty()) {
-                const QString canonical = targetInfo.canonicalFilePath();
-                if (!canonical.endsWith(".savshow", Qt::CaseInsensitive))
-                    fail("Refusing to overwrite symlink target that is not a .savshow file");
-                target = canonical;
-            }
+            target = saveTarget(target);
             for (const auto& asset : c_.project.assets) {
-                if (!asset.path.isEmpty() && sameLocalPath(asset.path, target))
+                if (sameFile(asset.path, target))
                     fail("Cannot overwrite a media file referenced by this show");
             }
         } else {
             if (QFileInfo::exists(target) || QFileInfo(target).isSymLink())
                 fail("Destination file already exists; pass overwrite: true to replace it");
             const QString targetAutosave = target + ".autosave";
-            if ((c_.path.isEmpty() || !sameLocalPath(target, c_.path)) &&
+            if ((c_.path.isEmpty() || !sameFile(target, c_.path)) &&
                 (QFileInfo::exists(targetAutosave) || QFileInfo(targetAutosave).isSymLink()))
                 fail("Destination recovery file (.autosave) already exists; pass overwrite: true to replace it");
         }
@@ -1660,7 +1637,7 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
         if (overwrite && QFileInfo::exists(path) && !QFileInfo(path).isWritable())
             fail("Destination package is read-only");
         for (const auto& asset : c_.project.assets) {
-            if (!asset.path.isEmpty() && sameLocalPath(asset.path, path))
+            if (sameFile(asset.path, path))
                 fail("Cannot overwrite a media file referenced by this show");
         }
         const quint64 expectedRev = revision_;
@@ -1724,13 +1701,7 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
                     (!QFileInfo(untitled).canonicalFilePath().isEmpty() &&
                      QFileInfo(path).canonicalFilePath() == QFileInfo(untitled).canonicalFilePath());
                 targetPath = isUntitled ? QString() : path.chopped(QString(".autosave").size());
-            } else {
-                const QFileInfo openFi(path);
-                targetPath = (openFi.isSymLink() && !openFi.canonicalFilePath().isEmpty() &&
-                              openFi.canonicalFilePath().endsWith(".savshow", Qt::CaseInsensitive))
-                    ? openFi.canonicalFilePath()
-                    : path;
-            }
+            } else targetPath = openTarget(path);
         }
         const quint64 expectedRev = revision_;
         const quint64 lease = c_.acquireBusy();
@@ -1754,12 +1725,6 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
                         {"revision", static_cast<double>(revision_)}}, true));
                     return;
                 }
-                const auto sameFile = [](const QString& a, const QString& b) {
-                    if (a.isEmpty() || b.isEmpty()) return false;
-                    const QFileInfo ia(a), ib(b);
-                    if (ia.exists() && ib.exists() && ia.canonicalFilePath() == ib.canonicalFilePath()) return true;
-                    return QDir::cleanPath(ia.absoluteFilePath()) == QDir::cleanPath(ib.absoluteFilePath());
-                };
                 if (c_.dirty && discard) {
                     const QString currentAuto = c_.autosavePath();
                     const QString currentRecovered = c_.recoveredAutosavePath();
