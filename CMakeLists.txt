@@ -81,7 +81,9 @@ if(SAV_BUILD_APP)
   add_library(sav_desktop
     src/app/Project.cpp src/app/ProjectPackage.cpp src/app/FilePublish.cpp src/app/Relink.cpp
     src/app/Controller.cpp src/app/ControllerMedia.cpp src/app/ControllerOutputs.cpp src/app/ControllerPicture.cpp src/app/ClipVideoReader.cpp
-    src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
+    src/app/Timeline.cpp src/app/ProgramView.cpp src/app/Inspector.cpp
+    src/app/MainWindow.cpp src/app/MainWindowLayout.cpp src/app/MainWindowEdits.cpp src/app/MainWindowFiles.cpp
+    src/app/MainWindowOutputs.cpp src/app/MainWindowDialogs.cpp
     src/app/MediaPool.cpp src/app/MediaImages.cpp src/app/SourceMonitor.cpp
     src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp
     src/app/Osc.cpp src/app/OscOutput.cpp src/app/OscCueEditor.cpp

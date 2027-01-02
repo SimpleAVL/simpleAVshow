@@ -10,20 +10,15 @@
 #include <QPointer>
 #include <functional>
 #include <optional>
-#include <set>
 #include <type_traits>
 
-class QListWidget; class QLabel; class QPushButton; class QToolButton; class QComboBox; class QDoubleSpinBox;
-class QSpinBox; class QLineEdit; class QCheckBox; class QTextEdit; class QTableWidget;
-class QDialog; class QStackedWidget; class QGroupBox; class QScrollArea; class QAction; class QSplitter; class QScreen;
+class QListWidget; class QLabel; class QPushButton; class QDialog; class QStackedWidget; class QAction; class QSplitter; class QScreen;
 
 namespace sav {
 class AgentChatPanel;
 class MediaPool;
 class SourceMonitor;
-class MidiMessageEditor;
-class HttpCueEditor;
-class OscCueEditor;
+class Inspector;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -70,40 +65,17 @@ private:
     QAction* updateAction_ = nullptr;
     QMenu* recentMenu_ = nullptr;
     QAction *addPictureTrack_ = nullptr, *addAudioTrack_ = nullptr, *moveTrackUp_ = nullptr, *moveTrackDown_ = nullptr, *deleteTrack_ = nullptr;
-    QPushButton* deleteTrackButton_ = nullptr;
     QString recentRecorded_;
     void addRecentProject(const QString& path);
     void rebuildRecentMenu();
     QAction* agentChatAction_ = nullptr;
     AgentChatPanel* agentChat_ = nullptr;
     QSplitter* workspaceSplit_ = nullptr;
-    QStackedWidget* inspector_ = nullptr;
-    QScrollArea* inspectorScroll_ = nullptr;
-    QLineEdit *trackName_ = nullptr, *markerName_ = nullptr;
-    QDoubleSpinBox *trackGain_ = nullptr, *trackPan_ = nullptr, *clipStart_ = nullptr, *clipDuration_ = nullptr, *clipOffset_ = nullptr, *clipCrossfadeLength_ = nullptr,
-        *clipGain_ = nullptr, *clipPan_ = nullptr, *clipX_ = nullptr, *clipY_ = nullptr, *clipScale_ = nullptr, *clipOpacity_ = nullptr, *markerTime_ = nullptr;
-    QSpinBox *trackLeft_ = nullptr, *trackRight_ = nullptr;
-    QCheckBox *trackMute_ = nullptr, *trackAsync_ = nullptr, *clipLoop_ = nullptr, *clipCrossfade_ = nullptr, *markerHold_ = nullptr;
-    QComboBox *curveProperty_ = nullptr, *cueTiming_ = nullptr, *trackRouting_ = nullptr;
-    unsigned routingChannels_ = 0;
-    MidiMessageEditor* midiEditor_ = nullptr;
-    HttpCueEditor* httpEditor_ = nullptr;
-    OscCueEditor* oscEditor_ = nullptr;
-    QPushButton* midiTest_ = nullptr;
-    QLabel* midiDestination_ = nullptr;
-    QLabel* inspectorTitle_ = nullptr;
-    QTextEdit* clipText_ = nullptr;
-    QTableWidget* curveTable_ = nullptr;
-    QGroupBox *audioTransform_ = nullptr, *videoTransform_ = nullptr, *trackAudio_ = nullptr;
-    bool refreshing_ = false, outputLost_ = false, inspectorDirty_ = false, openingOutput_ = false, outputWasNonEditor_ = false;
-    // Fields changed since the inspector last showed the model; automatic commits apply only these.
-    std::set<QWidget*> touched_;
+    Inspector* inspector_ = nullptr;
+    bool outputLost_ = false, openingOutput_ = false, outputWasNonEditor_ = false;
     std::optional<Clip> clipboard_;
     bool clipboardVisual_ = false;
     QElapsedTimer escape_;
-    bool use(QWidget* field) const { return touched_.contains(field); }
-    std::string inspectedClip_, inspectedMarker_;
-    int inspectedTrack_ = -1;
     QPointer<QScreen> outputTargetScreen_;
     QVector<QPointer<QScreen>> outputTwinScreens_;
     QMetaObject::Connection outputScreenConn_;
@@ -113,21 +85,19 @@ private:
         bool operator==(const ScreenIdentity&) const = default;
     };
     ScreenIdentity outputScreen_; // Starts with only the remembered name.
-    void buildInspector();
+    // The constructor's parts, from top to bottom.
+    McpHost mcpHost();
+    void buildMenus();
+    QWidget* buildTopBar();
+    QWidget* buildLibrary();
+    QWidget* buildMonitors();
+    QWidget* buildTimelinePane();
+    QWidget* buildTransportBar();
     void refresh();
     void showSource(const QString& id = {});
     void updatePlayback();
-    void updateRoutingPresets();
-    void updateInspector();
-    void updateCurve();
-    void addCurveRow(const Keyframe& point);
-    void applyTrack();
-    void applyClip();
-    void applyMarker();
-    void commitInspector();
-    void fieldEdited(QWidget* field);
-    void autoApply(QWidget* field);
-    void applyCurve();
+    // Follows the timeline selection in the inspector, the track commands and the cue list.
+    void showSelection();
     void importMedia();
     void importPaths(const QStringList& paths);
     void splitClip();
