@@ -396,7 +396,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
         c_.undo();
         undoingAgent_ = false;
         if (c_.projectRevision() != before)
-            appendEntry({ChatEntry::Kind::System, {}, {}, {}, "Reverted last agent edit (Undo).", {}, {}});
+            appendSystem("Reverted last agent edit (Undo).");
         updateControls();
     });
     connect(allowEditing_, &QCheckBox::toggled, this, [this](bool on) {
@@ -414,16 +414,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
         if (st == AcpState::Ready && !savedSettingsToApply_.isEmpty() && !acp_.configChangePending()) applyNextSavedSetting();
         if (st == AcpState::Disconnected || st == AcpState::Error) {
             clearPermissionCards();
-            if (!connecting_ && !chatMcpToken_.isEmpty()) {
-                mcp_.revokeChatToken(chatMcpToken_);
-                chatMcpToken_.clear();
-            }
-        }
-        // If an unexpected exit or protocol error ends a chat-owned session, revoke its auto-started MCP server
-        // unless the operator also shared or connected external MCP clients to it.
-        if (!connecting_ && (st == AcpState::Disconnected || st == AcpState::Error) && autoStartedMcp_ && mcp_.running()) {
-            autoStartedMcp_ = false;
-            if (!mcp_.externallyShared()) mcp_.stop();
+            if (!connecting_) releaseMcp();
         }
         updateControls();
     });
@@ -434,8 +425,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
         savedSettingsToApply_ = {"model", "thought_level", "mode"};
         applyNextSavedSetting();
         const QString transport = acp_.usedHttpMcp() ? "HTTP MCP" : "stdio MCP bridge";
-        appendEntry({ChatEntry::Kind::System, {}, {}, {},
-            QString("Connected to %1 (%2 · %3).").arg(name, transport, mcp_.editingEnabled() ? "editing enabled" : "read only"), {}, {}});
+        appendSystem(QString("Connected to %1 (%2 · %3).").arg(name, transport, mcp_.editingEnabled() ? "editing enabled" : "read only"));
         updateControls();
         // Never steal keyboard focus from the timeline/show controls if the operator clicked away while connecting.
         if (!c_.showMode && isVisible() && QApplication::focusWidget() && isAncestorOf(QApplication::focusWidget()))
@@ -486,7 +476,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     connect(&acp_, &AcpClient::permissionRequested, this, &AgentChatPanel::addPermissionCard);
     connect(&acp_, &AcpClient::promptFinished, this, [this](const QString& reason) {
         clearPermissionCards();
-        if (reason == "cancelled") appendEntry({ChatEntry::Kind::System, {}, {}, {}, "Turn cancelled.", {}, {}});
+        if (reason == "cancelled") appendSystem("Turn cancelled.");
         updateControls();
         scheduleRender();
     });
@@ -503,7 +493,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
     });
     connect(&acp_, &AcpClient::errorOccurred, this, [this](const QString& message) {
         clearPermissionCards();
-        appendEntry({ChatEntry::Kind::Error, {}, {}, {}, message, {}, {}});
+        appendError(message);
         updateControls();
     });
 
@@ -515,7 +505,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
             chatMcpToken_.clear();
             clearPermissionCards();
             acp_.disconnectFromAgent();
-            appendEntry({ChatEntry::Kind::System, {}, {}, {}, "Disconnected because the local MCP server was stopped.", {}, {}});
+            appendSystem("Disconnected because the local MCP server was stopped.");
         }
         updateControls();
     });
@@ -536,7 +526,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
             agentUndoCount_ = 0;
             preChangeAgentUndoCount_ = 0;
         }
-        appendEntry({ChatEntry::Kind::System, {}, {}, {}, summary, {}, {}});
+        appendSystem(summary);
         updateControls();
     });
     connect(&c_, &Controller::changed, this, [this] {
@@ -561,7 +551,7 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
                 }
             }
             clearPermissionCards();
-            appendEntry({ChatEntry::Kind::System, {}, {}, {}, "Cancelled pending permission requests because Show mode became active.", {}, {}});
+            appendSystem("Cancelled pending permission requests because Show mode became active.");
         } else if (!c_.showMode) {
             if (renderPending_) scheduleRender();
             if (logsPending_ && !logsTimer_.isActive()) logsTimer_.start();
@@ -597,6 +587,12 @@ void AgentChatPanel::shutdown() {
     c_.disconnect(this);
     clearPermissionCards();
     acp_.disconnectFromAgent();
+    releaseMcp();
+}
+
+// Ends the chat's access to the show, and the MCP server it started unless the operator also shared it or
+// external MCP clients connected to it.
+void AgentChatPanel::releaseMcp() {
     if (!chatMcpToken_.isEmpty()) {
         mcp_.revokeChatToken(chatMcpToken_);
         chatMcpToken_.clear();
@@ -605,6 +601,14 @@ void AgentChatPanel::shutdown() {
         autoStartedMcp_ = false;
         if (!mcp_.externallyShared()) mcp_.stop();
     }
+}
+
+// Issue a dedicated, revocable chat session token so Disconnect / New immediately revokes this
+// chat session's MCP access without disrupting any externally configured MCP clients.
+AcpMcpConfig AgentChatPanel::newMcpAccess() {
+    if (!chatMcpToken_.isEmpty()) mcp_.revokeChatToken(chatMcpToken_);
+    chatMcpToken_ = mcp_.issueChatToken();
+    return {"simpleavshow", mcp_.endpoint(), chatMcpToken_, QCoreApplication::applicationFilePath()};
 }
 
 void AgentChatPanel::focusPrompt() {
@@ -781,15 +785,8 @@ void AgentChatPanel::toggleConnection() {
     if (acp_.state() == AcpState::Connecting || acp_.state() == AcpState::Ready || acp_.state() == AcpState::Prompting) {
         clearPermissionCards();
         acp_.disconnectFromAgent();
-        if (!chatMcpToken_.isEmpty()) {
-            mcp_.revokeChatToken(chatMcpToken_);
-            chatMcpToken_.clear();
-        }
-        if (autoStartedMcp_ && mcp_.running()) {
-            autoStartedMcp_ = false;
-            if (!mcp_.externallyShared()) mcp_.stop();
-        }
-        appendEntry({ChatEntry::Kind::System, {}, {}, {}, "Disconnected.", {}, {}});
+        releaseMcp();
+        appendSystem("Disconnected.");
         updateControls();
         return;
     }
@@ -805,9 +802,8 @@ void AgentChatPanel::toggleConnection() {
         QSettings().setValue("agent/customCommand", cmd);
         const QStringList parts = splitCommandLine(cmd);
         if (parts.isEmpty()) {
-            appendEntry({ChatEntry::Kind::Error, {}, {}, {},
-                cmd.isEmpty() ? QString("Enter an ACP command first (for example: opencode acp).")
-                              : QString("Invalid ACP command (check for unclosed quotes)."), {}, {}});
+            appendError(cmd.isEmpty() ? QString("Enter an ACP command first (for example: opencode acp).")
+                              : QString("Invalid ACP command (check for unclosed quotes)."));
             return;
         }
         program = parts.front();
@@ -817,15 +813,14 @@ void AgentChatPanel::toggleConnection() {
         activePresetId_ = preset.id;
         const AcpLaunch launch = resolveAcpPreset(preset);
         if (launch.program.isEmpty()) {
-            appendEntry({ChatEntry::Kind::Error, {}, {}, {}, preset.name + " is not available on this computer. " + missingAgentHint(preset), {}, {}});
+            appendError(preset.name + " is not available on this computer. " + missingAgentHint(preset));
             return;
         }
         program = launch.program;
         args = launch.args;
         viaNpx = launch.viaNpx;
         if (viaNpx)
-            appendEntry({ChatEntry::Kind::System, {}, {}, {},
-                "Starting the " + preset.name + " adapter through npx (" + preset.npmPackage + "). The first start downloads it and can take a minute.", {}, {}});
+            appendSystem("Starting the " + preset.name + " adapter through npx (" + preset.npmPackage + "). The first start downloads it and can take a minute.");
     }
 
     // Ensure the local MCP server is running so the ACP session receives live show tools automatically.
@@ -833,22 +828,13 @@ void AgentChatPanel::toggleConnection() {
     if (!mcp_.running()) {
         emit aboutToEdit();
         if (!mcp_.start(48123) && !mcp_.start(0)) {
-            appendEntry({ChatEntry::Kind::Error, {}, {}, {}, "Could not start local MCP server: " + mcp_.errorString(), {}, {}});
+            appendError("Could not start local MCP server: " + mcp_.errorString());
             return;
         }
         autoStartedMcp_ = true;
     }
 
-    // Issue a dedicated, revocable chat session token so Disconnect / New immediately revokes this
-    // chat session's MCP access without disrupting any externally configured MCP clients.
-    if (!chatMcpToken_.isEmpty()) mcp_.revokeChatToken(chatMcpToken_);
-    chatMcpToken_ = mcp_.issueChatToken();
-
-    AcpMcpConfig mcpConfig;
-    mcpConfig.name = "simpleavshow";
-    mcpConfig.url = mcp_.endpoint();
-    mcpConfig.token = chatMcpToken_;
-    mcpConfig.proxyExecutable = QCoreApplication::applicationFilePath();
+    const AcpMcpConfig mcpConfig = newMcpAccess();
 
     logsView_->clear();
     pendingLogs_.clear();
@@ -859,17 +845,9 @@ void AgentChatPanel::toggleConnection() {
     acp_.connectToAgent(program, args, currentWorkingDirectory(), mcpConfig);
     connecting_ = false;
     if (acp_.state() == AcpState::Disconnected || acp_.state() == AcpState::Error) {
-        if (!chatMcpToken_.isEmpty()) {
-            mcp_.revokeChatToken(chatMcpToken_);
-            chatMcpToken_.clear();
-        }
-        if (autoStartedMcp_ && mcp_.running()) {
-            autoStartedMcp_ = false;
-            if (!mcp_.externallyShared()) mcp_.stop();
-        }
+        releaseMcp();
     } else if (!autoStartedMcp_ && mcp_.editingEnabled()) {
-        appendEntry({ChatEntry::Kind::System, {}, {}, {},
-            "Attached to the running local MCP server (edits and controls are currently enabled).", {}, {}});
+        appendSystem("Attached to the running local MCP server (edits and controls are currently enabled).");
     }
     updateControls();
 }
@@ -881,21 +859,12 @@ void AgentChatPanel::startNewSession() {
     sentContextPreamble_ = false;
     agentUndoCount_ = 0;
     preChangeAgentUndoCount_ = 0;
-    if (!chatMcpToken_.isEmpty()) mcp_.revokeChatToken(chatMcpToken_);
-    chatMcpToken_ = mcp_.issueChatToken();
-    AcpMcpConfig mcpConfig{"simpleavshow", mcp_.endpoint(), chatMcpToken_, QCoreApplication::applicationFilePath()};
+    const AcpMcpConfig mcpConfig = newMcpAccess();
     connecting_ = true;
     acp_.startNewSession(currentWorkingDirectory(), mcpConfig);
     connecting_ = false;
     if (acp_.state() == AcpState::Disconnected || acp_.state() == AcpState::Error) {
-        if (!chatMcpToken_.isEmpty()) {
-            mcp_.revokeChatToken(chatMcpToken_);
-            chatMcpToken_.clear();
-        }
-        if (autoStartedMcp_ && mcp_.running()) {
-            autoStartedMcp_ = false;
-            if (!mcp_.externallyShared()) mcp_.stop();
-        }
+        releaseMcp();
     }
     renderTranscript();
     updateControls();
@@ -967,6 +936,8 @@ QString AgentChatPanel::buildFirstTurnPrompt(const QString& userText) const {
              QString::number(show.markers.size()), access, userText);
 }
 
+void AgentChatPanel::appendSystem(const QString& text) { appendEntry({ChatEntry::Kind::System, {}, {}, {}, text, {}, {}}); }
+void AgentChatPanel::appendError(const QString& text) { appendEntry({ChatEntry::Kind::Error, {}, {}, {}, text, {}, {}}); }
 void AgentChatPanel::appendEntry(ChatEntry entry) {
     entries_.push_back(std::move(entry));
     trimHistory();
@@ -1122,9 +1093,8 @@ void AgentChatPanel::renderTranscript() {
 void AgentChatPanel::addPermissionCard(const AcpPermissionRequest& request) {
     if (c_.showMode || permissionLayout_->count() >= 8) {
         acp_.respondPermission(request.requestKey, {});
-        appendEntry({ChatEntry::Kind::System, {}, {}, {},
-            c_.showMode ? QString("Auto-cancelled permission request “%1” during Show mode.").arg(request.title)
-                        : QString("Auto-cancelled excess permission request “%1”.").arg(request.title), {}, {}});
+        appendSystem(c_.showMode ? QString("Auto-cancelled permission request “%1” during Show mode.").arg(request.title)
+                        : QString("Auto-cancelled excess permission request “%1”.").arg(request.title));
         return;
     }
     auto* card = new QFrame(permissionBox_);
@@ -1171,7 +1141,7 @@ void AgentChatPanel::addPermissionCard(const AcpPermissionRequest& request) {
         acp_.respondPermission(key, optionId);
         permissionLayout_->removeWidget(card);
         card->deleteLater();
-        appendEntry({ChatEntry::Kind::System, {}, {}, {}, QString("Permission for “%1”: %2.").arg(title, label), {}, {}});
+        appendSystem(QString("Permission for “%1”: %2.").arg(title, label));
         if (permissionLayout_->count() == 0) {
             permissionBox_->hide();
             if (permissionScroll_) permissionScroll_->hide();

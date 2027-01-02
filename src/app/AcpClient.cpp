@@ -161,6 +161,11 @@ struct AcpClient::ProcessTreeHandle {
     }
 
     ~ProcessTreeHandle() { close(); }
+    // A helper in the process group can ignore the polite request; give it up to 150 ms, then end it.
+    void waitOrKill() {
+        for (int i = 0; i < 15 && groupAlive(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (groupAlive()) killTree();
+    }
 };
 namespace {
 #ifdef Q_OS_WIN
@@ -454,45 +459,25 @@ void AcpClient::scheduleTreeCleanup(std::shared_ptr<ProcessTreeHandle> tree) {
     });
 }
 
+// Ends what is left of a process group whose leader is gone.
+void AcpClient::endTree(std::shared_ptr<ProcessTreeHandle> tree, bool blocking) {
+    if (!tree) return;
+    if (tree->groupAlive()) {
+        tree->terminateTree();
+        if (!blocking) { scheduleTreeCleanup(std::move(tree)); return; }
+        tree->waitOrKill();
+    }
+    tree->close();
+}
+
 void AcpClient::teardownProcess(bool blocking) {
     auto tree = std::move(processTree_);
-    if (!process_) {
-        if (tree) {
-            if (tree->groupAlive()) {
-                tree->terminateTree();
-                if (blocking) {
-                    for (int i = 0; i < 15 && tree->groupAlive(); ++i)
-                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    if (tree->groupAlive()) tree->killTree();
-                    tree->close();
-                } else {
-                    scheduleTreeCleanup(std::move(tree));
-                }
-            } else {
-                tree->close();
-            }
-        }
-        return;
-    }
+    if (!process_) { endTree(std::move(tree), blocking); return; }
     QProcess* proc = process_;
     process_ = nullptr;
     proc->disconnect(this);
     if (proc->state() == QProcess::NotRunning) {
-        if (tree) {
-            if (tree->groupAlive()) {
-                tree->terminateTree();
-                if (blocking) {
-                    for (int i = 0; i < 15 && tree->groupAlive(); ++i)
-                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    if (tree->groupAlive()) tree->killTree();
-                    tree->close();
-                } else {
-                    scheduleTreeCleanup(std::move(tree));
-                }
-            } else {
-                tree->close();
-            }
-        }
+        endTree(std::move(tree), blocking);
         proc->deleteLater();
         return;
     }
@@ -506,12 +491,7 @@ void AcpClient::teardownProcess(bool blocking) {
             if (tree) tree->killTree();
             proc->kill();
             proc->waitForFinished(400);
-        } else if (tree && tree->groupAlive()) {
-            // Leader exited on SIGTERM, but a child helper in its process group is still alive.
-            for (int i = 0; i < 15 && tree->groupAlive(); ++i)
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            if (tree->groupAlive()) tree->killTree();
-        }
+        } else if (tree) tree->waitOrKill(); // The leader exited, but a helper in its group may be alive.
         if (tree) tree->close();
         proc->deleteLater();
         return;
@@ -660,14 +640,11 @@ void AcpClient::launchProcess(bool emitDisconnectedOnReset) {
     }
 #endif
     stopping_ = false;
-    cancelling_ = false;
-    awaitingOldPromptCancel_ = false;
     stdoutDrainScheduled_ = false;
     stderrDrainScheduled_ = false;
-    agentName_.clear(); sessionId_.clear(); lastError_.clear();
+    agentName_.clear(); lastError_.clear();
     agentSupportsHttpMcp_ = false; agentSupportsSessionClose_ = false; usedHttpMcp_ = false;
-    stdoutBuffer_.clear(); stderrDecoder_.resetState(); pending_.clear(); pendingPermissions_.clear();
-    knownToolCalls_.clear(); knownToolCallOrder_.clear(); knownToolCallsBytes_ = 0; hadToolCallEviction_ = false;
+    resetSession(); stderrDecoder_.resetState();
     nextId_ = 1;
 
     process_ = new QProcess(this);
@@ -802,23 +779,10 @@ void AcpClient::launchProcess(bool emitDisconnectedOnReset) {
                         ? QString("ACP agent exited before completing the turn (code 0).")
                         : QString("ACP agent exited (code %1).").arg(exitCode);
             const bool hadSession = state_ == AcpState::Ready || duringPrompt || duringConnect;
-            pending_.clear();
-            pendingPermissions_.clear();
-            awaitingOldPromptCancel_ = false;
-            knownToolCalls_.clear();
-            knownToolCallOrder_.clear();
-            knownToolCallsBytes_ = 0;
-            hadToolCallEviction_ = false;
-            stdoutBuffer_.clear();
-            sessionId_.clear();
+            resetSession();
             if (auto tree = std::move(processTree_)) {
 #if defined(Q_OS_UNIX)
-                if (tree->groupAlive()) {
-                    tree->terminateTree();
-                    scheduleTreeCleanup(std::move(tree));
-                } else {
-                    tree->close();
-                }
+                endTree(std::move(tree), false);
 #else
                 tree->close();
 #endif
@@ -854,10 +818,7 @@ void AcpClient::startNewSession(const QString& cwd, const AcpMcpConfig& mcp) {
     else cancelAllPendingPermissions();
     cancelling_ = false;
     awaitingOldPromptCancel_ = false;
-    knownToolCalls_.clear();
-    knownToolCallOrder_.clear();
-    knownToolCallsBytes_ = 0;
-    hadToolCallEviction_ = false;
+    forgetToolCalls();
     sessionId_.clear();
     setState(AcpState::Connecting);
     armDeadline(handshakeTimeoutMs_, "Timed out waiting for ACP session creation.");
@@ -902,21 +863,23 @@ void AcpClient::respondPermission(int requestKey, const QString& optionId) {
     sendResponse(pending.rpcId, {{"outcome", outcome}});
 }
 
+void AcpClient::forgetToolCalls() {
+    knownToolCalls_.clear(); knownToolCallOrder_.clear(); knownToolCallsBytes_ = 0; hadToolCallEviction_ = false;
+}
+
+void AcpClient::resetSession() {
+    cancelling_ = false; awaitingOldPromptCancel_ = false;
+    pending_.clear(); pendingPermissions_.clear();
+    forgetToolCalls();
+    stdoutBuffer_.clear(); sessionId_.clear();
+}
+
 void AcpClient::disconnectFromAgent() {
     stopping_ = true;
     deadlineTimer_.stop();
     cancelTimer_.stop();
-    cancelling_ = false;
-    awaitingOldPromptCancel_ = false;
     cancelAllPendingPermissions();
-    pending_.clear();
-    pendingPermissions_.clear();
-    knownToolCalls_.clear();
-    knownToolCallOrder_.clear();
-    knownToolCallsBytes_ = 0;
-    hadToolCallEviction_ = false;
-    stdoutBuffer_.clear();
-    sessionId_.clear();
+    resetSession();
     teardownProcess(false);
     stopping_ = false;
     setState(AcpState::Disconnected);
@@ -1142,10 +1105,7 @@ void AcpClient::handleResponse(int id, const QJsonObject& msg) {
         };
         sendRequest("session/new", params, PendingKind::SessionNew);
     } else if (kind == PendingKind::SessionNew) {
-        knownToolCalls_.clear();
-        knownToolCallOrder_.clear();
-        knownToolCallsBytes_ = 0;
-        hadToolCallEviction_ = false;
+        forgetToolCalls();
         sessionId_ = result["sessionId"].toString();
         if (sessionId_.isEmpty()) {
             failConnection("ACP agent returned an empty sessionId.");
@@ -1391,15 +1351,7 @@ void AcpClient::failConnection(const QString& message) {
     stopping_ = true;
     deadlineTimer_.stop();
     cancelTimer_.stop();
-    cancelling_ = false;
-    pending_.clear();
-    pendingPermissions_.clear();
-    knownToolCalls_.clear();
-    knownToolCallOrder_.clear();
-    knownToolCallsBytes_ = 0;
-    hadToolCallEviction_ = false;
-    stdoutBuffer_.clear();
-    sessionId_.clear();
+    resetSession();
     teardownProcess(false);
     stopping_ = false;
     lastError_ = message;
