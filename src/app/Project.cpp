@@ -765,12 +765,26 @@ bool isShowFile(const QString& path) { return path.endsWith(".savshow", Qt::Case
 // regular files keep their literal parent path spelling (e.g. /var/folders/... on macOS).
 QString canonicalManifestDirectory(const QString& filePath) { return QFileInfo(followLink(filePath)).absolutePath(); }
 }
-bool sameFile(const QString& a, const QString& b) {
-    if (a.isEmpty() || b.isEmpty()) return false;
-    const QFileInfo ia(a), ib(b);
-    const QString ca = ia.canonicalFilePath(), cb = ib.canonicalFilePath();
-    if (!ca.isEmpty() && !cb.isEmpty()) return ca == cb;
-    return QDir::cleanPath(ia.absoluteFilePath()) == QDir::cleanPath(ib.absoluteFilePath());
+namespace {
+// A path resolved once, to compare it with many others.
+struct ResolvedPath {
+    QString canonical, plain;
+    explicit ResolvedPath(const QString& path) {
+        if (path.isEmpty()) return;
+        const QFileInfo info(path);
+        canonical = info.canonicalFilePath(); plain = QDir::cleanPath(info.absoluteFilePath());
+    }
+    bool operator==(const ResolvedPath& other) const {
+        if (plain.isEmpty() || other.plain.isEmpty()) return false;
+        return canonical.isEmpty() || other.canonical.isEmpty() ? plain == other.plain : canonical == other.canonical;
+    }
+};
+}
+bool sameFile(const QString& a, const QString& b) { return ResolvedPath(a) == ResolvedPath(b); }
+void refuseMediaTarget(const Project& p, const QString& path) {
+    const ResolvedPath target(path);
+    for (const auto& a : p.assets)
+        if (ResolvedPath(a.path) == target) throw std::runtime_error("Cannot overwrite a media file referenced by this show");
 }
 QString openTarget(const QString& path) {
     const QString target = followLink(path);
@@ -793,8 +807,7 @@ void writeProject(const Project& p, const QString& path, bool allowOverwrite, co
     for (const auto& a : p.assets)
         if (a.path.isEmpty()) throw std::runtime_error("Use Export demo first to save generated media");
     const QString resolvedPath = allowOverwrite ? saveTarget(path) : path;
-    for (const auto& a : p.assets)
-        if (sameFile(a.path, resolvedPath)) throw std::runtime_error("Cannot overwrite a media file referenced by this show");
+    refuseMediaTarget(p, resolvedPath);
     auto root = projectJson(p, canonicalManifestDirectory(resolvedPath));
     root.insert("pathBase", "canonical");
     root.insert("title", name.isEmpty() ? showName(path) : name);

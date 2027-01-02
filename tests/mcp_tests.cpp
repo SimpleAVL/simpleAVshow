@@ -347,6 +347,13 @@ private slots:
             QVERIFY(result["isError"].toBool()); QCOMPARE(result["structuredContent"].toObject()["revision"].toDouble(), before);
         }
     }
+    void relinkingWithNothingMissingLeavesTheOperatorAlone() {
+        QTemporaryDir dir; Controller c; McpServer server(c); QVERIFY(server.start(0)); server.setEditingEnabled(true); c.replace(demoProject());
+        QSignalSpy interrupted(&c, &Controller::returnToProgram); // Ends the audition of a source.
+        const auto result = call(server, "relink_media", {{"expected_revision", revision(server)}, {"directory", dir.path()}});
+        QVERIFY(!result["isError"].toBool()); QCOMPARE(result["structuredContent"].toObject()["relink"].toObject()["remaining_offline"].toInt(), 0);
+        QCOMPARE(interrupted.count(), 0);
+    }
     void previewPreflightAndExtendedEditOperations() {
         Controller c;
         c.replace(demoProject(), {}, false, {}, demoName);

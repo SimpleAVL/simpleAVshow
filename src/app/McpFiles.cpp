@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <algorithm>
 
 namespace sav {
 using namespace mcp;
@@ -16,9 +17,6 @@ QString existingFolder(const QString& path) {
     return folder.absoluteFilePath();
 }
 bool somethingAt(const QString& path) { return QFileInfo::exists(path) || QFileInfo(path).isSymLink(); }
-void checkNotShowMedia(const Project& project, const QString& path) {
-    for (const auto& asset : project.assets) if (sameFile(asset.path, path)) fail("Cannot overwrite a media file referenced by this show");
-}
 QString mediaKindName(const QString& path) {
     switch (mediaKindOf(path)) {
     case MediaKind::Audio: return "audio";
@@ -74,32 +72,51 @@ void McpServer::relinkMedia(const Call& call) {
     checkWrite(call.arguments);
     checkJobSlot();
     const QString folder = existingFolder(stringArg(call.arguments, "directory").trimmed());
-    runJob(call.cancelled, acquireBusyLease(call.cancelled), [folder, assets = c_.project.assets, cancelled = call.cancelled, editCancelled = editSessionCancelled_] {
-        constexpr int maxScanned = 32768;
-        return findMissingMedia(folder, {assets.cbegin(), assets.cend()}, maxScanned, [&] { return cancelled->load() || editCancelled->load(); });
-    }, [this, revision = revision_, permission = editGeneration_, finish = call.finish](const RelinkSearch& search) {
-        if (!mayStillEdit(permission)) { finish(errorResult("Relink finished, but editing is no longer permitted or is locked")); return; }
-        if (revision_ != revision) { finish(errorResult("Revision conflict during relink; read get_show and retry")); return; }
-        if (!search.found.empty()) {
-            if (!c_.relink(search)) { finish(errorResult(c_.status)); return; }
-            const QString summary = "Agent relinked " + counted(search.found.size(), "media file") + ".";
-            c_.report(summary);
-            emit showModified(summary);
-        }
-        const auto candidates = [](const std::vector<RelinkSearch::Candidates>& items) {
-            QJsonArray result;
-            for (const auto& item : items) result.append(QJsonObject{{"id", item.id}, {"name", item.name},
-                {"original_path", item.originalPath}, {"candidates", QJsonArray::fromStringList(item.files)}});
-            return result;
-        };
-        QJsonObject relink{{"relinked", static_cast<int>(search.found.size())},
-            {"remaining_offline", static_cast<int>(search.missing - search.found.size())}, {"ambiguous", candidates(search.ambiguous)},
-            {"errors", QJsonArray::fromStringList(search.errors)}, {"truncated", search.truncated}};
-        if (search.truncated) {
-            relink.insert("partial_candidates", candidates(search.partial));
-            relink.insert("note", "Directory scan reached the safety limit before completing; no media was relinked. Narrow the directory and retry.");
-        }
+    // Answers the call itself when the result no longer applies.
+    const auto unchanged = [this, revision = revision_, permission = editGeneration_, finish = call.finish] {
+        if (!mayStillEdit(permission)) finish(errorResult("Relink finished, but editing is no longer permitted or is locked"));
+        else if (revision_ != revision) finish(errorResult("Revision conflict during relink; read get_show and retry"));
+        else return true;
+        return false;
+    };
+    const auto report = [this, finish = call.finish](const QJsonObject& relink) {
         auto result = snapshot(); result.insert("relink", relink); finish(toolResult(result));
+    };
+    // Looking at the files can stall on a network share, so a worker does it. The show is locked, which ends
+    // the operator's audition of a source, only when something is missing.
+    runJob(call.cancelled, 0, [assets = c_.project.assets] { return std::any_of(assets.cbegin(), assets.cend(), needsRelink); },
+           [this, folder, call, unchanged, report](bool missing) {
+        if (!unchanged()) return;
+        if (!missing) {
+            report({{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
+            return;
+        }
+        runJob(call.cancelled, acquireBusyLease(call.cancelled), [folder, assets = c_.project.assets, cancelled = call.cancelled, editCancelled = editSessionCancelled_] {
+            constexpr int maxScanned = 32768;
+            return findMissingMedia(folder, {assets.cbegin(), assets.cend()}, maxScanned, [&] { return cancelled->load() || editCancelled->load(); });
+        }, [this, unchanged, report, finish = call.finish](const RelinkSearch& search) {
+            if (!unchanged()) return;
+            if (!search.found.empty()) {
+                if (!c_.relink(search)) { finish(errorResult(c_.status)); return; }
+                const QString summary = "Agent relinked " + counted(search.found.size(), "media file") + ".";
+                c_.report(summary);
+                emit showModified(summary);
+            }
+            const auto candidates = [](const std::vector<RelinkSearch::Candidates>& items) {
+                QJsonArray result;
+                for (const auto& item : items) result.append(QJsonObject{{"id", item.id}, {"name", item.name},
+                    {"original_path", item.originalPath}, {"candidates", QJsonArray::fromStringList(item.files)}});
+                return result;
+            };
+            QJsonObject relink{{"relinked", static_cast<int>(search.found.size())},
+                {"remaining_offline", static_cast<int>(search.missing - search.found.size())}, {"ambiguous", candidates(search.ambiguous)},
+                {"errors", QJsonArray::fromStringList(search.errors)}, {"truncated", search.truncated}};
+            if (search.truncated) {
+                relink.insert("partial_candidates", candidates(search.partial));
+                relink.insert("note", "Directory scan reached the safety limit before completing; no media was relinked. Narrow the directory and retry.");
+            }
+            report(relink);
+        });
     });
 }
 
@@ -221,7 +238,7 @@ void McpServer::saveShow(const Call& call, const QString& action, const QString&
         // relative media paths and sibling .media staging match the actual manifest directory, while
         // refusing to follow a symlink onto a non-.savshow file or a referenced media asset.
         target = saveTarget(target);
-        checkNotShowMedia(c_.project, target);
+        refuseMediaTarget(c_.project, target);
     } else {
         if (somethingAt(target)) fail("Destination file already exists; pass overwrite: true to replace it");
         if (!currentFile && somethingAt(target + ".autosave"))
@@ -268,7 +285,7 @@ void McpServer::exportPackage(const Call& call, QString path, bool overwrite) {
     if (!isProjectPackage(path)) path += ".savpack";
     if (!overwrite && somethingAt(path)) fail("Destination package already exists; pass overwrite: true to replace it");
     if (overwrite && QFileInfo::exists(path) && !QFileInfo(path).isWritable()) fail("Destination package is read-only");
-    checkNotShowMedia(c_.project, path);
+    refuseMediaTarget(c_.project, path);
     const quint64 lease = acquireBusyLease(call.cancelled);
     const auto stage = std::make_shared<QTemporaryDir>(QFileInfo(path).absolutePath() + "/.simpleavshow-export-XXXXXX");
     if (!stage->isValid()) { releaseBusyLease(lease); fail("Cannot create staging directory next to target package"); }

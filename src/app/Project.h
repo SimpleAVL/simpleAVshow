@@ -50,6 +50,8 @@ QString showName(const QString& path);
 void writeProject(const Project& project, const QString& path, bool allowOverwrite = true, const QString& name = {});
 // Whether both paths name one file, following links to files that exist.
 bool sameFile(const QString& a, const QString& b);
+// Throws when path is a media file of the show.
+void refuseMediaTarget(const Project& p, const QString& path);
 // Where a show opened or saved at path really is, when path is a symbolic link to it. Opening ignores a link
 // to anything but a show; saving throws, so that it never replaces another kind of file.
 QString openTarget(const QString& path);
