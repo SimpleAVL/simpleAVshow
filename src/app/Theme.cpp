@@ -121,7 +121,6 @@ QString styleSheet() {
       QMainWindow, QDialog { background: @bg; }
       QWidget { color: @text; font-size: 12px; }
       QWidget#pane { background: @surface; }
-      QLabel#section { color: @muted; font-size: 11px; font-weight: 600; }
       QLabel[tone="muted"] { color: @muted; font-size: 11px; }
       QLabel[tone="secondary"] { color: @secondary; }
       QFrame#hairline { background: @hairline; border: none; }
@@ -297,8 +296,6 @@ QIcon dot(const QColor& color) {
     p.setBrush(color); p.drawEllipse(QPointF(8, 8), 3.5, 3.5); p.end();
     return QIcon(pixmap);
 }
-
-QLabel* sectionTitle(const QString& text, QWidget* parent) { auto* label = new QLabel(text, parent); label->setObjectName("section"); return label; }
 
 QWidget* hairlineWidget(bool vertical) {
     auto* line = new QFrame; line->setObjectName("hairline");

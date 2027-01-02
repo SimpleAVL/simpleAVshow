@@ -720,16 +720,21 @@ bool Controller::configureMidiByName(const QString& portName) {
     QString error;
     const bool ok = midi.openByName(trimmed, error);
     startMidiThread();
-    if (ok) { midiName_ = midi.name(); QSettings().setValue("midi/port", midiName_); playbackProblem.clear(); }
+    if (ok) { midiConnected(); QSettings().setValue("midi/port", midiName_); }
     report(ok ? ("MIDI output: " + midi.name()) : error);
     return ok;
+}
+void Controller::midiConnected() {
+    midiName_ = midi.name();
+    // Resolves the MIDI problem only; a missing-media warning outlives it.
+    if (!midiProblem_.isEmpty() && playbackProblem == midiProblem_) playbackProblem.clear();
+    midiProblem_.clear();
 }
 bool Controller::openMidi(int port) {
     stopMidiThread();
     cancelPendingTestMidi();
     QString error; const bool ok = midi.open(port, error); startMidiThread();
-    // A reconnect resolves the MIDI problem only; a missing-media warning outlives it.
-    if (ok) { midiName_ = midi.name(); QSettings().setValue("midi/port", midiName_); if (!midiProblem_.isEmpty() && playbackProblem == midiProblem_) playbackProblem.clear(); midiProblem_.clear(); }
+    if (ok) { midiConnected(); QSettings().setValue("midi/port", midiName_); }
     report(ok ? (port < 0 ? "MIDI output disconnected" : "MIDI output: " + midi.name()) : error); return ok;
 }
 void Controller::setLateAudio(LateAudio policy) {
@@ -839,6 +844,16 @@ QStringList Controller::preflight(bool probeHardware) {
 bool Controller::needsRelink(const MediaAsset& a) {
     const bool readsSource = a.audio && a.audio->storage && a.audio->storage->readsSource();
     return a.offline || ((a.video || readsSource) && !a.path.isEmpty() && !detail::present(a.path));
+}
+std::vector<MediaAsset> Controller::mediaToRelink() const {
+    std::vector<MediaAsset> missing;
+    std::copy_if(project.assets.cbegin(), project.assets.cend(), std::back_inserter(missing), needsRelink);
+    return missing;
+}
+bool Controller::relink(const std::vector<MediaAsset>& found) {
+    if (!edit([&](Project& p) { for (const auto& a : found) p.assets.insert(a.id, a); })) return false;
+    if (!armFailed_ && mediaToRelink().empty()) playbackProblem.clear(); // Still disarmed: keep that warning.
+    return true;
 }
 void Controller::mediaToCheck(QStringList& offline, QStringList& needed) const {
     QSet<QString> seen, wanted; // Large shows reuse files across many clips: listed once each, in show order.
@@ -965,8 +980,7 @@ bool Controller::prepareMidi() {
     const bool ok = midi.openByName(remembered, error);
     startMidiThread();
     if (ok) {
-        midiName_ = midi.name();
-        playbackProblem.clear();
+        midiConnected();
         report("MIDI output: " + midi.name());
         return true;
     }

@@ -2,6 +2,7 @@
 #include "core/Model.h"
 #include <QImage>
 #include <QString>
+#include <QStringList>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -21,6 +22,11 @@ struct MediaAsset {
     QImage still;
     std::shared_ptr<const AudioData> audio;
 };
+enum class MediaKind { Audio, Image, Video, Unknown }; // In the order the Media tab sorts by type.
+// What a file holds, judged by its extension alone. Opening it may still fail.
+MediaKind mediaKindOf(const QString& path);
+// Extensions of the media this build imports, in lower case. Some image formats depend on installed Qt plugins.
+QStringList importableSuffixes();
 // How compressed audio (anything but direct 48 kHz PCM WAV) is made playable. Stream imports
 // quickly and decodes the original file during playback; Prepared decodes once into a PCM disk
 // cache, so playback only reads samples. Both place every sample at the same show frame.

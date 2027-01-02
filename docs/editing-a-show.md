@@ -22,7 +22,7 @@ When editing is locked, the inspector dims out so you can tell at a glance. Once
 
 Bring files into the **Media** library in any of three ways: **File → Import media…**, the **+** button above the **Media** list, or dragging files straight from Finder or File Explorer onto the window.
 
-The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, M4A, MP4, MOV, MKV, WEBM, AVI, PNG, JPG/JPEG, BMP, and WebP** (actual decoding depends on the bundled libraries and the file's codec). While files prepare, a progress dialog appears. Hover over any imported item to see its source path; missing files show **Offline · relink from File**.
+The file chooser accepts **WAV, AIFF/AIF, FLAC, MP3, OGG, Opus, M4A, AAC, WMA, MP4, M4V, MOV, MKV, WEBM, AVI, MPG/MPEG, PNG, JPG/JPEG, and BMP** (actual decoding depends on the bundled libraries and the file's codec). It also offers **WebP** and **TIFF** when your copy of the app can read them. While files prepare, a progress dialog appears. Hover over any imported item to see its source path; missing files show **Offline · relink from File**.
 
 To keep larger shows tidy, use the controls at the top of the **Media** tab: type in **Filter media…** to narrow by name, file name, or type (press **Escape** to clear), pick a sort order (**Name**, **Type**, **Duration**, **Timeline**, or **Usage**) with the **↑ / ↓** direction button, or filter by **All**, **Audio**, **Video**, **Image**, **Used**, **Unused**, or **Offline** items. Each media item also shows how many clips currently use it. Your chosen sort order and direction are remembered across sessions. In Show mode the text filter is locked so **Space** always stays Play / Pause.
 
@@ -83,7 +83,7 @@ To reorder tracks, drag a track header up or down; a line shows where it will la
 
 Reordering audio tracks does not change how existing clips sound, but a video placed on a picture layer sends its sound to the first matching audio track from the top. Picture layers stack like in other timeline editors: the topmost picture track is in front, and each track below it sits further back. **Overlay** draws over **Background**. To crossfade or layer graphics, put the incoming image on a picture track above the outgoing one and animate its opacity. (Shows saved by older versions, which drew the top track at the back, have their picture tracks reordered when opened so they look the same.)
 
-To remove a track, select it and click **Delete track** in the inspector, or right-click its header and choose **Delete selected track…** (also in the **Project** menu). The confirmation dialog tells you the track name and how many clips it contains. At least one track must remain in the project, and Undo brings a deleted track right back.
+To remove a track, select it and click **Delete track** in the inspector, or right-click its header and choose **Delete selected track…** (also in the **Project** menu). The confirmation dialog tells you the track name and how many clips it contains. Linked clips on other tracks stay and are unlinked. At least one track must remain in the project, and Undo brings a deleted track right back.
 
 ---
 

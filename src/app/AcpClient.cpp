@@ -664,7 +664,7 @@ void AcpClient::launchProcess(bool emitDisconnectedOnReset) {
     awaitingOldPromptCancel_ = false;
     stdoutDrainScheduled_ = false;
     stderrDrainScheduled_ = false;
-    agentName_.clear(); agentVersion_.clear(); sessionId_.clear(); lastError_.clear();
+    agentName_.clear(); sessionId_.clear(); lastError_.clear();
     agentSupportsHttpMcp_ = false; agentSupportsSessionClose_ = false; usedHttpMcp_ = false;
     stdoutBuffer_.clear(); stderrDecoder_.resetState(); pending_.clear(); pendingPermissions_.clear();
     knownToolCalls_.clear(); knownToolCallOrder_.clear(); knownToolCallsBytes_ = 0; hadToolCallEviction_ = false;
@@ -735,7 +735,7 @@ void AcpClient::launchProcess(bool emitDisconnectedOnReset) {
             {"clientCapabilities", clientCaps},
             {"clientInfo", QJsonObject{
                 {"name", "SimpleAVShow"},
-                {"version", QCoreApplication::applicationVersion().isEmpty() ? QString("0.6.0") : QCoreApplication::applicationVersion()}
+                {"version", QCoreApplication::applicationVersion()}
             }}
         };
         sendRequest("initialize", params, PendingKind::Initialize);
@@ -1124,7 +1124,6 @@ void AcpClient::handleResponse(int id, const QJsonObject& msg) {
         }
         const auto info = result["agentInfo"].toObject();
         agentName_ = info["name"].toString();
-        agentVersion_ = info["version"].toString();
         const auto caps = result["agentCapabilities"].toObject();
         const auto mcpCaps = caps.contains("mcpCapabilities") ? caps["mcpCapabilities"].toObject() : result["mcpCapabilities"].toObject();
         agentSupportsHttpMcp_ = mcpCaps["http"].toBool(false);
@@ -1254,15 +1253,6 @@ void AcpClient::handleNotification(const QString& method, const QJsonObject& par
             }
         }
         emit toolCallUpdated(call);
-    } else if (kind == "plan") {
-        QStringList items;
-        for (const auto& entry : update["entries"].toArray()) {
-            const auto obj = entry.toObject();
-            const QString content = obj["content"].toString();
-            const QString status = obj["status"].toString();
-            if (!content.isEmpty()) items << (status.isEmpty() ? content : QString("[%1] %2").arg(status, content));
-        }
-        if (!items.isEmpty()) emit planUpdated(items);
     }
 }
 

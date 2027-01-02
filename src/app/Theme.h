@@ -53,8 +53,6 @@ QIcon cueIcon(bool hold, bool sends);
 QString cueImage(bool hold, bool sends);
 // A small filled circle for state indicators on buttons.
 QIcon dot(const QColor& color);
-// Quiet uppercase-free section title.
-QLabel* sectionTitle(const QString& text, QWidget* parent = nullptr);
 QWidget* hairlineWidget(bool vertical = false);
 // Button roles map to stylesheet variants: "primary", "danger", "ghost", or empty for secondary.
 void setRole(QPushButton* button, const char* role);

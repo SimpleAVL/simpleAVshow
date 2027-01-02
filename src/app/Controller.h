@@ -17,7 +17,6 @@
 #include <optional>
 #include <thread>
 #include <atomic>
-#include <mutex>
 
 namespace sav {
 // A clip can need two decoded frames at once. Live output and offline previews
@@ -100,6 +99,10 @@ public:
     // Whether an asset needs relinking: offline since opening, or its file is gone though playback
     // needs it (a video, or audio read from its original rather than a prepared cache).
     static bool needsRelink(const MediaAsset& asset);
+    std::vector<MediaAsset> mediaToRelink() const;
+    // Puts found replacements in place of the assets with the same ids, as one undo step. Once nothing is
+    // missing, the playback warning goes too.
+    bool relink(const std::vector<MediaAsset>& found);
     // Problems worth fixing before a performance; empty when the show is ready.
     QStringList preflight(bool probeHardware = true);
     // Playback preferences for this machine, remembered across sessions.
@@ -237,5 +240,6 @@ private:
     bool prepareMidi();
     bool openAudio(RtAudio::Api api, unsigned id, QString name, unsigned channels, unsigned buffer);
     bool openMidi(int port);
+    void midiConnected();
 };
 }

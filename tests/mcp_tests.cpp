@@ -390,15 +390,17 @@ private slots:
         })["isError"].toBool());
         QVERIFY(edits(server, {operation("split_clip", "p1", {{"time", frameJson(7)}})})["isError"].toBool());
 
-        // 4. delete_track removes clips on that track plus their linked partners, re-indexes higher tracks, and rejects deleting last track.
+        // 4. delete_track removes the clips on that track, unlinks their partners, re-indexes higher tracks, and rejects deleting last track.
         QVERIFY(!edits(server, {
             operation("clip", "p3", {{"track", 1}, {"text", "Unlinked"}, {"start", frameJson(20)}, {"duration", frameJson(4)}})
         })["isError"].toBool());
         const QString bgTrackId = QString::fromStdString(c.project.show.tracks[0].id);
         QVERIFY(!edits(server, {QJsonObject{{"type", "delete_track"}, {"id", bgTrackId}}})["isError"].toBool());
-        QCOMPARE(c.project.show.clips.size(), size_t(1));
-        QCOMPARE(c.project.show.clips.front().id, std::string("p3"));
-        QCOMPARE(c.project.show.clips.front().track, 0);
+        QCOMPARE(c.project.show.clips.size(), size_t(2));
+        QCOMPARE(c.project.show.clips.front().id, std::string("p2"));
+        QVERIFY(c.project.show.clips.front().link.empty());
+        QCOMPARE(c.project.show.clips.back().id, std::string("p3"));
+        QCOMPARE(c.project.show.clips.back().track, 0);
         c.undo();
         QCOMPARE(c.project.show.clips.size(), size_t(3));
         QJsonArray deleteAllTracks;
@@ -999,7 +1001,7 @@ private slots:
             QCOMPARE(itA->start, frames(7.5));
         }
 
-        // 24. MCP delete_track must also delete linked clip partners on other tracks.
+        // 24. MCP delete_track keeps linked clip partners on other tracks, unlinked.
         {
             window.controller().replace(newProject());
             auto& p = window.controller().project;
@@ -1038,7 +1040,8 @@ private slots:
                 {"operations", QJsonArray{QJsonObject{{"type", "delete_track"}, {"id", picTrackId}}}}
             });
             QVERIFY(!delTrack["isError"].toBool());
-            QVERIFY(window.controller().project.show.clips.empty());
+            const auto& left = window.controller().project.show.clips;
+            QCOMPARE(left.size(), size_t(1)); QCOMPARE(left[0].id, std::string("linked-snd")); QVERIFY(left[0].link.empty());
         }
 
         // 25. Reopening the currently recovered alias autosave via MCP open_project with discard_unsaved: true

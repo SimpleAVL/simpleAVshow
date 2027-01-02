@@ -102,12 +102,12 @@ If media files were moved or renamed outside SimpleAVShow, the project still ope
 To relink manually at any time:
 
 1. Either put the missing files back in their original location and reopen, or choose **File → Relink missing media…**.
-2. Pick a folder containing the files. SimpleAVShow scans that folder and all subfolders by **exact filename (case-insensitive)**.
+2. Pick a folder containing the files. SimpleAVShow scans that folder and all subfolders by **exact filename (case-insensitive)**. When several files share that name, it picks the one whose parent folders match the original path best.
 3. Wait for matched files to prepare, and read the summary for any remaining errors.
 4. Inspect every relinked clip—verify length, timing, linked audio, and picture framing.
 5. **Save** the fixed show and rehearse the affected cues.
 
-> **Caution:** Relinking matches by **filename only**, not file contents. Avoid pointing it at a massive folder that might hold different takes with the same filename (like multiple `intro.wav` files), and rename replacement files to match if needed.
+> **Caution:** Relinking matches by **name and folder**, not file contents. If several files fit equally well, none is chosen and the summary lists them; pick a folder that holds only the right one. Avoid pointing it at a massive folder that might hold different takes with the same filename (like multiple `intro.wav` files), and rename replacement files to match if needed.
 
 Offline media used on the timeline blocks starting a new **Play**. (If a file drops out mid-show while resuming a hold or pause, SimpleAVShow warns you and tries to keep the rest of the show running—always resolve missing media before curtain.)
 

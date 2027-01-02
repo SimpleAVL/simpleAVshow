@@ -93,13 +93,13 @@ private:
     QTextEdit* clipText_ = nullptr;
     QTableWidget* curveTable_ = nullptr;
     QGroupBox *audioTransform_ = nullptr, *videoTransform_ = nullptr, *trackAudio_ = nullptr;
-    bool refreshing_ = false, outputLost_ = false, inspectorDirty_ = false, automatic_ = false, openingOutput_ = false, outputWasNonEditor_ = false;
+    bool refreshing_ = false, outputLost_ = false, inspectorDirty_ = false, openingOutput_ = false, outputWasNonEditor_ = false;
     // Fields changed since the inspector last showed the model; automatic commits apply only these.
     std::set<QWidget*> touched_;
     std::optional<Clip> clipboard_;
     bool clipboardVisual_ = false;
     QElapsedTimer escape_;
-    bool use(QWidget* field) const { return !automatic_ || touched_.contains(field); }
+    bool use(QWidget* field) const { return touched_.contains(field); }
     std::string inspectedClip_, inspectedMarker_;
     int inspectedTrack_ = -1;
     QPointer<QScreen> outputTargetScreen_;
@@ -166,7 +166,7 @@ private:
     void save(bool as = false);
     void exportPackage();
     void writePackage(const QString& path);
-    bool checkDiscard(quint64* confirmedRev = nullptr, bool discardAutosaveNow = true, bool* shouldDiscardAutosave = nullptr);
+    bool checkDiscard(quint64* confirmedRev = nullptr, bool* shouldDiscardAutosave = nullptr);
     Clip* selectedClip();
     Marker* selectedMarker();
 };
