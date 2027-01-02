@@ -1,4 +1,5 @@
 #pragma once
+#include "app/ClipVideoReader.h"
 #include "app/Project.h"
 #include "app/HttpOutput.h"
 #include "app/OscOutput.h"
@@ -19,14 +20,6 @@
 #include <atomic>
 
 namespace sav {
-// A clip can need two decoded frames at once. Live output and offline previews
-// blend them before applying the clip's opacity and picture transforms.
-struct VideoSample {
-    double time = 0, headTime = 0, mix = 0;
-    QImage blend(const QImage& outgoing, const QImage& incoming) const;
-};
-VideoSample videoSampleAt(const Clip& clip, const MediaAsset& asset, Frame local, Frame asyncSource = Transport::dormantSource);
-
 class Controller : public QObject {
     Q_OBJECT
 public:
@@ -151,6 +144,12 @@ signals:
     void message(QString message);
 private:
     QTimer timer_, autosave_;
+    // What the timer does between ticks.
+    void watchShowEnd();
+    void watchAudioDevice(); // Stops playback when the audio device stopped or stalled.
+    void reportPlaybackFaults();
+    void checkMediaDuringShow();
+    void autosave();
     RtAudio::Api api_ = RtAudio::UNSPECIFIED;
     unsigned deviceId_ = 0, channels_ = 2, buffer_ = 512;
     bool configured_ = false;
@@ -180,7 +179,6 @@ private:
     void promoteVideoWarning();
     void forgetVideos(); // Closes every video reader and drops what was drawn and reported for them.
     // Closes a video reader on a thread of its own: its worker may be blocked reading a share.
-    struct ClipVideoReader;
     static void closeVideo(std::unique_ptr<ClipVideoReader> reader);
     bool wasLive_ = false; // A live show was running at the last tick.
     std::map<std::string, QImage> clipFrames_; // Each video clip's last picture.
