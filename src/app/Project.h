@@ -104,6 +104,10 @@ Frame contentEnd(const Show& show);
 void fitDuration(Project& project);
 // Moves a track to another position in the list; clips follow their tracks.
 void moveTrack(Show& show, int from, int to);
+// The position of the track with this id, or -1.
+int trackIndex(const Show& show, const std::string& id);
+// Removes a track and its clips. Linked partners on other tracks stay, unlinked once they are alone.
+void deleteTrack(Show& show, int index);
 // The clip followed by its linked partners.
 std::vector<std::string> linkedClips(const Project& project, const std::string& id);
 // Splits a clip and any linked partner at timeline frame time, preserving automation across the cut.

@@ -79,7 +79,7 @@ if(SAV_BUILD_APP)
     find_path(RTMIDI_HEADER_DIR RtMidi.h HINTS ${RTMIDI_INCLUDE_HINTS} PATH_SUFFIXES rtmidi REQUIRED)
   endif()
   add_library(sav_desktop
-    src/app/Project.cpp src/app/ProjectPackage.cpp src/app/Controller.cpp
+    src/app/Project.cpp src/app/ProjectPackage.cpp src/app/FilePublish.cpp src/app/Relink.cpp src/app/Controller.cpp
     src/app/Timeline.cpp src/app/ProgramView.cpp src/app/MainWindow.cpp
     src/app/MediaPool.cpp src/app/MediaImages.cpp src/app/SourceMonitor.cpp
     src/app/MidiMessageEditor.cpp src/app/HttpCueEditor.cpp src/app/HttpOutput.cpp

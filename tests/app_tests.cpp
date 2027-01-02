@@ -1,6 +1,8 @@
 #include "app/MainWindow.h"
+#include "app/FilePublish.h"
 #include "app/MidiMessageEditor.h"
 #include "app/Project.h"
+#include "app/Relink.h"
 #include "app/Theme.h"
 #include "media/Media.h"
 #include "media/AudioSources.h"
@@ -39,6 +41,7 @@
 #include <QScrollBar>
 #include <QScreen>
 #include <QWindow>
+#include <RtMidi.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <limits>
@@ -468,6 +471,58 @@ private slots:
         auto relinked = loadMedia(dir.filePath("b/sound.wav")); relinked.id = asset.id; relinked.name = asset.name;
         QVERIFY(c.edit([&](Project& p) { p.assets.insert(relinked.id, relinked); }));
         QVERIFY(c.missingMedia().isEmpty()); QVERIFY(c.project.show.clips[0].audio);
+    }
+    void relinkMatchesSameNamedFilesByTheirFolders() {
+        QTemporaryDir dir;
+        for (const char* folder : {"act1", "act2", "spare"}) {
+            QDir().mkpath(dir.filePath(folder)); writeBytes(dir.filePath(QString(folder) + "/intro.wav"), waveBytes(16, 1, 2, 48000));
+        }
+        const auto missing = [](const QString& id, const QString& path) { MediaAsset a; a.id = id; a.name = id; a.path = path; a.binId = "bin"; a.offline = true; return a; };
+        const auto search = findMissingMedia(dir.path(), {missing("one", "/old/act1/intro.wav"), missing("two", "/old/act2/INTRO.wav"),
+            missing("unclear", "/old/act9/intro.wav"), missing("absent", "/old/outro.wav")});
+        QCOMPARE(search.found.size(), std::size_t{2}); QVERIFY(search.errors.isEmpty()); QVERIFY(!search.truncated);
+        QCOMPARE(search.found[0].id, QString("one")); QVERIFY(search.found[0].path.endsWith("act1/intro.wav"));
+        QCOMPARE(search.found[1].id, QString("two")); QVERIFY(search.found[1].path.endsWith("act2/intro.wav")); QCOMPARE(search.found[1].binId, QString("bin"));
+        QCOMPARE(search.ambiguous.size(), std::size_t{1}); QCOMPARE(search.ambiguous[0].id, QString("unclear")); QCOMPARE(search.ambiguous[0].files.size(), 3);
+        // An incomplete scan could have missed a better match, so it loads nothing.
+        const auto cut = findMissingMedia(dir.path(), {missing("one", "/old/act1/intro.wav")}, 2);
+        QVERIFY(cut.truncated); QVERIFY(cut.found.empty());
+        QVERIFY(findMissingMedia(dir.path(), {missing("one", "/old/act1/intro.wav")}, 0, [] { return true; }).found.empty());
+    }
+    void relinkFromTheMenuRestoresEveryMissingFile() {
+        QTemporaryDir dir; QDir().mkpath(dir.filePath("new/a")); QDir().mkpath(dir.filePath("new/b"));
+        MainWindow window; window.show(); auto& c = window.controller(); auto project = newProject();
+        for (const char* folder : {"a", "b"}) {
+            writeBytes(dir.filePath(QString("new/%1/take.wav").arg(folder)), waveBytes(16, 1, 2, 48000));
+            MediaAsset gone; gone.id = folder; gone.name = folder; gone.path = QString("/gone/%1/take.wav").arg(folder); gone.offline = true; project.assets.insert(gone.id, gone);
+        }
+        c.replace(project);
+        QTimer::singleShot(0, &window, [&] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()); if (!dialog) return;
+            dialog->setDirectory(dir.filePath("new")); dialog->findChild<QLineEdit*>()->setText(dir.filePath("new"));
+            static_cast<QDialog*>(dialog)->accept();
+        });
+        QAction* relink = nullptr;
+        for (auto* action : window.findChildren<QAction*>()) if (action->text() == "Relink missing media…") relink = action;
+        QVERIFY(relink); relink->trigger();
+        QTRY_COMPARE(c.status, QString("Relinked 2 media files."));
+        QVERIFY(c.project.assets["a"].path.endsWith("new/a/take.wav")); QVERIFY(c.project.assets["b"].path.endsWith("new/b/take.wav"));
+        QVERIFY(c.mediaToRelink().empty()); c.dirty = false;
+    }
+    void publishingAFileNeverReplacesAnotherUnasked() {
+        QTemporaryDir dir; const auto fresh = dir.filePath("fresh"), target = dir.filePath("target");
+        writeBytes(fresh, "new"); writeBytes(target, "old");
+        const auto contents = [](const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(); };
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, publishFile(fresh, target, false));
+        QCOMPARE(contents(target), QByteArray("old")); QCOMPARE(contents(fresh), QByteArray("new"));
+        QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner); const auto permissions = QFile::permissions(target);
+        publishFile(fresh, target, true);
+        QCOMPARE(contents(target), QByteArray("new")); QCOMPARE(QFile::permissions(target), permissions); QVERIFY(!QFile::exists(fresh));
+        writeBytes(fresh, "other"); publishFile(fresh, dir.filePath("unused"), false);
+        QCOMPARE(contents(dir.filePath("unused")), QByteArray("other")); QVERIFY(!QFile::exists(fresh));
+        writeBytes(fresh, "blocked"); QFile::setPermissions(target, QFile::ReadOwner);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, publishFile(fresh, target, true)); QCOMPARE(contents(target), QByteArray("new"));
+        QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner);
     }
     void realDeviceHeartbeatAdvances() {
         if (qEnvironmentVariable("SAV_TEST_AUDIO_DEVICE") != "1") QSKIP("Set SAV_TEST_AUDIO_DEVICE=1 to open the default output (plays silence)");
@@ -904,6 +959,15 @@ private slots:
         press(QMessageBox::Yes); QCOMPARE(show.tracks.size(), std::size_t{5}); QCOMPARE(show.tracks[0].name, std::string("Background"));
         QCOMPARE(show.clips.size(), std::size_t{1}); QCOMPARE(show.clips[0].id, std::string("t1")); QCOMPARE(show.clips[0].track, 0);
         c.undo(); QCOMPARE(show.tracks.size(), std::size_t{6}); QCOMPARE(show.clips.size(), std::size_t{2});
+        // A linked partner on another track stays, and its link goes with the clip it was linked to.
+        QVERIFY(c.edit([](Project& p) { for (auto& clip : p.show.clips) clip.link = "pair"; }));
+        timeline->selectTrack(0); press(QMessageBox::Yes);
+        QCOMPARE(show.clips.size(), std::size_t{1}); QCOMPARE(show.clips[0].id, std::string("t1")); QVERIFY(show.clips[0].link.empty());
+        c.undo(); QCOMPARE(show.clips[0].link, std::string("pair"));
+        // Clips that still have a partner elsewhere stay linked to each other.
+        QVERIFY(c.edit([](Project& p) { auto third = p.show.clips[1]; third.id = "t2"; third.start = frames(4); p.show.clips.push_back(third); }));
+        timeline->selectTrack(0); press(QMessageBox::Yes);
+        QCOMPARE(show.clips.size(), std::size_t{2}); for (const auto& clip : show.clips) QCOMPARE(clip.link, std::string("pair"));
         QVERIFY(c.edit([](Project& p) { p.show.clips.clear(); p.show.tracks.resize(1); })); QVERIFY(!remove->isEnabled());
         c.dirty = false;
     }
@@ -970,6 +1034,23 @@ private slots:
         other.replace(missing); other.toggle(); QVERIFY(other.playbackProblem.contains("/MIDI/cue.mov"));
         QVERIFY(other.configureMidi(-1)); QVERIFY(other.playbackProblem.contains("/MIDI/cue.mov"));
     }
+#ifdef Q_OS_MACOS
+    void connectingMidiKeepsOtherWarnings() {
+        const auto port = "SimpleAVShow test " + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        std::unique_ptr<RtMidiIn> input;
+        try {
+            input = std::make_unique<RtMidiIn>(RtMidi::MACOSX_CORE, "SimpleAVShow warning test");
+            input->openVirtualPort(port.toStdString());
+        } catch (const RtMidiError&) { QSKIP("CoreMIDI is unavailable on this machine"); }
+        Controller c; QTRY_VERIFY(c.midi.hasPortByName(port));
+        c.playbackProblem = "Something else is wrong";
+        QVERIFY2(c.configureMidiByName(port), qPrintable(c.status)); QCOMPARE(c.playbackProblem, QString("Something else is wrong"));
+        QVERIFY(c.configureMidi(-1)); QSettings().setValue("midi/port", port);
+        QVERIFY2(c.testMidi({0xc0, 4}), qPrintable(c.status)); // Reconnects the remembered port, as a live show does.
+        QCOMPARE(c.playbackProblem, QString("Something else is wrong"));
+        QVERIFY(c.configureMidi(-1));
+    }
+#endif
     void midiTestingRespectsPlaybackAndShowLocks() {
         Controller c; c.setShowMode(true); QVERIFY(!c.testMidi({0x90, 60, 100}));
         c.setShowMode(false); QVERIFY(!c.testMidi({0x90, 60})); QVERIFY(c.status.contains("Complete"));

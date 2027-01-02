@@ -62,7 +62,6 @@ private:
     int preChangeAgentUndoCount_ = 0;
     int mcpBatchStartUndoCount_ = 0;
     int prevUndoCount_ = 0;
-    int lastUndoDelta_ = 0;
     quint64 lastHistoryEpoch_ = 0;
     quint64 mcpBatchStartHistoryEpoch_ = 0;
     quint64 sessionGeneration_ = 0;

@@ -71,7 +71,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 - **Your Stop All always wins:** Clicking **Stop All** also cancels any agent playback command that hasn't run yet, so an agent can't restart playback you just stopped. Disconnecting the chat, starting a **New** session, or entering Show mode does the same for that agent. Playback an agent already started keeps going until you stop it.
 - **Same locks as the operator:** Agent edits are blocked during Show mode, playback, active async voices, or busy operations. Background media preparation can run while you edit or rehearse, though committing the prepared assets still waits until the editor is unlocked.
 - **Optimistic revision checks:** If you edit the show (or even have uncommitted typing in an inspector field, which commits automatically first) after the agent last read it, the agent's write fails with a revision conflict instead of overwriting your work. The agent simply reads the latest show and retries.
-- **Linked clips stay linked:** Moving, trimming, looping, or deleting one clip in a linked video/audio pair updates its partner automatically. To detach them, the agent patches the clip with an empty `link` first.
+- **Linked clips stay linked:** Moving, trimming, looping, or deleting one clip in a linked video/audio pair updates its partner automatically. To detach them, the agent patches the clip with an empty `link` first. Deleting a whole track keeps linked clips on other tracks and unlinks them.
 
 ---
 
@@ -92,7 +92,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 | `import_media` | Starts background preparation for up to 64 absolute local file paths; returns a `job_id`. |
 | `get_import` | Polls an import job until `ready`, `failed`, or `cancelled`, returning prepared asset IDs and metadata. |
 | `commit_import` | Adds the staged assets to the Media library as one undo step using a fresh show `revision`. |
-| `relink_media` | Searches a local folder recursively by file name to relink offline assets in one undo step. |
+| `relink_media` | Searches a local folder recursively by file name to relink missing assets in one undo step. |
 | `configure_outputs` | Configures audio driver/device/channels/buffer, MIDI output port, audience display, or sends a single test MIDI message (stopped, outside Show mode). |
 | `configure_remote` | Starts/stops the phone remote, sets its port, or rotates its secret key (outside Show mode). |
 | `project_action` | Saves `.savshow`, saves as (the show is named after its file), exports `.savpack`, creates a new show, opens the demo, or opens an existing show/package (refuses to overwrite existing files on `save_as`/`export_package` unless `overwrite: true`, and refuses to discard unsaved edits unless `discard_unsaved: true`). |

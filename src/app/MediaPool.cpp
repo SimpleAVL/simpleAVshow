@@ -546,16 +546,10 @@ void MediaPool::refreshList(bool revealSelection) {
         }
     }
     const bool desc = descending_;
-    enum class MediaKind { Audio = 0, Image = 1, Video = 2, Unknown = 3 };
-    auto mediaKind = [](const MediaAsset& a) -> MediaKind {
+    auto mediaKind = [](const MediaAsset& a) {
         if (a.image) return MediaKind::Image;
         if (a.video) return MediaKind::Video;
-        if (!a.offline) return MediaKind::Audio;
-        const QString ext = QFileInfo(a.path.isEmpty() ? a.name : a.path).suffix().toLower();
-        if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "bmp" || ext == "webp") return MediaKind::Image;
-        if (ext == "mp4" || ext == "mov" || ext == "mkv" || ext == "webm" || ext == "avi") return MediaKind::Video;
-        if (ext == "wav" || ext == "aiff" || ext == "aif" || ext == "flac" || ext == "mp3" || ext == "ogg" || ext == "m4a") return MediaKind::Audio;
-        return MediaKind::Unknown;
+        return a.offline ? mediaKindOf(a.path.isEmpty() ? a.name : a.path) : MediaKind::Audio;
     };
     auto typeLabel = [&](const MediaAsset& a) -> QString {
         switch (mediaKind(a)) {

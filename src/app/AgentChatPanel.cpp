@@ -544,7 +544,6 @@ AgentChatPanel::AgentChatPanel(Controller& controller, McpServer& mcp, QWidget* 
         if (curHistory != lastHistoryEpoch_) {
             lastHistoryEpoch_ = curHistory;
             const int curUndo = static_cast<int>(c_.undoCount());
-            lastUndoDelta_ = curUndo - prevUndoCount_;
             prevUndoCount_ = curUndo;
             if (undoingAgent_) {
                 agentUndoCount_ = std::min(std::max(0, agentUndoCount_ - 1), curUndo);

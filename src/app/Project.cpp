@@ -1,4 +1,5 @@
 #include "app/Project.h"
+#include "app/FilePublish.h"
 #include "app/Osc.h"
 #include "app/SimpleAUHost.h"
 #include "media/AudioSources.h"
@@ -17,7 +18,6 @@
 #include <QPainter>
 #include <QDataStream>
 #include <cerrno>
-#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
@@ -30,33 +30,9 @@
 #else
 #include <fcntl.h>
 #include <unistd.h>
-#ifdef Q_OS_LINUX
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#endif
 #endif
 
 namespace sav {
-namespace {
-bool nativeSameFsRename(const QString& src, const QString& dst, QString& error) {
-#ifdef Q_OS_WIN
-    const std::wstring s = src.toStdWString();
-    const std::wstring d = dst.toStdWString();
-    // Never pass MOVEFILE_COPY_ALLOWED so GUI-thread publish cannot fall back to a synchronous cross-volume copy.
-    if (!MoveFileExW(s.c_str(), d.c_str(), 0)) {
-        error = QString("Win32 error %1").arg(GetLastError());
-        return false;
-    }
-    return true;
-#else
-    if (::rename(QFile::encodeName(src).constData(), QFile::encodeName(dst).constData()) != 0) {
-        error = QString::fromLocal8Bit(std::strerror(errno));
-        return false;
-    }
-    return true;
-#endif
-}
-}
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 QString timecode(Frame position, double fps) {
     const auto whole = position / sampleRate;
@@ -222,6 +198,20 @@ void moveTrack(Show& show, int from, int to) {
         if (clip.track == from) clip.track = to;
         else if (from < to && clip.track > from && clip.track <= to) --clip.track;
         else if (to < from && clip.track >= to && clip.track < from) ++clip.track;
+    }
+}
+int trackIndex(const Show& show, const std::string& id) {
+    const auto it = std::find_if(show.tracks.begin(), show.tracks.end(), [&](const Track& t) { return t.id == id; });
+    return it == show.tracks.end() ? -1 : static_cast<int>(it - show.tracks.begin());
+}
+void deleteTrack(Show& show, int index) {
+    std::erase_if(show.clips, [=](const Clip& clip) { return clip.track == index; });
+    show.tracks.erase(show.tracks.begin() + index);
+    std::map<std::string, int> linked;
+    for (const auto& clip : show.clips) ++linked[clip.link];
+    for (auto& clip : show.clips) {
+        if (clip.track > index) --clip.track;
+        if (linked[clip.link] == 1) clip.link.clear();
     }
 }
 std::vector<std::string> linkedClips(const Project& p, const std::string& id) {
@@ -799,16 +789,11 @@ void writeProject(const Project& p, const QString& path, bool allowOverwrite, co
     if (bytes.size() > compactThresholdBytes) bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
     if (!allowOverwrite && (QFileInfo::exists(path) || QFileInfo(path).isSymLink()))
         throw std::runtime_error("Destination file already exists; pass overwrite: true to replace it");
-    const QFileInfo existingTarget(resolvedPath);
-    const bool hadExistingTarget = allowOverwrite && existingTarget.exists();
-    if (hadExistingTarget && !existingTarget.isWritable())
-        throw std::runtime_error("Destination file is read-only");
     // The manifest is written to a sibling file that is closed before it is renamed into place: Windows
     // refuses to rename a file that is still open, and an unrenamed temporary is removed on any failure.
     struct TemporaryName {
         QString path;
-        bool keep = false;
-        ~TemporaryName() { if (!keep && !path.isEmpty()) QFile::remove(path); }
+        ~TemporaryName() { if (!path.isEmpty()) QFile::remove(path); }
     } temp{QFileInfo(resolvedPath).absolutePath() + "/.simpleavshow-save-" + QUuid::createUuid().toString(QUuid::Id128) + ".tmp"};
     {
         QFile file(temp.path);
@@ -832,71 +817,7 @@ void writeProject(const Project& p, const QString& path, bool allowOverwrite, co
         file.close();
         if (file.error() != QFileDevice::NoError) throw std::runtime_error(file.errorString().toStdString());
     }
-    const QString& tempPath = temp.path;
-    if (hadExistingTarget) {
-        // Preserve existing file permissions rather than widening private manifests (e.g. 0600 -> 0644).
-        QFile::setPermissions(tempPath, existingTarget.permissions());
-    }
-#ifdef Q_OS_WIN
-    // A scanner or indexer briefly opening the new file makes the rename fail with a sharing violation; retry.
-    const auto move = [&](const QString& to, DWORD flags) -> DWORD {
-        const std::wstring srcW = QDir::toNativeSeparators(tempPath).toStdWString();
-        const std::wstring dstW = QDir::toNativeSeparators(to).toStdWString();
-        for (int attempt = 0;; ++attempt) {
-            if (MoveFileExW(srcW.c_str(), dstW.c_str(), flags)) return ERROR_SUCCESS;
-            const DWORD err = GetLastError();
-            if ((err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION && err != ERROR_ACCESS_DENIED) || attempt >= 40) return err;
-            Sleep(50);
-        }
-    };
-#endif
-    if (allowOverwrite) {
-        // Atomic rename replaces the target entry directly and never follows a symlink created after pre-checks.
-#ifdef Q_OS_WIN
-        if (const DWORD err = move(resolvedPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); err != ERROR_SUCCESS)
-            throw std::runtime_error("Cannot save project file (Win32 error " + std::to_string(err) + ")");
-#else
-        if (::rename(QFile::encodeName(tempPath).constData(), QFile::encodeName(resolvedPath).constData()) != 0) {
-            throw std::runtime_error(std::string("Cannot save project file: ") + std::strerror(errno));
-        }
-#endif
-        temp.keep = true;
-        return;
-    }
-#ifdef Q_OS_WIN
-    if (const DWORD err = move(path, MOVEFILE_WRITE_THROUGH); err != ERROR_SUCCESS) {
-        if (err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS)
-            throw std::runtime_error("Destination file already exists; pass overwrite: true to replace it");
-        throw std::runtime_error("Cannot save project file (Win32 error " + std::to_string(err) + ")");
-    }
-    temp.keep = true;
-#else
-    const QByteArray src = QFile::encodeName(tempPath);
-    const QByteArray dst = QFile::encodeName(path);
-#ifdef Q_OS_MACOS
-    if (::renamex_np(src.constData(), dst.constData(), RENAME_EXCL) == 0) {
-        temp.keep = true;
-        return;
-    }
-    if (errno == EEXIST)
-        throw std::runtime_error("Destination file already exists; pass overwrite: true to replace it");
-#elif defined(Q_OS_LINUX) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
-    if (::syscall(SYS_renameat2, AT_FDCWD, src.constData(), AT_FDCWD, dst.constData(), RENAME_NOREPLACE) == 0) {
-        temp.keep = true;
-        return;
-    }
-    if (errno == EEXIST)
-        throw std::runtime_error("Destination file already exists; pass overwrite: true to replace it");
-#endif
-    if (::link(src.constData(), dst.constData()) == 0) {
-        return; // The temporary name is removed while dst keeps the linked inode.
-    }
-    if (errno == EEXIST)
-        throw std::runtime_error("Destination file already exists; pass overwrite: true to replace it");
-    if (errno == EPERM || errno == EOPNOTSUPP || errno == ENOTSUP || errno == EXDEV || errno == ENOSYS || errno == EINVAL)
-        throw std::runtime_error("This filesystem does not support atomic no-overwrite save; choose another location or pass overwrite: true");
-    throw std::runtime_error(std::string("Cannot save project file: ") + std::strerror(errno));
-#endif
+    publishFile(temp.path, resolvedPath, allowOverwrite);
 }
 Project parseProject(const QByteArray& json, const QString& directory, const QString& aliasDirectory) {
     QJsonParseError parseError; const auto doc = QJsonDocument::fromJson(json, &parseError);
@@ -1204,9 +1125,7 @@ PublishedMediaRollback publishStagedProjectMedia(Project& p, const QString& stag
             if (!publishedNames.contains(fileName)) {
                 const QString src = stageDir.filePath(fileName);
                 const QString dst = targetDir.filePath(fileName);
-                QString renameErr;
-                if (!nativeSameFsRename(src, dst, renameErr))
-                    throw std::runtime_error("Cannot publish staged media atomically: " + dst.toStdString() + " (" + renameErr.toStdString() + ")");
+                publishFile(src, dst, true); // A fresh unique name: nothing is there to replace.
                 rollback.movedFiles.append(dst);
                 publishedNames.insert(fileName, dst);
             }

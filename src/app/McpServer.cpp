@@ -1,4 +1,6 @@
 #include "app/McpServer.h"
+#include "app/FilePublish.h"
+#include "app/Relink.h"
 #include <QNetworkInterface>
 #include "app/MidiMessageEditor.h"
 #include <QBuffer>
@@ -19,94 +21,14 @@
 #include <QUrl>
 #include <QtConcurrent>
 #include <algorithm>
-#include <cerrno>
 #include <cmath>
-#include <cstdio>
-#include <cstring>
 #include <set>
-#ifdef Q_OS_WIN
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#ifdef Q_OS_LINUX
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#endif
-#endif
 
 namespace sav {
 namespace {
 constexpr qsizetype maxBody = 2 * 1024 * 1024;
 const QStringList versions{"2025-11-25", "2025-06-18", "2025-03-26"};
 [[noreturn]] void fail(const QString& message) { throw std::runtime_error(message.toStdString()); }
-
-bool atomicPublishFile(const QString& source, const QString& target, bool allowOverwrite, QString& error) {
-    if (allowOverwrite) {
-        const QFileInfo existingTarget(target);
-        if (existingTarget.exists()) {
-            if (!existingTarget.isWritable()) {
-                error = "Destination file is read-only";
-                return false;
-            }
-            // Preserve existing permissions so overwriting a private (e.g. 0600) package never widens access.
-            QFile::setPermissions(source, existingTarget.permissions());
-        }
-    }
-#ifdef Q_OS_WIN
-    const std::wstring srcW = source.toStdWString();
-    const std::wstring dstW = target.toStdWString();
-    const DWORD flags = allowOverwrite ? (MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) : MOVEFILE_WRITE_THROUGH;
-    if (!MoveFileExW(srcW.c_str(), dstW.c_str(), flags)) {
-        const DWORD err = GetLastError();
-        if (!allowOverwrite && (err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS)) {
-            error = "Destination file already exists; pass overwrite: true to replace it";
-            return false;
-        }
-        error = QString("Cannot publish file (Win32 error %1)").arg(err);
-        return false;
-    }
-    return true;
-#else
-    const QByteArray src = QFile::encodeName(source);
-    const QByteArray dst = QFile::encodeName(target);
-    if (allowOverwrite) {
-        if (::rename(src.constData(), dst.constData()) != 0) {
-            error = QString("Cannot publish file: %1").arg(QString::fromLocal8Bit(std::strerror(errno)));
-            return false;
-        }
-        return true;
-    }
-#ifdef Q_OS_MACOS
-    if (::renamex_np(src.constData(), dst.constData(), RENAME_EXCL) == 0) return true;
-    if (errno == EEXIST) {
-        error = "Destination file already exists; pass overwrite: true to replace it";
-        return false;
-    }
-#elif defined(Q_OS_LINUX) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
-    if (::syscall(SYS_renameat2, AT_FDCWD, src.constData(), AT_FDCWD, dst.constData(), RENAME_NOREPLACE) == 0) return true;
-    if (errno == EEXIST) {
-        error = "Destination file already exists; pass overwrite: true to replace it";
-        return false;
-    }
-#endif
-    if (::link(src.constData(), dst.constData()) == 0) {
-        ::unlink(src.constData());
-        return true;
-    }
-    if (errno == EEXIST) {
-        error = "Destination file already exists; pass overwrite: true to replace it";
-        return false;
-    }
-    if (errno == EPERM || errno == EOPNOTSUPP || errno == ENOTSUP || errno == EXDEV || errno == ENOSYS || errno == EINVAL) {
-        // Never fall back to copying a potentially multi-gigabyte archive on the GUI thread or exposing a partial file.
-        error = "This filesystem does not support atomic no-overwrite publish; choose another location or pass overwrite: true";
-        return false;
-    }
-    error = QString("Cannot publish file: %1").arg(QString::fromLocal8Bit(std::strerror(errno)));
-    return false;
-#endif
-}
 
 bool sameLocalPath(const QString& a, const QString& b) {
     if (a.isEmpty() || b.isEmpty()) return false;
@@ -231,15 +153,13 @@ void knownFields(const QJsonObject& values, const QJsonObject& allowed) {
     for (auto it = values.begin(); it != values.end(); ++it)
         if (!allowed.contains(it.key())) fail("Unknown field: " + it.key());
 }
-QString mediaKindForSuffix(const QString& suffix) {
-    const QString s = suffix.toLower();
-    static const QSet<QString> audioExt{"wav", "mp3", "flac", "aac", "m4a", "ogg", "opus", "aiff", "aif", "wma"};
-    static const QSet<QString> videoExt{"mp4", "mov", "mkv", "webm", "avi", "m4v", "mpg", "mpeg"};
-    static const QSet<QString> imageExt{"png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"};
-    if (audioExt.contains(s)) return "audio";
-    if (videoExt.contains(s)) return "video";
-    if (imageExt.contains(s)) return "image";
-    return {};
+QString mediaKindName(const QString& path) {
+    switch (mediaKindOf(path)) {
+    case MediaKind::Audio: return "audio";
+    case MediaKind::Video: return "video";
+    case MediaKind::Image: return "image";
+    default: return {};
+    }
 }
 
 QJsonArray tools() {
@@ -287,7 +207,7 @@ QJsonArray tools() {
         }, {"type"}), true);
 
     // 2. Show editing, automation, history, navigation & media
-    add("apply_edits", "Apply an atomic batch as one operator undo step. Use the revision from get_show. Supports project, track, clip (including all 6 automation curves: volume, balance, positionX, positionY, size, alpha with linear/hold/curve/scurve shapes and bend), marker, split_clip, move_track, delete_clip, delete_marker, delete_track, and delete_asset. New audio tracks default disconnected. Timing and loop edits, splits, and deletion affect linked clip partners. Picture clips cannot overlap on one layer.",
+    add("apply_edits", "Apply an atomic batch as one operator undo step. Use the revision from get_show. Supports project, track, clip (including all 6 automation curves: volume, balance, positionX, positionY, size, alpha with linear/hold/curve/scurve shapes and bend), marker, split_clip, move_track, delete_clip, delete_marker, delete_track, and delete_asset. New audio tracks default disconnected. Timing and loop edits, splits, and clip deletion affect linked clip partners; delete_track keeps partners on other tracks and unlinks them. Picture clips cannot overlap on one layer.",
         objectSchema({{"expected_revision", integer()}, {"operations", QJsonObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 256}, {"items", QJsonObject{{"oneOf", operations}}}}}}, {"expected_revision", "operations"}), false);
     add("history", "Undo or redo steps in the shared 32-step project history. Blocked during playback and Show mode.",
         objectSchema({{"expected_revision", integer()}, {"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"undo", "redo"}}}}, {"steps", integer(1, 32)}}, {"expected_revision", "action"}), false);
@@ -299,7 +219,7 @@ QJsonArray tools() {
         objectSchema({{"expected_revision", integer()}, {"paths", QJsonObject{{"type", "array"}, {"minItems", 1}, {"maxItems", 64}, {"items", QJsonObject{{"type", "string"}, {"minLength", 1}}}}}}, {"expected_revision", "paths"}), false);
     add("get_import", "Read the preparation job (preparing, ready, failed, cancelled, committed) and asset metadata. Poll until ready, failed, or cancelled; failures and cancellations add no assets.", objectSchema({{"job_id", field("string")}}, {"job_id"}), true);
     add("commit_import", "Add the ready job's assets to the current show as one undo step. Read get_show for a fresh revision before committing. Operator edits can continue during preparation; conflicts retain prepared assets for retry.", objectSchema({{"expected_revision", integer()}, {"job_id", field("string")}}, {"expected_revision", "job_id"}), false);
-    add("relink_media", "Search a local folder recursively by file name to relink offline media assets as one undo step. Blocked during playback and Show mode.",
+    add("relink_media", "Search a local folder recursively by file name to relink missing media assets as one undo step. Blocked during playback and Show mode.",
         objectSchema({{"expected_revision", integer()}, {"directory", QJsonObject{{"type", "string"}, {"minLength", 1}}}}, {"expected_revision", "directory"}), false);
 
     // 3. Hardware outputs, phone remote, project files & rehearsal transport
@@ -360,21 +280,10 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             } else if (kind == "delete_marker") {
                 if (!std::erase_if(p.show.markers, [&](const Marker& m) { return m.id == id.toStdString(); })) fail("Unknown marker ID");
             } else if (kind == "delete_track") {
-                int index = -1;
-                for (std::size_t i = 0; i < p.show.tracks.size(); ++i) if (p.show.tracks[i].id == id.toStdString()) { index = static_cast<int>(i); break; }
+                const int index = trackIndex(p.show, id.toStdString());
                 if (index < 0) fail("Unknown track ID");
                 if (p.show.tracks.size() <= 1) fail("Cannot delete the last remaining track");
-                QSet<QString> doomedLinks;
-                for (const auto& clip : p.show.clips) {
-                    if (clip.track == index && !clip.link.empty())
-                        doomedLinks.insert(QString::fromStdString(clip.link));
-                }
-                std::erase_if(p.show.clips, [&](const Clip& clip) {
-                    return clip.track == index ||
-                        (!clip.link.empty() && doomedLinks.contains(QString::fromStdString(clip.link)));
-                });
-                p.show.tracks.erase(p.show.tracks.begin() + index);
-                for (auto& clip : p.show.clips) if (clip.track > index) --clip.track;
+                deleteTrack(p.show, index);
             } else {
                 if (!p.assets.contains(id)) fail("Unknown asset ID");
                 if (std::any_of(p.show.clips.begin(), p.show.clips.end(), [&](const Clip& c) { return c.assetId == id.toStdString(); }))
@@ -403,8 +312,7 @@ void applyOperations(Project& p, const QJsonArray& operations) {
             const auto idxVal = patch["index"];
             if (!idxVal.isDouble() || !std::isfinite(idxVal.toDouble()) || std::floor(idxVal.toDouble()) != idxVal.toDouble())
                 fail("Invalid target track index");
-            int from = -1;
-            for (std::size_t i = 0; i < p.show.tracks.size(); ++i) if (p.show.tracks[i].id == id.toStdString()) { from = static_cast<int>(i); break; }
+            const int from = trackIndex(p.show, id.toStdString());
             if (from < 0) fail("Unknown track ID");
             const double toDouble = idxVal.toDouble();
             if (toDouble < 0 || toDouble >= static_cast<double>(p.show.tracks.size())) fail("Target track index is out of range");
@@ -763,7 +671,7 @@ QJsonObject McpServer::environmentReport() const {
         {"revision", static_cast<double>(revision_)},
         {"app", QJsonObject{
             {"name", "SimpleAVShow"},
-            {"version", QCoreApplication::applicationVersion().isEmpty() ? QString("0.6.0") : QCoreApplication::applicationVersion()},
+            {"version", QCoreApplication::applicationVersion()},
             {"os", QSysInfo::prettyProductName()},
             {"qt", QString::fromLatin1(QT_VERSION_STR)}
         }},
@@ -1207,6 +1115,7 @@ void McpServer::listMediaFilesAsync(const QJsonObject& a, std::shared_ptr<std::a
     watcher->setFuture(QtConcurrent::run([rootPath, recursive, cancelled, editCancelled] {
         constexpr int maxMatches = 256;
         constexpr int maxScanned = 4096;
+        const QStringList suffixes = importableSuffixes();
         QStringList paths;
         bool truncated = false;
         int scanned = 0;
@@ -1219,7 +1128,7 @@ void McpServer::listMediaFilesAsync(const QJsonObject& a, std::shared_ptr<std::a
             if (++scanned > maxScanned) { truncated = true; break; }
             const QFileInfo info(entry);
             if (!info.isFile()) continue;
-            if (mediaKindForSuffix(info.suffix()).isEmpty()) continue;
+            if (!suffixes.contains(info.suffix().toLower())) continue;
             if (paths.size() >= maxMatches) { truncated = true; break; }
             paths << entry;
         }
@@ -1229,7 +1138,7 @@ void McpServer::listMediaFilesAsync(const QJsonObject& a, std::shared_ptr<std::a
         for (const auto& path : paths) {
             const QFileInfo info(path);
             result.files.append(QJsonObject{{"name", info.fileName()}, {"path", info.absoluteFilePath()},
-                {"kind", mediaKindForSuffix(info.suffix())}, {"size_bytes", static_cast<double>(info.size())}});
+                {"kind", mediaKindName(path)}, {"size_bytes", static_cast<double>(info.size())}});
         }
         return result;
     }));
@@ -1244,13 +1153,8 @@ void McpServer::relinkMediaAsync(const QJsonObject& a, std::shared_ptr<std::atom
     if (!dirInfo.isAbsolute() || !dirInfo.exists() || !dirInfo.isDir())
         fail("Directory must be an existing absolute local folder");
 
-    struct OfflineItem { QString id, name, originalPath, baseName, binId; };
-    std::vector<OfflineItem> offlineItems;
-    for (const auto& asset : c_.project.assets) {
-        if (asset.offline)
-            offlineItems.push_back({asset.id, asset.name, asset.path, QFileInfo(asset.path).fileName().toLower(), asset.binId});
-    }
-    if (offlineItems.empty()) {
+    auto missing = c_.mediaToRelink();
+    if (missing.empty()) {
         auto result = snapshot();
         result.insert("relink", QJsonObject{{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
         finish(toolResult(result));
@@ -1267,16 +1171,15 @@ void McpServer::relinkMediaAsync(const QJsonObject& a, std::shared_ptr<std::atom
     trackBusyLease(lease, cancelled);
     ++activeAsyncJobs_;
 
-    struct RelinkResult {
-        std::vector<MediaAsset> loaded;
-        QJsonArray ambiguous;
-        QJsonArray partialCandidates;
-        QJsonArray errors;
-        bool truncated = false;
+    const auto candidatesJson = [](const std::vector<RelinkSearch::Candidates>& items) {
+        QJsonArray result;
+        for (const auto& item : items) result.append(QJsonObject{{"id", item.id}, {"name", item.name},
+            {"original_path", item.originalPath}, {"candidates", QJsonArray::fromStringList(item.files)}});
+        return result;
     };
-    auto* watcher = new QFutureWatcher<RelinkResult>(this);
-    connect(watcher, &QFutureWatcher<RelinkResult>::finished, this,
-        [this, watcher, expectedRev, jobGen, jobEditGen, lease, cancelled, finish = std::move(finish)]() mutable {
+    auto* watcher = new QFutureWatcher<RelinkSearch>(this);
+    connect(watcher, &QFutureWatcher<RelinkSearch>::finished, this,
+        [this, watcher, candidatesJson, expectedRev, jobGen, jobEditGen, lease, cancelled, finish = std::move(finish)]() mutable {
             const auto res = watcher->result(); watcher->deleteLater();
             releaseBusyLease(lease);
             activeAsyncJobs_ = std::max(0, activeAsyncJobs_ - 1);
@@ -1291,116 +1194,29 @@ void McpServer::relinkMediaAsync(const QJsonObject& a, std::shared_ptr<std::atom
                     {"revision", static_cast<double>(revision_)}}, true));
                 return;
             }
-            if (res.truncated) {
-                int remaining = 0;
-                for (const auto& asset : c_.project.assets) if (asset.offline) ++remaining;
-                auto result = snapshot();
-                result.insert("relink", QJsonObject{{"relinked", 0}, {"remaining_offline", remaining},
-                    {"ambiguous", res.ambiguous}, {"partial_candidates", res.partialCandidates},
-                    {"errors", res.errors}, {"truncated", true},
-                    {"note", "Directory scan reached the safety limit before completing; no media was relinked. Narrow the directory and retry."}});
-                finish(toolResult(result));
-                return;
-            }
-            if (!res.loaded.empty()) {
-                if (!c_.edit([&](Project& p) { for (const auto& asset : res.loaded) p.assets.insert(asset.id, asset); })) {
+            if (!res.found.empty()) {
+                if (!c_.relink(res.found)) {
                     finish(toolResult({{"error", c_.status}, {"revision", static_cast<double>(revision_)}}, true));
                     return;
                 }
-                const QString summary = QString("Agent relinked %1 media file%2.").arg(res.loaded.size()).arg(res.loaded.size() == 1 ? "" : "s");
+                const QString summary = QString("Agent relinked %1 media file%2.").arg(res.found.size()).arg(res.found.size() == 1 ? "" : "s");
                 c_.report(summary);
                 emit showModified(summary);
             }
-            int remaining = 0;
-            for (const auto& asset : c_.project.assets) if (asset.offline) ++remaining;
-            if (remaining == 0) c_.playbackProblem.clear();
+            QJsonObject report{{"relinked", static_cast<int>(res.found.size())},
+                {"remaining_offline", static_cast<int>(c_.mediaToRelink().size())}, {"ambiguous", candidatesJson(res.ambiguous)},
+                {"errors", QJsonArray::fromStringList(res.errors)}, {"truncated", res.truncated}};
+            if (res.truncated) {
+                report.insert("partial_candidates", candidatesJson(res.partial));
+                report.insert("note", "Directory scan reached the safety limit before completing; no media was relinked. Narrow the directory and retry.");
+            }
             auto result = snapshot();
-            result.insert("relink", QJsonObject{{"relinked", static_cast<int>(res.loaded.size())},
-                {"remaining_offline", remaining}, {"ambiguous", res.ambiguous},
-                {"errors", res.errors}, {"truncated", false}});
+            result.insert("relink", report);
             finish(toolResult(result));
         });
-
-    watcher->setFuture(QtConcurrent::run([rootPath, offlineItems = std::move(offlineItems), cancelled, editCancelled] {
-        auto normalizedParts = [](const QString& path) {
-            QString clean = path;
-            clean.replace('\\', '/');
-            return clean.toLower().split('/', Qt::SkipEmptyParts);
-        };
-        auto trailingMatchCount = [](const QStringList& a, const QStringList& b) {
-            int n = 0;
-            while (n < a.size() && n < b.size() && a[a.size() - 1 - n] == b[b.size() - 1 - n]) ++n;
-            return n;
-        };
-
-        QSet<QString> wantedNames;
-        for (const auto& item : offlineItems) wantedNames.insert(item.baseName);
-
+    watcher->setFuture(QtConcurrent::run([rootPath, missing = std::move(missing), cancelled, editCancelled] {
         constexpr int maxScanned = 32768;
-        int scanned = 0;
-        QMap<QString, QStringList> candidatesByName;
-        RelinkResult out;
-        QDirIterator it(rootPath, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            if (cancelled->load() || editCancelled->load()) return out;
-            const QString entry = it.next();
-            if (++scanned > maxScanned) { out.truncated = true; break; }
-            const QFileInfo info(entry);
-            if (!info.isFile()) continue;
-            const QString key = info.fileName().toLower();
-            if (wantedNames.contains(key)) candidatesByName[key].append(info.absoluteFilePath());
-        }
-
-        if (out.truncated) {
-            // Do not load or commit partial matches when the scan was incomplete.
-            for (const auto& item : offlineItems) {
-                const QStringList candidates = candidatesByName.value(item.baseName);
-                if (candidates.isEmpty()) continue;
-                QJsonArray candArr;
-                for (const auto& cPath : candidates) candArr.append(cPath);
-                out.partialCandidates.append(QJsonObject{{"id", item.id}, {"name", item.name},
-                    {"original_path", item.originalPath}, {"candidates", candArr}});
-            }
-            return out;
-        }
-
-        for (const auto& item : offlineItems) {
-            if (cancelled->load() || editCancelled->load()) return out;
-            const QStringList candidates = candidatesByName.value(item.baseName);
-            if (candidates.isEmpty()) continue;
-            QString chosen;
-            if (candidates.size() == 1) {
-                chosen = candidates.front();
-            } else {
-                const QStringList origParts = normalizedParts(item.originalPath);
-                int bestScore = -1;
-                QStringList bestMatches;
-                for (const auto& cand : candidates) {
-                    const int score = trailingMatchCount(origParts, normalizedParts(cand));
-                    if (score > bestScore) { bestScore = score; bestMatches = {cand}; }
-                    else if (score == bestScore) bestMatches << cand;
-                }
-                if (bestMatches.size() == 1) {
-                    chosen = bestMatches.front();
-                } else {
-                    QJsonArray candArr;
-                    for (const auto& cPath : bestMatches) candArr.append(cPath);
-                    out.ambiguous.append(QJsonObject{{"id", item.id}, {"name", item.name},
-                        {"original_path", item.originalPath}, {"candidates", candArr}});
-                    continue;
-                }
-            }
-            try {
-                auto isCancelled = [cancelled, editCancelled]() { return cancelled->load() || editCancelled->load(); };
-                auto asset = loadMedia(chosen, isCancelled);
-                if (isCancelled()) return out;
-                asset.id = item.id; asset.name = item.name; asset.binId = item.binId;
-                out.loaded.push_back(std::move(asset));
-            } catch (const std::exception& e) {
-                out.errors.append(QFileInfo(chosen).fileName() + ": " + QString::fromUtf8(e.what()));
-            }
-        }
-        return out;
+        return findMissingMedia(rootPath, missing, maxScanned, [&] { return cancelled->load() || editCancelled->load(); });
     }));
 }
 
@@ -1874,9 +1690,9 @@ void McpServer::projectActionAsync(const QJsonObject& a, std::shared_ptr<std::at
                         {"revision", static_cast<double>(revision_)}}, true));
                     return;
                 }
-                QString replaceErr;
-                if (!atomicPublishFile(stagedPackage, path, overwrite, replaceErr)) {
-                    finish(toolResult({{"error", replaceErr}, {"revision", static_cast<double>(revision_)}}, true));
+                try { publishFile(stagedPackage, path, overwrite); }
+                catch (const std::exception& e) {
+                    finish(toolResult({{"error", QString::fromUtf8(e.what())}, {"revision", static_cast<double>(revision_)}}, true));
                     return;
                 }
                 c_.report("Agent exported " + QFileInfo(path).fileName());

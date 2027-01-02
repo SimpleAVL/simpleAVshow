@@ -766,6 +766,23 @@ std::shared_ptr<const AudioData> rebindAudioSource(const std::shared_ptr<const A
 void setAudioPreparation(AudioPreparation value) noexcept { preference.store(value); }
 AudioPreparation audioPreparation() noexcept { return preference.load(); }
 
+namespace {
+const QStringList audioSuffixes{"wav", "aiff", "aif", "flac", "mp3", "ogg", "opus", "m4a", "aac", "wma"};
+const QStringList videoSuffixes{"mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg"};
+const QStringList imageSuffixes{"png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"};
+}
+MediaKind mediaKindOf(const QString& path) {
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (audioSuffixes.contains(suffix)) return MediaKind::Audio;
+    if (videoSuffixes.contains(suffix)) return MediaKind::Video;
+    return imageSuffixes.contains(suffix) ? MediaKind::Image : MediaKind::Unknown;
+}
+QStringList importableSuffixes() {
+    auto suffixes = audioSuffixes + videoSuffixes;
+    const auto readable = QImageReader::supportedImageFormats();
+    for (const auto& suffix : imageSuffixes) if (readable.contains(suffix.toLatin1())) suffixes << suffix;
+    return suffixes;
+}
 MediaAsset loadMedia(const QString& path, const std::function<bool()>& isCancelled) { return loadMedia(path, audioPreparation(), isCancelled); }
 MediaAsset loadMedia(const QString& path, AudioPreparation preparation, const std::function<bool()>& isCancelled) {
     if (isCancelled && isCancelled()) throw std::runtime_error("Media load cancelled");

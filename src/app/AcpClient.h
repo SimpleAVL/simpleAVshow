@@ -101,7 +101,6 @@ public:
 
     AcpState state() const { return state_; }
     QString agentName() const { return agentName_; }
-    QString agentVersion() const { return agentVersion_; }
     QString sessionId() const { return sessionId_; }
     QString lastError() const { return lastError_; }
     bool usedHttpMcp() const { return usedHttpMcp_; }
@@ -130,7 +129,6 @@ signals:
     void messageChunk(const QString& text);
     void thoughtChunk(const QString& text);
     void toolCallUpdated(const sav::AcpToolCallUpdate& update);
-    void planUpdated(const QStringList& entries);
     void permissionRequested(const sav::AcpPermissionRequest& request);
     void promptFinished(const QString& stopReason);
     void stderrReceived(const QString& text);
@@ -171,7 +169,7 @@ private:
     QProcess* process_ = nullptr;
     std::shared_ptr<ProcessTreeHandle> processTree_;
     AcpState state_ = AcpState::Disconnected;
-    QString agentName_, agentVersion_, sessionId_, lastError_;
+    QString agentName_, sessionId_, lastError_;
     QString program_;
     QStringList args_;
     QString cwd_;

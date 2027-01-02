@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "app/Relink.h"
 #include "app/MediaPool.h"
 #include "app/SourceMonitor.h"
 #include "app/AgentChatPanel.h"
@@ -203,7 +204,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     file->addAction("New show", QKeySequence::New, this, [this] {
         quint64 confirmedRev = 0;
         bool shouldDiscardAutosave = false;
-        if (!c_.canEdit() || !checkDiscard(&confirmedRev, false, &shouldDiscardAutosave)) return;
+        if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
         if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("New show cancelled because the show changed."); return; }
         if (shouldDiscardAutosave) c_.discardAutosave();
         c_.replace(newProject());
@@ -211,7 +212,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     file->addAction("Open…", QKeySequence::Open, this, [this] {
         quint64 confirmedRev = 0;
         bool shouldDiscardAutosave = false;
-        if (!c_.canEdit() || !checkDiscard(&confirmedRev, false, &shouldDiscardAutosave)) return;
+        if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
         const auto path = QFileDialog::getOpenFileName(this, "Open show", {}, "SimpleAVShow (*.savshow *.savshow.autosave *.savpack);;Show packages (*.savpack)");
         if (path.isEmpty()) return;
         if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open cancelled because the show changed while choosing a file."); return; }
@@ -228,7 +229,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     file->addSeparator(); file->addAction("Open demonstration", this, [this] {
         quint64 confirmedRev = 0;
         bool shouldDiscardAutosave = false;
-        if (!c_.canEdit() || !checkDiscard(&confirmedRev, false, &shouldDiscardAutosave)) return;
+        if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
         if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open demonstration cancelled because the show changed."); return; }
         if (shouldDiscardAutosave) c_.discardAutosave();
         c_.replace(demoProject(), {}, true, {}, demoName);
@@ -1016,9 +1017,8 @@ void MainWindow::commitInspector() {
         }
     }
     if (!inspectorDirty_) return;
-    automatic_ = true;
     if (!inspectedClip_.empty()) applyClip(); else if (!inspectedMarker_.empty()) applyMarker(); else applyTrack();
-    automatic_ = false; touched_.clear();
+    touched_.clear();
 }
 void MainWindow::autoApply(QWidget* field) {
     const auto dirty = [this, field] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(field); } };
@@ -1051,7 +1051,7 @@ void MainWindow::importMedia() {
     if (!c_.canEdit()) return;
     commitInspector(); // The file dialog takes focus; typed text must not count as a concurrent change.
     const quint64 initialRev = c_.projectRevision();
-    const auto paths = QFileDialog::getOpenFileNames(this, "Import media", {}, "Media (*.wav *.aiff *.aif *.flac *.mp3 *.ogg *.m4a *.mp4 *.mov *.mkv *.webm *.avi *.png *.jpg *.jpeg *.bmp *.webp);;All files (*)");
+    const auto paths = QFileDialog::getOpenFileNames(this, "Import media", {}, "Media (*." + importableSuffixes().join(" *.") + ");;All files (*)");
     if (paths.isEmpty()) return;
     if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Import cancelled because the show changed."); return; }
     importPaths(paths);
@@ -1128,7 +1128,7 @@ void MainWindow::dropEvent(QDropEvent* event) {
     if (paths.size() == 1 && (paths[0].endsWith(".savshow", Qt::CaseInsensitive) || isProjectPackage(paths[0]))) {
         quint64 confirmedRev = 0;
         bool shouldDiscardAutosave = false;
-        if (c_.canEdit() && checkDiscard(&confirmedRev, false, &shouldDiscardAutosave) && c_.canEdit() && c_.projectRevision() == confirmedRev)
+        if (c_.canEdit() && checkDiscard(&confirmedRev, &shouldDiscardAutosave) && c_.canEdit() && c_.projectRevision() == confirmedRev)
             openPath(paths[0], shouldDiscardAutosave);
     }
     else importPaths(paths);
@@ -1136,7 +1136,7 @@ void MainWindow::dropEvent(QDropEvent* event) {
 void MainWindow::relinkMedia(bool afterOpening) {
     QStringList missing;
     // Files can vanish after opening too: anything playback needs and cannot find is offered.
-    for (const auto& a : c_.project.assets) if (Controller::needsRelink(a)) missing << a.name + "  —  " + (a.offline ? a.problem : "The file is no longer at " + a.path);
+    for (const auto& a : c_.mediaToRelink()) missing << a.name + "  —  " + (a.offline ? a.problem : "The file is no longer at " + a.path);
     if (missing.isEmpty()) { if (!afterOpening) c_.report("All media is online."); return; }
     if (!c_.canEdit()) return;
     commitInspector(); // As in importMedia(): the folder dialog must not turn typed text into a concurrent change.
@@ -1152,44 +1152,31 @@ void MainWindow::relinkMedia(bool afterOpening) {
     const QString folder = QFileDialog::getExistingDirectory(this, "Folder containing the missing media");
     if (folder.isEmpty()) return;
     if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Relink cancelled because the show changed."); return; }
-    // Search by file name below the chosen folder, then load matches off the GUI thread.
-    QMap<QString, QString> wanted; // Lower-case file name → asset id.
-    for (const auto& a : c_.project.assets) if (Controller::needsRelink(a)) wanted.insert(QFileInfo(a.path).fileName().toLower(), a.id);
-    if (wanted.isEmpty()) { c_.report("All media is online."); return; }
+    const auto wanted = c_.mediaToRelink();
+    if (wanted.empty()) { c_.report("All media is online."); return; }
     const quint64 lease = c_.acquireBusy();
     if (!lease) { c_.report("Wait for the current file operation to finish"); return; }
     const quint64 expectedRev = initialRev;
     auto* progress = new QProgressDialog("Searching for missing media…", QString(), 0, 0, this); progress->setWindowModality(Qt::WindowModal); progress->setMinimumDuration(0); progress->show();
-    auto* watcher = new QFutureWatcher<MediaResult>(this);
-    connect(watcher, &QFutureWatcher<MediaResult>::finished, this, [this, watcher, progress, lease, expectedRev] {
+    auto* watcher = new QFutureWatcher<RelinkSearch>(this);
+    connect(watcher, &QFutureWatcher<RelinkSearch>::finished, this, [this, watcher, progress, lease, expectedRev] {
         const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
         if (!c_.canEdit() || c_.projectRevision() != expectedRev) { c_.report("Relink discarded because the show changed while searching."); return; }
         // A replacement the show cannot use (shorter than a clip needs) is rejected as a whole; say why.
         auto errors = result.errors; std::size_t relinked = 0;
-        if (!result.assets.empty()) {
-            if (c_.edit([&](Project& p) { for (const auto& a : result.assets) p.assets.insert(a.id, a); })) relinked = result.assets.size();
+        for (const auto& item : result.ambiguous)
+            errors << QString("%1: %2 files fit equally well. Choose a folder that contains only the right one.\n%3").arg(item.name).arg(item.files.size()).arg(item.files.join("\n"));
+        if (!result.found.empty()) {
+            if (c_.relink(result.found)) relinked = result.found.size();
             else errors << "The found files do not fit the show: " + c_.status;
         }
-        int remaining = 0; for (const auto& a : c_.project.assets) remaining += Controller::needsRelink(a);
+        const auto remaining = c_.mediaToRelink().size();
         const QString summary = QString("Relinked %1 media file%2.").arg(relinked).arg(relinked == 1 ? "" : "s") +
             (remaining ? QString(" %1 still missing.").arg(remaining) : "");
         if (!errors.isEmpty()) QMessageBox::warning(this, "Some media could not be relinked", summary + "\n\n" + errors.join("\n\n"));
-        c_.report(summary); if (!remaining && !c_.armFailed()) c_.playbackProblem.clear(); // Still disarmed: keep that warning.
+        c_.report(summary);
     });
-    const auto offline = c_.project.assets;
-    watcher->setFuture(QtConcurrent::run([folder, wanted, offline]() {
-        MediaResult result; QSet<QString> found;
-        for (QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
-            const QString path = it.next(); const auto key = QFileInfo(path).fileName().toLower();
-            if (!wanted.contains(key) || found.contains(key)) continue;
-            found.insert(key);
-            try {
-                auto a = loadMedia(path); const auto& entry = offline[wanted.value(key)];
-                a.id = entry.id; a.name = entry.name; a.binId = entry.binId; result.assets.push_back(std::move(a));
-            } catch (const std::exception& e) { result.errors << QFileInfo(path).fileName() + ": " + QString::fromUtf8(e.what()); }
-        }
-        return result;
-    }));
+    watcher->setFuture(QtConcurrent::run([folder, wanted] { return findMissingMedia(folder, wanted); }));
 }
 void MainWindow::reloadAudio(AudioPreparation previous) {
     // Undo and redo can bring back assets the show no longer holds; they are prepared too.
@@ -1300,12 +1287,7 @@ void MainWindow::deleteTrack() {
             .arg(clips).arg(clips == 1 ? "" : "s"), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
     if (!c_.canEdit() || c_.projectRevision() != rev) { c_.report("Track deletion cancelled because the show changed."); return; }
     c_.edit([=](Project& p) {
-        int currentIndex = -1;
-        for (std::size_t i = 0; i < p.show.tracks.size(); ++i) if (p.show.tracks[i].id == trackId) { currentIndex = static_cast<int>(i); break; }
-        if (currentIndex < 0) return;
-        std::erase_if(p.show.clips, [=](const Clip& clip) { return clip.track == currentIndex; });
-        p.show.tracks.erase(p.show.tracks.begin() + currentIndex);
-        for (auto& clip : p.show.clips) if (clip.track > currentIndex) --clip.track;
+        if (const int current = trackIndex(p.show, trackId); current >= 0) sav::deleteTrack(p.show, current);
     });
 }
 void MainWindow::showTrackMenu(QPoint globalPos, bool onTrack) {
@@ -1821,7 +1803,7 @@ void MainWindow::rebuildRecentMenu() {
             }
             quint64 confirmedRev = 0;
             bool shouldDiscardAutosave = false;
-            if (!c_.canEdit() || !checkDiscard(&confirmedRev, false, &shouldDiscardAutosave)) return;
+            if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
             if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open cancelled because the show changed."); return; }
             openPath(path, shouldDiscardAutosave);
         });
@@ -1971,7 +1953,7 @@ void MainWindow::offerUntitledRecovery() {
     if (answer == QMessageBox::Yes) openPath(sidecar.filePath());
     else QFile::remove(sidecar.filePath());
 }
-bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bool* shouldDiscardAutosave) {
+bool MainWindow::checkDiscard(quint64* confirmedRev, bool* shouldDiscardAutosave) {
     commitInspector(); // Typed text counts as an unsaved change before deciding whether to ask.
     if (shouldDiscardAutosave) *shouldDiscardAutosave = false;
     if (!c_.dirty) {
@@ -1995,8 +1977,7 @@ bool MainWindow::checkDiscard(quint64* confirmedRev, bool discardAutosaveNow, bo
         c_.report("Discard cancelled because the show changed while the prompt was open.");
         return false;
     }
-    if (discardAutosaveNow) c_.discardAutosave();
-    else if (shouldDiscardAutosave) *shouldDiscardAutosave = true;
+    if (shouldDiscardAutosave) *shouldDiscardAutosave = true;
     if (confirmedRev) *confirmedRev = before;
     return true;
 }
@@ -2021,7 +2002,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
     quint64 confirmedRev = 0;
     bool shouldDiscardAutosave = false;
-    if (!checkDiscard(&confirmedRev, false, &shouldDiscardAutosave) || c_.busy || c_.projectRevision() != confirmedRev || (!confirmedLiveStop && isLive())) {
+    if (!checkDiscard(&confirmedRev, &shouldDiscardAutosave) || c_.busy || c_.projectRevision() != confirmedRev || (!confirmedLiveStop && isLive())) {
         if (!confirmedLiveStop && isLive()) c_.report("Quit cancelled because playback or Show mode became active.");
         else if (c_.projectRevision() != confirmedRev) c_.report("Quit cancelled because the show changed.");
         event->ignore();
