@@ -206,13 +206,14 @@ int trackIndex(const Show& show, const std::string& id) {
     return it == show.tracks.end() ? -1 : static_cast<int>(it - show.tracks.begin());
 }
 void deleteTrack(Show& show, int index) {
+    std::map<std::string, int> partners; // Left on other tracks, for each link the track's clips have.
+    for (const auto& clip : show.clips) if (clip.track == index && !clip.link.empty()) partners[clip.link] = 0;
     std::erase_if(show.clips, [=](const Clip& clip) { return clip.track == index; });
     show.tracks.erase(show.tracks.begin() + index);
-    std::map<std::string, int> linked;
-    for (const auto& clip : show.clips) ++linked[clip.link];
+    for (const auto& clip : show.clips) if (const auto it = partners.find(clip.link); it != partners.end()) ++it->second;
     for (auto& clip : show.clips) {
         if (clip.track > index) --clip.track;
-        if (linked[clip.link] == 1) clip.link.clear();
+        if (const auto it = partners.find(clip.link); it != partners.end() && it->second == 1) clip.link.clear();
     }
 }
 QString clipName(const Project& p, const Clip& clip) {

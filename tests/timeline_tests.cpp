@@ -365,6 +365,8 @@ private slots:
         QVERIFY(c.edit([](Project& p) { auto third = p.show.clips[1]; third.id = "t2"; third.start = frames(4); p.show.clips.push_back(third); }));
         timeline->selectTrack(0); press(QMessageBox::Yes);
         QCOMPARE(show.clips.size(), std::size_t{2}); for (const auto& clip : show.clips) QCOMPARE(clip.link, std::string("pair"));
+        // A link the deleted track has no part in stays, such as one whose partner an agent adds later in the same batch.
+        auto partial = show; partial.clips.resize(1); sav::deleteTrack(partial, 1); QCOMPARE(partial.clips[0].link, std::string("pair"));
         QVERIFY(c.edit([](Project& p) { p.show.clips.clear(); p.show.tracks.resize(1); })); QVERIFY(!remove->isEnabled());
         c.dirty = false;
     }

@@ -83,7 +83,7 @@ To reorder tracks, drag a track header up or down; a line shows where it will la
 
 Reordering audio tracks does not change how existing clips sound, but a video placed on a picture layer sends its sound to the first matching audio track from the top. Picture layers stack like in other timeline editors: the topmost picture track is in front, and each track below it sits further back. **Overlay** draws over **Background**. To crossfade or layer graphics, put the incoming image on a picture track above the outgoing one and animate its opacity. (Shows saved by older versions, which drew the top track at the back, have their picture tracks reordered when opened so they look the same.)
 
-To remove a track, select it and click **Delete track** in the inspector, or right-click its header and choose **Delete selected track…** (also in the **Project** menu). The confirmation dialog tells you the track name and how many clips it contains. Linked clips on other tracks stay and are unlinked. At least one track must remain in the project, and Undo brings a deleted track right back.
+To remove a track, select it and click **Delete track** in the inspector, or right-click its header and choose **Delete selected track…** (also in the **Project** menu). The confirmation dialog tells you the track name and how many clips it contains. Linked clips on other tracks stay; one left without a partner is unlinked. At least one track must remain in the project, and Undo brings a deleted track right back.
 
 ---
 

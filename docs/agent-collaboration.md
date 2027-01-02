@@ -71,7 +71,7 @@ The top-bar **Agent** button always shows what the agent can do right now: no do
 - **Your Stop All always wins:** Clicking **Stop All** also cancels any agent playback command that hasn't run yet, so an agent can't restart playback you just stopped. Disconnecting the chat, starting a **New** session, or entering Show mode does the same for that agent. Playback an agent already started keeps going until you stop it.
 - **Same locks as the operator:** Agent edits are blocked during Show mode, playback, active async voices, or busy operations. Background media preparation can run while you edit or rehearse, though committing the prepared assets still waits until the editor is unlocked.
 - **Optimistic revision checks:** If you edit the show (or even have uncommitted typing in an inspector field, which commits automatically first) after the agent last read it, the agent's write fails with a revision conflict instead of overwriting your work. The agent simply reads the latest show and retries.
-- **Linked clips stay linked:** Moving, trimming, looping, or deleting one clip in a linked video/audio pair updates its partner automatically. To detach them, the agent patches the clip with an empty `link` first. Deleting a whole track keeps linked clips on other tracks and unlinks them.
+- **Linked clips stay linked:** Moving, trimming, looping, or deleting one clip in a linked video/audio pair updates its partner automatically. To detach them, the agent patches the clip with an empty `link` first. Deleting a whole track keeps linked clips on other tracks; one left without a partner is unlinked.
 
 ---
 

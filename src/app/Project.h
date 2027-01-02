@@ -116,7 +116,7 @@ void fitDuration(Project& project);
 void moveTrack(Show& show, int from, int to);
 // The position of the track with this id, or -1.
 int trackIndex(const Show& show, const std::string& id);
-// Removes a track and its clips. Linked partners on other tracks stay, unlinked once they are alone.
+// Removes a track and its clips. Linked partners on other tracks stay; one left alone loses its link.
 void deleteTrack(Show& show, int index);
 // What the timeline and the phone remote call a clip: its media, or the first line of its text.
 QString clipName(const Project& project, const Clip& clip);
