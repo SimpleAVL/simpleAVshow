@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "support.h"
 #include <QtTest>
 #include <QAction>
 #include <QCryptographicHash>
@@ -10,12 +11,12 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 
 using namespace sav;
+using namespace sav::test;
 namespace {
 const QString setupName = "SimpleAVShow-windows-x86_64-setup.exe";
 QJsonObject release(const QString& tag, const QString& installerUrl = "https://github.com/x/setup.exe", const QByteArray& content = "setup") {
@@ -54,13 +55,11 @@ QString checkNow(UpdateChecker& updates) {
 }
 class UpdateTests : public QObject {
     Q_OBJECT
-    QTemporaryDir settings_;
+    Home home_;
 private slots:
     void initTestCase() {
-        QCoreApplication::setOrganizationName("SimpleAVShowTests"); QCoreApplication::setApplicationName("UpdateTests");
+        home_.setUp("UpdateTests");
         QCoreApplication::setApplicationVersion("1.1.0");
-        QStandardPaths::setTestModeEnabled(true);
-        QSettings::setDefaultFormat(QSettings::IniFormat); QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
     }
     void init() { QSettings().clear(); }
     void parsesReleases() {

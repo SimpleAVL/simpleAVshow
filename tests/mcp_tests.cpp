@@ -1,6 +1,6 @@
 #include "app/MainWindow.h"
+#include "support.h"
 #include <QtTest>
-#include "ReportUncaught.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QJsonDocument>
@@ -13,11 +13,11 @@
 #include <QProcess>
 #include <QSpinBox>
 #include <QTemporaryDir>
-#include <QStandardPaths>
 #include <QFile>
 #include <QTcpSocket>
 
 using namespace sav;
+using namespace sav::test;
 namespace {
 struct Response { int status = 0; QJsonObject body; QByteArray sessionId; };
 Response http(McpServer& server, QByteArray body, QByteArray method = "POST", QMap<QByteArray, QByteArray> headers = {}) {
@@ -28,10 +28,7 @@ Response http(McpServer& server, QByteArray body, QByteArray method = "POST", QM
     request.setRawHeader("Accept", "application/json, text/event-stream");
     request.setRawHeader("MCP-Protocol-Version", "2025-11-25");
     for (auto it = headers.begin(); it != headers.end(); ++it) request.setRawHeader(it.key(), it.value());
-    auto* reply = manager.sendCustomRequest(request, method, body);
-    QEventLoop loop; QTimer timer; timer.setSingleShot(true);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit); timer.start(5000); loop.exec();
+    const auto reply = exchange(manager, request, method, body);
     return {reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), QJsonDocument::fromJson(reply->readAll()).object(),
         reply->rawHeader("Mcp-Session-Id")};
 }
@@ -51,12 +48,11 @@ QJsonObject edits(McpServer& server, QJsonArray operations, double expected = -1
 }
 class McpTests : public QObject {
     Q_OBJECT
+    Home home_;
 private slots:
     void initTestCase() {
-        QCoreApplication::setOrganizationName("SimpleAVShowTests");
-        QCoreApplication::setApplicationName("McpTests");
+        home_.setUp("McpTests");
         QCoreApplication::setApplicationVersion("9.8.7");
-        QStandardPaths::setTestModeEnabled(true);
     }
     void protocolAndLocalAccess() {
         Controller c; McpServer server(c);

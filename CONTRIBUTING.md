@@ -86,7 +86,17 @@ ctest --test-dir build-core --output-on-failure
 
 They cover hold boundaries, async looping/finish, pause/resume, seeks, MIDI, HTTP and OSC timing, routing isolation, pan, clipping, Stop All, project end, large timeline scheduling, disk-buffer handoffs, cache failures, and callback allocation/I/O checks.
 
-The Qt suite (`app_tests`, built with the app) adds media decoding and caching, direct WAV streaming, video seeks, project and package round-trips, malformed input, undo/redo, Show-mode UI, device selection, and the MIDI cue editor. The FFmpeg CLI generates its fixtures; media tests skip when it is not on PATH.
+The Qt suites are built with the app, one program for each area:
+
+- `project_tests`: saving, recovery, relinking, malformed input, and undo/redo.
+- `package_tests`: `.savpack` export, import, and rejection of unsafe packages.
+- `media_tests`: decoding, audio caches, direct WAV streaming, and video seeks.
+- `streaming_tests`: audio decoded from its original file during playback.
+- `playback_tests`: device selection, missing media, and MIDI.
+- `timeline_tests`: tracks, splits, ripple edits, and automation.
+- `window_tests`: the inspector, Outputs, Show mode, and the MIDI cue editor.
+
+The FFmpeg CLI generates their fixtures; media tests skip when it is not on PATH. Shared helpers are in `tests/support.h` and `tests/media_fixtures.h`. To add a suite, put it in `tests/<name>_tests.cpp` and add its name to the list in `CMakeLists.txt`.
 
 `media_pool_tests` exercises bin editing and persistence, thumbnails, source playback, seeking and isolation from the program picture and cues. Set `SAV_TEST_AUDIO_DEVICE=1` to include a silent source-to-show playback test on the default audio device. For the drag-and-drop test, run `QT_QPA_PLATFORM=minimal build/media_pool_tests dragToBinAndTimeline`. Qt's offscreen plugin skips the drag loop.
 
@@ -99,7 +109,7 @@ On a Windows desktop with two extended displays, run the opt-in audience-display
 ```powershell
 $env:QT_QPA_PLATFORM = 'windows'
 $env:SAV_TEST_DISPLAYS = '1'
-build\Release\app_tests.exe programOutputUsesSecondaryScreen
+build\Release\window_tests.exe programOutputUsesSecondaryScreen
 ```
 
 It opens and reopens fullscreen output on the second display and checks that the editor stays on its original display. Run it in the signed-in desktop session; an SSH session alone does not provide that desktop.
@@ -110,7 +120,7 @@ requires a single-threaded COM apartment) and run the stream-inventory regressio
 ```powershell
 $env:QT_QPA_PLATFORM = 'windows'
 $env:SAV_TEST_ASIO_DEVICE = 'VB-Matrix VASIO-64A' # Or the intended ASIO interface
-build\Release\app_tests.exe connectedAsioDeviceRemainsAvailableWhileStreamIsOpen
+build\Release\playback_tests.exe connectedAsioDeviceRemainsAvailableWhileStreamIsOpen
 ```
 
 It plays silence and verifies that the connected output remains available while
@@ -119,7 +129,7 @@ The optional `SAV_TEST_AUDIO_DEVICE=1` heartbeat should also run on the native
 Windows desktop when the selected backend is ASIO. Keep other test processes
 from opening the same driver at the same time.
 
-The MCP, ACP, and phone-remote suites (`mcp_tests`, `acp_tests`, `remote_tests`) exercise the local MCP HTTP endpoint and stdio proxy, authentication, protocol discovery, shared edits, revision conflicts, atomic rollback/undo, linked trimming, asynchronous media preparation, embedded ACP agent chat (against `mock_acp_agent`), and the local phone remote's transport, cue navigation, and Show mode endpoints. They run offscreen alongside the app tests and need no external agent or service. `update_tests` covers the update check, download verification, and update dialog against a local stand-in for GitHub.
+The MCP, ACP, and phone-remote suites (`mcp_tests`, `acp_tests`, `remote_tests`) exercise the local MCP HTTP endpoint and stdio proxy, authentication, protocol discovery, shared edits, revision conflicts, atomic rollback/undo, linked trimming, asynchronous media preparation, embedded ACP agent chat (against `mock_acp_agent`), and the local phone remote's transport, cue navigation, and Show mode endpoints. They run offscreen alongside the other suites and need no external agent or service. `update_tests` covers the update check, download verification, and update dialog against a local stand-in for GitHub.
 
 Clang/GCC builds support `-DSAV_SANITIZE=ON` (AddressSanitizer + UBSan) or `-DSAV_TSAN=ON` (ThreadSanitizer); the two cannot be combined. CI runs the transport tests under ThreadSanitizer.
 

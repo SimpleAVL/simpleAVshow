@@ -1,8 +1,8 @@
 #include "app/MainWindow.h"
+#include "support.h"
 #include "app/MediaPool.h"
 #include "app/SourceMonitor.h"
 #include "app/Theme.h"
-#include "ReportUncaught.h"
 #include <QtTest>
 #include <QComboBox>
 #include <QDrag>
@@ -16,11 +16,11 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QSlider>
-#include <QStandardPaths>
 #include <QThreadPool>
 #include <QToolButton>
 
 using namespace sav;
+using namespace sav::test;
 namespace {
 QListWidgetItem* itemFor(QListWidget* list, const QString& id) {
     for (int i = 0; i < list->count(); ++i)
@@ -71,23 +71,16 @@ QColor thumbnail(QListWidgetItem* item) {
 
 class MediaPoolTests : public QObject {
     Q_OBJECT
-    QTemporaryDir directory_;
+    Home home_;
 private slots:
     void initTestCase() {
-        QVERIFY(directory_.isValid());
-        QCoreApplication::setOrganizationName("SimpleAVShowTests");
-        QCoreApplication::setApplicationName("MediaPool-" + newId());
-        QStandardPaths::setTestModeEnabled(true);
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, directory_.path());
-        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, directory_.path());
+        home_.setUp("MediaPoolTests");
         theme::apply(*qApp);
     }
     void init() { QSettings().clear(); }
     void cleanupTestCase() {
         QThreadPool::globalInstance()->waitForDone();
-        const auto cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-        if (!cache.isEmpty()) QVERIFY(QDir(cache).removeRecursively());
+        home_.removeCaches();
     }
 
     void binsSurviveSavePackageMissingMediaAndUndo() {

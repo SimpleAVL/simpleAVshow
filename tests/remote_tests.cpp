@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "support.h"
 #include <QtTest>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -6,9 +7,9 @@
 #include <QJsonDocument>
 #include <QDialog>
 #include <QPushButton>
-#include <QStandardPaths>
 
 using namespace sav;
+using namespace sav::test;
 namespace {
 struct Response { int status = 0; QByteArray type, body; QJsonObject json() const { return QJsonDocument::fromJson(body).object(); } };
 Response http(RemoteServer& server, QString path, QByteArray method = "GET", QByteArray body = {}, QMap<QByteArray, QByteArray> headers = {}) {
@@ -16,10 +17,7 @@ Response http(RemoteServer& server, QString path, QByteArray method = "GET", QBy
     QNetworkRequest request{QUrl(QString("http://127.0.0.1:%1%2").arg(server.port()).arg(path))};
     if (method == "POST") request.setRawHeader("Content-Type", "application/json");
     for (auto it = headers.begin(); it != headers.end(); ++it) request.setRawHeader(it.key(), it.value());
-    auto* reply = manager.sendCustomRequest(request, method, body);
-    QEventLoop loop; QTimer timer; timer.setSingleShot(true);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit); timer.start(5000); loop.exec();
+    const auto reply = exchange(manager, request, method, body);
     return {reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), reply->header(QNetworkRequest::ContentTypeHeader).toByteArray(), reply->readAll()};
 }
 Response send(RemoteServer& server, QByteArray action, QMap<QByteArray, QByteArray> headers = {}) {
@@ -29,11 +27,10 @@ void settle(Controller& c) { float samples[2]{}; c.transport.render(samples, 1, 
 }
 class RemoteTests : public QObject {
     Q_OBJECT
+    Home home_;
 private slots:
     void initTestCase() {
-        QCoreApplication::setOrganizationName("SimpleAVShowTests");
-        QCoreApplication::setApplicationName("RemoteTests");
-        QStandardPaths::setTestModeEnabled(true);
+        home_.setUp("RemoteTests");
     }
     void pageStateAndAccess() {
         Controller c; RemoteServer server(c);

@@ -309,8 +309,9 @@ jobs:
             # Windows can drop a crashed test's buffered stdout; rerun the Qt suites into files (QtTest flushes per line).
             # -nocrashhandler lets the tests' terminate handler print an uncaught exception's message to stderr.
             $env:QT_QPA_PLATFORM = 'offscreen'
-            foreach ($suite in 'app', 'mcp', 'acp', 'update') {
-              & "build/Release/${suite}_tests.exe" -nocrashhandler -o "$suite-tests.txt,txt" 2> "$suite-stderr.txt"
+            foreach ($program in Get-ChildItem build/Release/*_tests.exe -Exclude transport_tests.exe) {
+              $suite = $program.BaseName -replace '_tests$'
+              & $program.FullName -nocrashhandler -o "$suite-tests.txt,txt" 2> "$suite-stderr.txt"
               Write-Host "${suite}_tests exit code: $LASTEXITCODE"
               if (Test-Path "$suite-tests.txt") { Get-Content "$suite-tests.txt" | Select-String -NotMatch '^PASS' }
               if (Test-Path "$suite-stderr.txt") { Get-Content "$suite-stderr.txt" | Select-String -NotMatch 'probeDevices|^\s*$' }

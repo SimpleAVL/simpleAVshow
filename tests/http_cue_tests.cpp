@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "support.h"
 #include "app/HttpCueEditor.h"
 #include "app/SimpleAUHostSettings.h"
 #include <QDialog>
@@ -10,17 +11,16 @@
 #include <QPushButton>
 #include <QCheckBox>
 #include <QAction>
-#include "ReportUncaught.h"
 #include <QtTest>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUdpSocket>
 #include <QNetworkDatagram>
 
 using namespace sav;
+using namespace sav::test;
 namespace {
 // Receive real requests on an ephemeral loopback port. Replies are explicitly
 // released by the test so order and cancellation don't depend on server speed.
@@ -59,24 +59,14 @@ public:
         socket->disconnectFromHost();
     }
 };
-void choose(QComboBox* box, int row) {
-    QVERIFY(box && row >= 0 && row < box->count());
-    box->setCurrentIndex(row);
-    box->activated(row);
-}
-void playOneFrame(Controller& c) {
-    QVERIFY(c.transport.command({Action::Play}));
-    c.transport.render(nullptr, 1, 0);
-}
 }
 
 class HttpCueTests : public QObject {
     Q_OBJECT
+    Home home_;
 private slots:
     void initTestCase() {
-        QCoreApplication::setOrganizationName("SimpleAVShowTests");
-        QCoreApplication::setApplicationName("HttpCueTests-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
-        QStandardPaths::setTestModeEnabled(true);
+        home_.setUp("HttpCueTests");
     }
     void init() { QSettings().clear(); }
     void cleanup() { QSettings().clear(); }
@@ -104,7 +94,7 @@ private slots:
         }
         c.setShowMode(true);
         QVERIFY(!c.configureSimpleAUHost({url, "token"})); c.setShowMode(false);
-        playOneFrame(c); QVERIFY(!c.configureSimpleAUHost({url, "token"})); c.stopAll();
+        playOneFrame(c.transport); QVERIFY(!c.configureSimpleAUHost({url, "token"})); c.stopAll();
         const auto revision = c.projectRevision();
         QVERIFY(c.configureSimpleAUHost({url, "TestSecret_123"}));
         QCOMPARE(c.projectRevision(), revision); QVERIFY(!c.dirty);
@@ -121,7 +111,7 @@ private slots:
         reopened.replace(p); QVERIFY(reopened.preflight(false).join(" ").contains("access token"));
         QVERIFY(!reopened.testHttp(p.show.markers[0].http));
         reopened.status.clear();
-        playOneFrame(reopened); QTRY_VERIFY(reopened.status.contains("access token"));
+        playOneFrame(reopened.transport); QTRY_VERIFY(reopened.status.contains("access token"));
         QCOMPARE(reopened.transport.state(), State::Playing); reopened.stopAll();
     }
     void rememberedTokensStayScopedAndCanBeRotatedOrForgotten() {
@@ -210,9 +200,9 @@ private slots:
             {"POST", receiver.url("/api/v1/actions/tune/apply"), "{}"}, {"PATCH", other.url("/light"), "{}"}}}};
         c.replace(p);
         QVERIFY(c.configureSimpleAUHost({url, "DemoToken_Z"}));
-        playOneFrame(c); QCOMPARE(c.transport.state(), State::Held);
+        playOneFrame(c.transport); QCOMPARE(c.transport.state(), State::Held);
         QTest::qWait(20); QVERIFY(receiver.calls.empty());
-        playOneFrame(c); QTRY_COMPARE(receiver.calls.size(), 1);
+        playOneFrame(c.transport); QTRY_COMPARE(receiver.calls.size(), 1);
         QCOMPARE(receiver.calls[0].line, "POST /api/v1/actions/tune/staged-key HTTP/1.1");
         QCOMPARE(receiver.calls[0].body, QByteArray::fromStdString(stage.body));
         QCOMPARE(receiver.calls[0].authorization, "Bearer DemoToken_Z"); receiver.reply(0);
@@ -468,13 +458,13 @@ private slots:
         c.replace(p); QVERIFY(!c.needsMidi());
         QVERIFY(c.seek(2)); QTest::qWait(25); QCOMPARE(receiver.calls.size(), 0);
         c.setShowMode(true);
-        playOneFrame(c); QCOMPARE(c.transport.state(), State::Held);
+        playOneFrame(c.transport); QCOMPARE(c.transport.state(), State::Held);
         QTRY_COMPARE(receiver.calls.size(), 1);
         QCOMPARE(receiver.calls[0].line, "PATCH /scene?fade=1 HTTP/1.1");
         QVERIFY(receiver.calls[0].headers.contains("content-type: application/json"));
         QCOMPARE(receiver.calls[0].body, QByteArray::fromStdString(body));
         // A slow unrelated request cannot stall Continue or another cue.
-        playOneFrame(c); QCOMPARE(c.transport.state(), State::Playing);
+        playOneFrame(c.transport); QCOMPARE(c.transport.state(), State::Playing);
         QTRY_COMPARE(receiver.calls.size(), 2);
         QCOMPARE(receiver.calls[1].line, "POST /stage HTTP/1.1");
         QCOMPARE(receiver.calls[1].body, R"({"root":"db"})");
@@ -495,7 +485,7 @@ private slots:
         c.replace(p);
         for (const int code : {400, 503, 307}) {
             const auto before = receiver.calls.size();
-            QVERIFY(c.seek(0)); playOneFrame(c);
+            QVERIFY(c.seek(0)); playOneFrame(c.transport);
             QTRY_COMPARE(receiver.calls.size(), before + 1);
             receiver.reply(before, code, code == 307 ? "Location: /wrong\r\n" : "");
             QTRY_VERIFY(c.status.contains(QString("HTTP %1").arg(code)));
@@ -513,7 +503,7 @@ private slots:
                               {"PATCH", receiver.url("/slow"), "{}"}}},
                           {"b", "Panic", 0, false, CueTiming::Arrival, {}, {{"POST", base + "panic", "{}"}}},
                           {"c", "Lights", 0, false, CueTiming::Arrival, {}, {{"PATCH", receiver.url("/lights"), "{}"}}}};
-        c.replace(p); playOneFrame(c);
+        c.replace(p); playOneFrame(c.transport);
         QTRY_COMPARE(receiver.calls.size(), 2);
         const int stage = receiver.calls[0].line.contains("/staged-key ") ? 0 : 1;
         QVERIFY(receiver.calls[stage].line.contains("/staged-key "));
@@ -535,7 +525,7 @@ private slots:
         p.show.markers = {{"a", "Busy", 0, false, CueTiming::Arrival, {}, {
                               {"POST", base + "staged-key", "{}"}, {"POST", base + "apply", "{}"}}},
                           {"b", "Late", 0, false, CueTiming::Arrival, {}, {{"POST", base + "panic", "{}"}}}};
-        c.replace(p); playOneFrame(c);
+        c.replace(p); playOneFrame(c.transport);
         QTRY_COMPARE(receiver.calls.size(), 1);
         // The second step gets its own deadline while the next cue keeps its original one.
         QTest::qWait(250); receiver.reply(0);
@@ -555,7 +545,7 @@ private slots:
         for (int i = 0; i < 48; ++i)
             p.show.markers.push_back({std::to_string(i), "Scene", 0, false, CueTiming::Arrival, {},
                                       {{"POST", receiver.url("/scene"), std::to_string(i)}}});
-        c.replace(p); playOneFrame(c);
+        c.replace(p); playOneFrame(c.transport);
         QTRY_COMPARE(receiver.calls.size(), 48);
         QSet<QByteArray> seen;
         for (const auto& call : receiver.calls) seen.insert(call.body);
@@ -567,7 +557,7 @@ private slots:
         Controller c; auto p = newProject();
         p.show.markers = {{"a", "Stage", 0, false, CueTiming::Arrival, {}, {{"POST", receiver.url("/stage"), "{}"}, {"POST", receiver.url("/apply"), "{}"}}}};
         for (int i = 0; i < 3; ++i) {
-            c.replace(p); playOneFrame(c);
+            c.replace(p); playOneFrame(c.transport);
             QTRY_COMPARE(receiver.calls.size(), i + 1);
             if (i == 0) QVERIFY(c.stopAll());
             if (i == 1) QVERIFY(c.seek(24));
@@ -712,10 +702,10 @@ private slots:
         c.replace(p);
         QTRY_VERIFY(c.midi.hasPortByName(port));
         QVERIFY2(c.configureMidiByName(port), qPrintable(c.status));
-        playOneFrame(c); QCOMPARE(c.transport.state(), State::Held);
+        playOneFrame(c.transport); QCOMPARE(c.transport.state(), State::Held);
         std::vector<unsigned char> bytes;
         QTest::qWait(30); input->getMessage(&bytes); QVERIFY(bytes.empty()); QVERIFY(receiver.calls.empty()); QVERIFY(!osc.hasPendingDatagrams());
-        playOneFrame(c);
+        playOneFrame(c.transport);
         QTRY_COMPARE(receiver.calls.size(), 1);
         // No HTTP response yet. MIDI and OSC must already be deliverable.
         QTRY_VERIFY(osc.hasPendingDatagrams());
@@ -732,7 +722,7 @@ private slots:
         Controller c;
         const HttpRequest put{"PUT", receiver.url("/test"), "[1,2]"};
         c.setShowMode(true); QVERIFY(!c.testHttp({put}));
-        c.setShowMode(false); playOneFrame(c); QVERIFY(!c.testHttp({put}));
+        c.setShowMode(false); playOneFrame(c.transport); QVERIFY(!c.testHttp({put}));
         c.stopAll(); QVERIFY(!c.testHttp({})); QVERIFY(c.testHttp({put}));
         QTRY_COMPARE(receiver.calls.size(), 1);
         QCOMPARE(receiver.calls[0].line, "PUT /test HTTP/1.1");
