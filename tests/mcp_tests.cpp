@@ -17,6 +17,7 @@
 #include <QTcpSocket>
 #include <QSemaphore>
 #include <QThreadPool>
+#include <utility>
 
 using namespace sav;
 using namespace sav::test;
@@ -45,6 +46,7 @@ QJsonObject call(McpServer& server, const QString& name, QJsonObject arguments =
     return rpc(server, "tools/call", {{"name", name}, {"arguments", arguments}}).body["result"].toObject();
 }
 // Calls a tool that works in the background, and runs meanwhile on this thread before the workers get to it.
+// Not for tests that show a window: Qt 6.4 paints with the same workers and would wait for them forever.
 QJsonObject callMeanwhile(McpServer& server, const QString& name, const QJsonObject& arguments, const std::function<void()>& meanwhile) {
     auto* pool = QThreadPool::globalInstance(); const int threads = pool->maxThreadCount(); pool->setMaxThreadCount(1);
     QSemaphore gate; pool->start([&gate] { gate.acquire(); });
@@ -365,7 +367,12 @@ private slots:
         MainWindow window; window.show(); auto& c = window.controller(); auto& server = window.mcpServer(); QVERIFY(server.start(0)); server.setEditingEnabled(true);
         auto p = demoProject(); MediaAsset gone; gone.id = "gone"; gone.name = "Gone"; gone.path = "/old/gone.png"; gone.offline = true; p.assets.insert(gone.id, gone); c.replace(p);
         const auto relink = [&](const std::function<void()>& meanwhile) {
-            return callMeanwhile(server, "relink_media", {{"expected_revision", revision(server)}, {"directory", dir.path()}}, meanwhile);
+            // Queued while the request is being accepted, so it runs before the answer of any worker arrives.
+            QObject once;
+            connect(&server, &McpServer::aboutToEdit, &once, [&, queued = false]() mutable {
+                if (!std::exchange(queued, true)) QMetaObject::invokeMethod(&c, meanwhile, Qt::QueuedConnection);
+            });
+            return call(server, "relink_media", {{"expected_revision", revision(server)}, {"directory", dir.path()}});
         };
         // What is being typed in the inspector is saved, and the agent told that the show changed.
         window.findChild<Timeline*>()->selectTrack(0); QLineEdit* name = nullptr;
