@@ -52,6 +52,7 @@ std::optional<double> parseTime(QString text, double fps) {
     for (const auto& part : parts) { const double field = part.toDouble(&ok); if (!ok || field < 0) return std::nullopt; total = total * 60 + field; }
     return total;
 }
+QString counted(qsizetype count, const QString& what) { return QString("%1 %2%3").arg(count).arg(what, count == 1 ? "" : "s"); }
 QString countdown(Frame duration) {
     const auto total = static_cast<qint64>(std::ceil(seconds(std::max<Frame>(0, duration))));
     return total >= 3600 ? QString("%1:%2:%3").arg(total / 3600).arg(total / 60 % 60, 2, 10, QChar('0')).arg(total % 60, 2, 10, QChar('0'))

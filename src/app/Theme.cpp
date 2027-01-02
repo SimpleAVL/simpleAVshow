@@ -1,4 +1,5 @@
 #include "app/Theme.h"
+#include <QFormLayout>
 #include <algorithm>
 #include <QApplication>
 #include <QBuffer>
@@ -303,6 +304,27 @@ QWidget* hairlineWidget(bool vertical) {
     return line;
 }
 
+QPushButton* button(const QString& text, const char* objectName, const char* role) {
+    auto* result = new QPushButton(text); result->setCursor(Qt::PointingHandCursor); result->setFocusPolicy(Qt::TabFocus);
+    if (objectName) result->setObjectName(objectName);
+    if (role) setRole(result, role);
+    return result;
+}
+QFormLayout* compactForm(QWidget* parent) {
+    auto* form = new QFormLayout(parent); form->setContentsMargins(0, 0, 0, 0);
+    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setHorizontalSpacing(10); form->setVerticalSpacing(6);
+    return form;
+}
+void addRow(QFormLayout* form, const QString& label, QWidget* field) {
+    auto* text = new QLabel(label); text->setBuddy(field); text->setProperty("tone", "secondary");
+    text->setMinimumWidth(64); text->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    form->addRow(text, field);
+}
+QLabel* note(const QString& text) {
+    auto* label = new QLabel(text); label->setWordWrap(true); label->setProperty("tone", "muted");
+    return label;
+}
 void setRole(QPushButton* button, const char* role) {
     if (button->property("role").toString() == role) return;
     button->setProperty("role", role);

@@ -8,8 +8,10 @@
 #include <QMainWindow>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <functional>
 #include <optional>
 #include <set>
+#include <type_traits>
 
 class QListWidget; class QLabel; class QPushButton; class QToolButton; class QComboBox; class QDoubleSpinBox;
 class QSpinBox; class QLineEdit; class QCheckBox; class QTextEdit; class QTableWidget;
@@ -105,7 +107,12 @@ private:
     QPointer<QScreen> outputTargetScreen_;
     QVector<QPointer<QScreen>> outputTwinScreens_;
     QMetaObject::Connection outputScreenConn_;
-    QString outputScreen_, outputScreenManufacturer_, outputScreenModel_, outputScreenSerial_;
+    struct ScreenIdentity {
+        QString name, manufacturer, model, serial;
+        static ScreenIdentity of(const QScreen& screen);
+        bool operator==(const ScreenIdentity&) const = default;
+    };
+    ScreenIdentity outputScreen_; // Starts with only the remembered name.
     void buildInspector();
     void refresh();
     void showSource(const QString& id = {});
@@ -118,6 +125,7 @@ private:
     void applyClip();
     void applyMarker();
     void commitInspector();
+    void fieldEdited(QWidget* field);
     void autoApply(QWidget* field);
     void applyCurve();
     void importMedia();
@@ -153,6 +161,8 @@ private:
     void outputSettings() { showOutputs(OutputSection::General); }
     void showOutputs(OutputSection focus);
     void openOutput(int screen, bool confirmEditorCover = true);
+    QString screenLabel(const QScreen* target) const;
+    bool outputOpen() const;
     void closeOutput();
     void confirmCloseOutput();
     void toggleOutput();
@@ -166,7 +176,16 @@ private:
     void save(bool as = false);
     void exportPackage();
     void writePackage(const QString& path);
-    bool checkDiscard(quint64* confirmedRev = nullptr, bool* shouldDiscardAutosave = nullptr);
+    // Asks about unsaved changes, then calls replace unless the operator cancelled or editing was locked.
+    void replaceShow(const std::function<void(bool discardAutosave)>& replace);
+    bool checkDiscard(bool& discardAutosave);
+    // False, with a message, when the show changed or was locked while the operator was in a dialog.
+    bool unchangedSince(quint64 revision, const QString& action);
+    // Runs work on another thread behind a progress dialog, then passes its result to done. Editing is
+    // locked meanwhile. False, with a message, when another file operation is running.
+    template <class Work, class Done> bool runBusy(const QString& label, Work work, Done done);
+    // The same, but returns only when the work is done.
+    template <class Work> auto waitBusy(const QString& title, const QString& label, Work work) -> std::optional<std::invoke_result_t<Work&>>;
     Clip* selectedClip();
     Marker* selectedMarker();
 };

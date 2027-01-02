@@ -40,11 +40,7 @@ QLabel* note() {
 
 OscCueEditor::OscCueEditor(Controller& controller, QWidget* parent) : QGroupBox("OSC", parent), controller_(controller) {
     setObjectName("oscCueEditor");
-    form_ = new QFormLayout(this);
-    form_->setContentsMargins(0, 0, 0, 0);
-    form_->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    form_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form_->setHorizontalSpacing(10); form_->setVerticalSpacing(6);
+    form_ = theme::compactForm(this);
     type_ = new QComboBox; type_->setObjectName("oscMessageType");
     type_->addItems({"No message", "Custom OSC", "grandMA3 · Goto cue"});
     type_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -55,15 +51,10 @@ OscCueEditor::OscCueEditor(Controller& controller, QWidget* parent) : QGroupBox(
     arguments_ = field("oscArguments", R"(7 0.5 "Front wash")");
     cue_ = field("grandMA3Cue", "4.5");
     sequence_ = number("grandMA3Sequence", std::numeric_limits<int>::max());
-    form_->addRow("Action", type_);
-    form_->addRow("Cue", cue_); form_->addRow("Sequence", sequence_);
-    form_->addRow("IP address", host_); form_->addRow("UDP port", port_);
-    form_->addRow("Address", address_); form_->addRow("Arguments", arguments_);
-    for (int i = 0; i < form_->rowCount(); ++i) {
-        auto* label = qobject_cast<QLabel*>(form_->itemAt(i, QFormLayout::LabelRole)->widget());
-        label->setProperty("tone", "secondary"); label->setMinimumWidth(64);
-        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    }
+    theme::addRow(form_, "Action", type_);
+    theme::addRow(form_, "Cue", cue_); theme::addRow(form_, "Sequence", sequence_);
+    theme::addRow(form_, "IP address", host_); theme::addRow(form_, "UDP port", port_);
+    theme::addRow(form_, "Address", address_); theme::addRow(form_, "Arguments", arguments_);
     help_ = note();
     help_->setText("Separate values with spaces. Use 1 for an integer, 1.0 for a float, \"text\", true or false. Leave blank for no arguments.");
     form_->addRow(help_);
@@ -71,13 +62,10 @@ OscCueEditor::OscCueEditor(Controller& controller, QWidget* parent) : QGroupBox(
     preview_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form_->addRow(preview_);
     auto* buttons = new QHBoxLayout;
-    settings_ = new QPushButton("Console…"); settings_->setObjectName("oscConsoleSettings");
+    settings_ = theme::button("Console…", "oscConsoleSettings", "ghost");
     settings_->setToolTip("Change the grandMA3 destination for all presets on this computer.");
-    test_ = new QPushButton("Test OSC"); test_->setObjectName("testOscMessage");
+    test_ = theme::button("Test OSC", "testOscMessage", "ghost");
     test_->setToolTip("Send only this OSC message now. This can trigger the actual lighting cue.");
-    for (auto* b : {settings_, test_}) {
-        theme::setRole(b, "ghost"); b->setCursor(Qt::PointingHandCursor); b->setFocusPolicy(Qt::TabFocus);
-    }
     buttons->addWidget(settings_); buttons->addStretch(); buttons->addWidget(test_); form_->addRow(buttons);
     connect(settings_, &QPushButton::clicked, this, &OscCueEditor::consoleSettingsRequested);
     connect(test_, &QPushButton::clicked, this, &OscCueEditor::testRequested);

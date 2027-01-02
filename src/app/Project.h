@@ -86,6 +86,8 @@ void retryPackageRemovals(bool wait = false);
 QString timecode(Frame position, double fps = 24);
 // Whole seconds remaining, rounded up: M:SS, or H:MM:SS from an hour.
 QString countdown(Frame duration);
+// "1 clip", "3 clips"
+QString counted(qsizetype count, const QString& what);
 std::optional<double> parseTime(QString text, double fps);
 Frame sourceLength(const Project& project, const Clip& clip);
 // A move consumes available space without deleting a cue at the destination.

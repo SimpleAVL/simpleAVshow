@@ -45,7 +45,6 @@ const QStringList curveKeys{"volume", "balance", "positionX", "positionY", "size
 
 [[noreturn]] void fail(const QString& message) { throw std::runtime_error(message.toStdString()); }
 QByteArray compact(const QJsonObject& value) { return QJsonDocument(value).toJson(QJsonDocument::Compact); }
-QString counted(qsizetype count, const QString& what) { return QString("%1 %2%3").arg(count).arg(what, count == 1 ? "" : "s"); }
 
 void knownFields(const QJsonObject& values, const QStringList& allowed) {
     for (const auto& key : values.keys()) if (!allowed.contains(key)) fail("Unknown field: " + key);

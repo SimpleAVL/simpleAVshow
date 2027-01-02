@@ -11,6 +11,7 @@
 #include "app/Theme.h"
 #include "media/AudioSources.h"
 #include <limits>
+#include <tuple>
 #include <utility>
 #include <QApplication>
 #include <QAbstractItemView>
@@ -106,16 +107,21 @@ private:
     const double& fps_;
 };
 QSpinBox* intSpin(int min, int max) { auto* box = new QSpinBox; box->setRange(min, max); box->setKeyboardTracking(false); return box; }
-QPushButton* button(QString text, QLayout* layout = nullptr) {
-    auto* b = new QPushButton(text); b->setCursor(Qt::PointingHandCursor); b->setFocusPolicy(Qt::TabFocus); // Reachable by Tab; clicks never steal focus from Space handling.
-    if (layout) layout->addWidget(b); return b;
+QPushButton* button(const QString& text, QLayout* layout = nullptr, const char* name = nullptr, const char* role = nullptr) {
+    auto* result = theme::button(text, name, role);
+    if (layout) layout->addWidget(result);
+    return result;
 }
-QFormLayout* formLayout() {
-    auto* form = new QFormLayout; form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); form->setHorizontalSpacing(10); form->setVerticalSpacing(6);
-    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow); form->setContentsMargins(0, 0, 0, 0); return form;
+// Keeps five seconds after the end for what is added there.
+void addWithRoom(Show& show, const Clip& clip) {
+    show.duration = std::max(show.duration, clip.end() + std::min(frames(5), maxFrame - clip.end()));
+    show.clips.push_back(clip);
 }
-void addFormRow(QFormLayout* form, const QString& label, QWidget* field) {
-    auto* text = new QLabel(label); text->setProperty("tone", "secondary"); text->setMinimumWidth(64); text->setAlignment(Qt::AlignRight | Qt::AlignVCenter); form->addRow(text, field);
+// Numbers after the highest existing name, so that names stay unique after deletions.
+template <class Items> std::string nextName(const Items& items, const std::string& kind) {
+    int number = 0;
+    for (const auto& item : items) if (item.name.starts_with(kind)) number = std::max(number, QString::fromStdString(item.name.substr(kind.size())).toInt());
+    return kind + std::to_string(number + 1);
 }
 struct ProjectResult { Project project; QString error; };
 struct MediaResult { std::vector<MediaAsset> assets; QStringList errors; };
@@ -126,6 +132,40 @@ public:
     void reject() override {}
     void closeEvent(QCloseEvent* event) override { event->ignore(); }
 };
+}
+
+template <class Work, class Done> bool MainWindow::runBusy(const QString& label, Work work, Done done) {
+    using Result = std::invoke_result_t<Work&>;
+    const quint64 lease = c_.acquireBusy();
+    if (!lease) { c_.report("Wait for the current file operation to finish"); return false; }
+    auto* progress = new QProgressDialog(label, QString(), 0, 0, this); progress->setWindowModality(Qt::WindowModal); progress->setMinimumDuration(0); progress->show();
+    auto* watcher = new QFutureWatcher<Result>(this);
+    connect(watcher, &QFutureWatcher<Result>::finished, this, [this, watcher, progress, lease, done = std::move(done)] {
+        const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
+        done(result);
+    });
+    watcher->setFuture(QtConcurrent::run(std::move(work)));
+    return true;
+}
+template <class Work> auto MainWindow::waitBusy(const QString& title, const QString& label, Work work) -> std::optional<std::invoke_result_t<Work&>> {
+    using Result = std::invoke_result_t<Work&>;
+    const quint64 lease = c_.acquireBusy();
+    if (!lease) { c_.report("Wait for the current file operation to finish"); return {}; }
+    updatePlayback();
+    PackageProgress progress(label, QString(), 0, 0, this); progress.setWindowTitle(title);
+    progress.setWindowModality(Qt::WindowModal); progress.setMinimumDuration(0);
+    progress.setAutoClose(false); progress.setAutoReset(false); progress.setCancelButton(nullptr);
+    std::optional<Result> result;
+    QEventLoop loop;
+    QFutureWatcher<Result> watcher;
+    connect(&watcher, &QFutureWatcher<Result>::finished, &loop, [&] {
+        result = watcher.result();
+        c_.releaseBusy(lease); progress.hide(); loop.quit();
+    });
+    watcher.setFuture(QtConcurrent::run(std::move(work)));
+    progress.show();
+    if (!result) loop.exec();
+    return result;
 }
 
 MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(parent), mcp_(c_, this), remote_(c_, this), updates_(this, releases) {
@@ -142,8 +182,8 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
                 {"is_editor", list[i] == screen()}});
         }
         return QJsonObject{{"screens", screens}, {"remembered_screen", settings::outputScreen()},
-            {"output_open", bool(outputWindow_ && outputWindow_->isVisible())},
-            {"output_screen", outputScreen_}};
+            {"output_open", outputOpen()},
+            {"output_screen", outputScreen_.name}};
     };
     host.openDisplay = [this](const QString& screenName, bool allowCoverEditor, QString& error) {
         const auto list = QGuiApplication::screens();
@@ -168,7 +208,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
             return false;
         }
         openOutput(matchedIndex, false);
-        return bool(outputWindow_ && outputWindow_->isVisible());
+        return outputOpen();
     };
     host.closeDisplay = [this] { closeOutput(); };
     host.remoteStatus = [this] {
@@ -203,21 +243,17 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     auto* file = menuBar()->addMenu("File");
     file->setToolTipsVisible(true);
     file->addAction("New show", QKeySequence::New, this, [this] {
-        quint64 confirmedRev = 0;
-        bool shouldDiscardAutosave = false;
-        if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
-        if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("New show cancelled because the show changed."); return; }
-        if (shouldDiscardAutosave) c_.discardAutosave();
-        c_.replace(newProject());
+        replaceShow([this](bool discardAutosave) {
+            if (discardAutosave) c_.discardAutosave();
+            c_.replace(newProject());
+        });
     });
     file->addAction("Open…", QKeySequence::Open, this, [this] {
-        quint64 confirmedRev = 0;
-        bool shouldDiscardAutosave = false;
-        if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
-        const auto path = QFileDialog::getOpenFileName(this, "Open show", {}, "SimpleAVShow (*.savshow *.savshow.autosave *.savpack);;Show packages (*.savpack)");
-        if (path.isEmpty()) return;
-        if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open cancelled because the show changed while choosing a file."); return; }
-        openPath(path, shouldDiscardAutosave);
+        replaceShow([this](bool discardAutosave) {
+            const quint64 revision = c_.projectRevision();
+            const auto path = QFileDialog::getOpenFileName(this, "Open show", {}, "SimpleAVShow (*.savshow *.savshow.autosave *.savpack);;Show packages (*.savpack)");
+            if (!path.isEmpty() && unchangedSince(revision, "Open")) openPath(path, discardAutosave);
+        });
     });
     recentMenu_ = file->addMenu("Open recent");
     recentMenu_->setObjectName("recentMenu");
@@ -228,12 +264,10 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     exportPackageAction_->setObjectName("exportPackageAction");
     exportPackageAction_->setToolTip("Copy this show and all media library items into a portable .savpack file");
     file->addSeparator(); file->addAction("Open demonstration", this, [this] {
-        quint64 confirmedRev = 0;
-        bool shouldDiscardAutosave = false;
-        if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
-        if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open demonstration cancelled because the show changed."); return; }
-        if (shouldDiscardAutosave) c_.discardAutosave();
-        c_.replace(demoProject(), {}, true, {}, demoName);
+        replaceShow([this](bool discardAutosave) {
+            if (discardAutosave) c_.discardAutosave();
+            c_.replace(demoProject(), {}, true, {}, demoName);
+        });
     });
     file->addSeparator(); file->addAction("Import media…", QKeySequence("Ctrl+I"), this, &MainWindow::importMedia);
     file->addAction("Relink missing media…", this, [this] { relinkMedia(); });
@@ -343,27 +377,24 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     projectLabel_->setToolTip("Project settings: picture size, frame rate and duration");
     connect(projectLabel_, &QLabel::linkActivated, this, &MainWindow::projectSettings);
     bar->addWidget(projectLabel_); bar->addStretch();
-    updateButton_ = button(QString(), bar); updateButton_->setObjectName("updateButton"); theme::setRole(updateButton_, "ghost");
+    updateButton_ = button(QString(), bar, "updateButton", "ghost");
     updateButton_->setIcon(theme::dot(theme::accent)); updateButton_->hide();
     connect(updateButton_, &QPushButton::clicked, this, &MainWindow::showUpdate);
     connect(&updates_, &UpdateChecker::changed, this, &MainWindow::refreshUpdate);
     connect(&updates_, &UpdateChecker::checked, this, &MainWindow::updateChecked);
-    outputsButton_ = button("Outputs", bar); outputsButton_->setObjectName("outputSettingsButton"); theme::setRole(outputsButton_, "ghost");
+    outputsButton_ = button("Outputs", bar, "outputSettingsButton", "ghost");
     connect(outputsButton_, &QPushButton::clicked, this, &MainWindow::outputSettings);
-    remoteButton_ = button("Remote", bar);
-    remoteButton_->setObjectName("remoteControlButton"); theme::setRole(remoteButton_, "ghost");
+    remoteButton_ = button("Remote", bar, "remoteControlButton", "ghost");
     connect(remoteButton_, &QPushButton::clicked, this, &MainWindow::remoteSettings);
-    agentButton_ = button("Agent", bar);
-    agentButton_->setObjectName("agentCollaborationButton"); theme::setRole(agentButton_, "ghost");
+    agentButton_ = button("Agent", bar, "agentCollaborationButton", "ghost");
     connect(agentButton_, &QPushButton::clicked, this, &MainWindow::agentSettings);
-    agentChatButton_ = button(" Agent chat", bar);
-    agentChatButton_->setObjectName("agentChatButton"); agentChatButton_->setAccessibleName("Agent chat"); theme::setRole(agentChatButton_, "ghost");
+    agentChatButton_ = button(" Agent chat", bar, "agentChatButton", "ghost"); agentChatButton_->setAccessibleName("Agent chat");
     agentChatButton_->setCheckable(true); agentChatButton_->setIcon(theme::icon(theme::Icon::Chat));
     agentChatButton_->setToolTip("Open the built-in ACP agent chat panel (Ctrl+Shift+A)");
     connect(agentChatButton_, &QPushButton::clicked, this, &MainWindow::setAgentChatVisible);
     bar->addSpacing(8);
-    showButton_ = button(" Show mode", bar); showButton_->setObjectName("showModeButton"); showButton_->setAccessibleName("Show mode"); showButton_->setCheckable(true);
-    showButton_->setIcon(theme::icon(theme::Icon::Lock)); theme::setRole(showButton_, "ghost");
+    showButton_ = button(" Show mode", bar, "showModeButton", "ghost"); showButton_->setAccessibleName("Show mode"); showButton_->setCheckable(true);
+    showButton_->setIcon(theme::icon(theme::Icon::Lock));
     connect(showButton_, &QPushButton::clicked, this, &MainWindow::requestShowMode);
     vertical->addWidget(top); vertical->addWidget(theme::hairlineWidget());
     workspaceSplit_ = new QSplitter(Qt::Horizontal); workspaceSplit_->setHandleWidth(1); vertical->addWidget(workspaceSplit_, 1);
@@ -379,7 +410,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     cues_->setToolTip("Click to select a cue; double-click to jump to it.\nPause symbol: holds. Play symbol: does not hold.\nSolid: sends MIDI, HTTP or OSC. Outlined: sends nothing.");
     theme::useTwoLineRows(cues_); cues_->setIconSize({16, 16});
     tabs->setStyleSheet("QTabBar::tab:first { margin-left: 12px; }");
-    auto* import = button(QString()); import->setObjectName("importMediaButton"); theme::setRole(import, "ghost");
+    auto* import = button(QString(), nullptr, "importMediaButton", "ghost");
     import->setIcon(theme::icon(theme::Icon::Plus)); import->setToolTip("Import media… (Ctrl+I). You can also drop files on the window.");
     import->setFixedSize(26, 24); import->setAccessibleName("Import media"); tabs->setCornerWidget(import, Qt::TopRightCorner);
     connect(import, &QPushButton::clicked, this, &MainWindow::importMedia);
@@ -390,9 +421,9 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     libraryPane->setMinimumWidth(226); upper->addWidget(libraryPane);
     auto* previewPane = new QWidget; auto* previewLayout = new QVBoxLayout(previewPane); previewLayout->setContentsMargins(16, 8, 16, 12); previewLayout->setSpacing(8);
     auto* previewTop = new QHBoxLayout; previewTop->setSpacing(0);
-    programButton_ = button("Program", previewTop); programButton_->setObjectName("programMonitorButton");
+    programButton_ = button("Program", previewTop, "programMonitorButton");
     programButton_->setToolTip("Show the timeline picture");
-    sourceButton_ = button("Source", previewTop); sourceButton_->setObjectName("sourceMonitorButton");
+    sourceButton_ = button("Source", previewTop, "sourceMonitorButton");
     sourceButton_->setToolTip("Select an item in Media to preview the original source");
     for (auto* monitor : {programButton_, sourceButton_}) { theme::setRole(monitor, "ghost"); monitor->setCheckable(true); }
     programButton_->setChecked(true);
@@ -401,9 +432,9 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     sourceName_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     previewTop->addWidget(sourceName_, 1);
     // One click puts the program on the audience display; the arrow picks another display or opens Outputs.
-    showOutputButton_ = button(" Open show output", previewTop); showOutputButton_->setObjectName("showOutputButton"); theme::setRole(showOutputButton_, "ghost");
+    showOutputButton_ = button(" Open show output", previewTop, "showOutputButton", "ghost");
     connect(showOutputButton_, &QPushButton::clicked, this, &MainWindow::toggleOutput);
-    showOutputMenuButton_ = button(QString(), previewTop); showOutputMenuButton_->setObjectName("showOutputMenuButton"); theme::setRole(showOutputMenuButton_, "ghost");
+    showOutputMenuButton_ = button(QString(), previewTop, "showOutputMenuButton", "ghost");
     showOutputMenuButton_->setIcon(theme::icon(theme::Icon::ChevronDown)); showOutputMenuButton_->setFixedWidth(24); showOutputMenuButton_->setAccessibleName("Choose the audience display");
     showOutputMenuButton_->setToolTip("Choose the audience display"); showOutputMenuButton_->setStyleSheet("padding: 4px 0;");
     connect(showOutputMenuButton_, &QPushButton::clicked, this, &MainWindow::showOutputMenu); previewLayout->addLayout(previewTop);
@@ -426,24 +457,24 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     buildInspector(); upper->addWidget(inspectorScroll_); upper->setSizes({292, 738, 330});
     auto* lower = new QWidget; auto* lowerLayout = new QVBoxLayout(lower); lowerLayout->setContentsMargins(0, 0, 0, 0); lowerLayout->setSpacing(0);
     auto* tools = new QWidget; auto* toolLayout = new QHBoxLayout(tools); toolLayout->setContentsMargins(10, 5, 10, 5); toolLayout->setSpacing(4);
-    auto* hold = button(" Cue", toolLayout); hold->setObjectName("addCueButton"); theme::setRole(hold, "ghost");
+    auto* hold = button(" Cue", toolLayout, "addCueButton", "ghost");
     hold->setIcon(theme::icon(theme::Icon::Plus)); hold->setToolTip("Add a hold, MIDI, HTTP or OSC cue at the playhead");
     connect(hold, &QPushButton::clicked, this, &MainWindow::addMarker);
-    auto* text = button(" Text", toolLayout); text->setObjectName("addTextButton"); theme::setRole(text, "ghost");
+    auto* text = button(" Text", toolLayout, "addTextButton", "ghost");
     text->setIcon(theme::icon(theme::Icon::Plus)); text->setToolTip("Add a text clip at the playhead on a picture track");
     connect(text, &QPushButton::clicked, this, &MainWindow::addText);
-    auto* track = button(" Track", toolLayout); track->setObjectName("addTrackButton"); theme::setRole(track, "ghost");
+    auto* track = button(" Track", toolLayout, "addTrackButton", "ghost");
     track->setIcon(theme::icon(theme::Icon::Plus)); track->setToolTip("Add a picture or audio track. Drag track headers to reorder them.");
     connect(track, &QPushButton::clicked, this, [this, track] { showTrackMenu(track->mapToGlobal(QPoint(0, track->height())), false); });
     toolLayout->addSpacing(6); toolLayout->addWidget(theme::hairlineWidget(true)); toolLayout->addSpacing(6);
-    auto* snap = button("Snap", toolLayout); snap->setObjectName("snapButton"); theme::setRole(snap, "ghost"); snap->setCheckable(true); snap->setChecked(true);
+    auto* snap = button("Snap", toolLayout, "snapButton", "ghost"); snap->setCheckable(true); snap->setChecked(true);
     snap->setToolTip("Snap clips and cues to edges, cues and the playhead");
-    auto* follow = button("Follow", toolLayout); follow->setObjectName("followButton"); theme::setRole(follow, "ghost"); follow->setCheckable(true); follow->setChecked(true);
+    auto* follow = button("Follow", toolLayout, "followButton", "ghost"); follow->setCheckable(true); follow->setChecked(true);
     follow->setToolTip("Keep the playhead in view while playing");
     toolLayout->addStretch();
     auto* zoom = new QSlider(Qt::Horizontal); zoom->setRange(4, 160); zoom->setValue(22); zoom->setFixedWidth(120); toolLayout->addWidget(zoom);
     zoom->setToolTip("Zoom (Ctrl+wheel zooms at the cursor)");
-    auto* fit = button(QString(), toolLayout); fit->setObjectName("zoomToFitButton"); theme::setRole(fit, "ghost"); fit->setIcon(theme::icon(theme::Icon::Fit));
+    auto* fit = button(QString(), toolLayout, "zoomToFitButton", "ghost"); fit->setIcon(theme::icon(theme::Icon::Fit));
     fit->setFixedSize(28, 24); fit->setAccessibleName("Zoom to fit"); fit->setToolTip("Fit the whole show into the timeline");
     lowerLayout->addWidget(theme::hairlineWidget()); lowerLayout->addWidget(tools); lowerLayout->addWidget(theme::hairlineWidget());
     timeline_ = new Timeline(c_); lowerLayout->addWidget(timeline_, 1); split->addWidget(lower); split->setSizes({430, 420});
@@ -470,11 +501,11 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(timeline_, &Timeline::curvePropertyRequested, this, [this](int property) { curveProperty_->setCurrentIndex(property); });
     // Transport: Play is the one primary action; Stop All sits apart so a hurried press cannot hit it.
     auto* transportBar = new QWidget; auto* controls = new QHBoxLayout(transportBar); controls->setContentsMargins(16, 9, 16, 9); controls->setSpacing(0);
-    play_ = button(" Play", controls); play_->setObjectName("playButton"); theme::setRole(play_, "primary"); play_->setMinimumSize(132, 32);
+    play_ = button(" Play", controls, "playButton", "primary"); play_->setMinimumSize(132, 32);
     play_->setToolTip("Play / Pause / Continue (Space)");
     connect(play_, &QPushButton::clicked, &c_, &Controller::toggle);
     controls->addSpacing(24);
-    auto* stop = button(" Stop All", controls); stop->setObjectName("stopAllButton"); theme::setRole(stop, "danger"); stop->setMinimumHeight(32);
+    auto* stop = button(" Stop All", controls, "stopAllButton", "danger"); stop->setMinimumHeight(32);
     stop->setIcon(theme::icon(theme::Icon::Stop, theme::danger)); stop->setToolTip("Stop all audio and video, including async tracks (Escape; twice in Show mode)");
     connect(stop, &QPushButton::clicked, &c_, [this] { c_.stopAll(); });
     controls->addSpacing(20);
@@ -492,7 +523,7 @@ MainWindow::MainWindow(QWidget* parent, const QUrl& releases) : QMainWindow(pare
     connect(&c_, &Controller::message, this, [this](QString message) { statusBar()->showMessage(message); });
     connect(qApp, &QGuiApplication::screenRemoved, this, &MainWindow::screensChanged, Qt::QueuedConnection);
     connect(qApp, &QGuiApplication::screenAdded, this, &MainWindow::screensChanged, Qt::QueuedConnection);
-    outputScreen_ = settings::outputScreen();
+    outputScreen_.name = settings::outputScreen();
     setAcceptDrops(true);
     qApp->installEventFilter(this); refresh();
 }
@@ -525,10 +556,10 @@ void MainWindow::buildInspector() {
     inspector_ = new QStackedWidget; layout->addWidget(inspector_, 1);
     // Track panel.
     auto* trackPage = new QWidget; auto* trackLayout = new QVBoxLayout(trackPage); trackLayout->setContentsMargins(0, 0, 0, 0);
-    auto* trackForm = formLayout(); trackName_ = new QLineEdit; trackMute_ = new QCheckBox("Mute / hide track");
+    auto* trackForm = theme::compactForm(); trackName_ = new QLineEdit; trackMute_ = new QCheckBox("Mute / hide track");
     trackAsync_ = new QCheckBox("Keep playing through pauses / holds");
-    addFormRow(trackForm, "Name", trackName_); trackForm->addRow(trackMute_); trackForm->addRow(trackAsync_); trackLayout->addLayout(trackForm);
-    trackAudio_ = new QGroupBox("Routing"); auto* audio = formLayout(); trackAudio_->setLayout(audio);
+    theme::addRow(trackForm, "Name", trackName_); trackForm->addRow(trackMute_); trackForm->addRow(trackAsync_); trackLayout->addLayout(trackForm);
+    trackAudio_ = new QGroupBox("Routing"); auto* audio = theme::compactForm(); trackAudio_->setLayout(audio);
     trackGain_ = realSpin(0, 4, .05); trackPan_ = realSpin(-1, 1, .05); trackLeft_ = intSpin(0, std::numeric_limits<int>::max()); trackRight_ = intSpin(0, std::numeric_limits<int>::max());
     trackLeft_->setObjectName("trackLeftOutput"); trackRight_->setObjectName("trackRightOutput");
     trackLeft_->setSpecialValueText("Off"); trackRight_->setSpecialValueText("Off");
@@ -536,7 +567,7 @@ void MainWindow::buildInspector() {
     route->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); route->setMinimumContentsLength(10);
     route->setToolTip("Presets and fields apply immediately. Guide and Click start silent so they do not reach the audience; use separate interface outputs for them.");
     updateRoutingPresets();
-    addFormRow(audio, "Preset", route);
+    theme::addRow(audio, "Preset", route);
     connect(route, &QComboBox::activated, this, [this, route] {
         const int output = route->currentData().toInt();
         if (output == -1) { trackLeft_->setValue(1); trackRight_->setValue(2); trackPan_->setValue(0); }
@@ -546,18 +577,18 @@ void MainWindow::buildInspector() {
     });
     trackGain_->setToolTip("1 = full level");
     trackPan_->setToolTip("−1 = left, 0 = center, +1 = right. With one connected output, stereo sources are summed to mono at full level and pan has no effect.");
-    addFormRow(audio, "Volume", trackGain_); addFormRow(audio, "Pan", trackPan_); addFormRow(audio, "Left → out", trackLeft_); addFormRow(audio, "Right → out", trackRight_);
+    theme::addRow(audio, "Volume", trackGain_); theme::addRow(audio, "Pan", trackPan_); theme::addRow(audio, "Left → out", trackLeft_); theme::addRow(audio, "Right → out", trackRight_);
     trackLayout->addWidget(trackAudio_);
     // Quiet on purpose: red is reserved for Stop All.
-    deleteTrackButton_ = button("Delete track"); deleteTrackButton_->setObjectName("deleteTrackButton");
+    deleteTrackButton_ = button("Delete track", nullptr, "deleteTrackButton");
     trackLayout->addSpacing(8); trackLayout->addWidget(deleteTrackButton_, 0, Qt::AlignLeft);
     connect(deleteTrackButton_, &QPushButton::clicked, this, &MainWindow::deleteTrack);
     trackLayout->addStretch(); inspector_->addWidget(trackPage);
     // Clip panel.
     auto* clipPage = new QWidget; auto* clipLayout = new QVBoxLayout(clipPage); clipLayout->setContentsMargins(0, 0, 0, 0);
-    auto* clipForm = formLayout(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart"); clipDuration_->setObjectName("clipDuration");
+    auto* clipForm = theme::compactForm(); clipStart_ = new TimeSpin(c_.project.fps, 0); clipDuration_ = new TimeSpin(c_.project.fps, .001); clipOffset_ = new TimeSpin(c_.project.fps, 0); clipStart_->setObjectName("clipStart"); clipDuration_->setObjectName("clipDuration");
     clipLoop_ = new QCheckBox("Loop source");
-    addFormRow(clipForm, "Start", clipStart_); addFormRow(clipForm, "Length", clipDuration_); addFormRow(clipForm, "Source in", clipOffset_); clipForm->addRow(clipLoop_);
+    theme::addRow(clipForm, "Start", clipStart_); theme::addRow(clipForm, "Length", clipDuration_); theme::addRow(clipForm, "Source in", clipOffset_); clipForm->addRow(clipLoop_);
     clipCrossfade_ = new QCheckBox("Crossfade"); clipCrossfade_->setObjectName("clipCrossfade");
     clipCrossfadeLength_ = realSpin(0, maxSeconds, .05); clipCrossfadeLength_->setObjectName("clipCrossfadeLength");
     clipCrossfadeLength_->setSuffix(" s"); clipCrossfadeLength_->setAccessibleName("Loop crossfade length in seconds");
@@ -567,19 +598,19 @@ void MainWindow::buildInspector() {
     crossfadeRow->addWidget(clipCrossfade_); crossfadeRow->addWidget(clipCrossfadeLength_, 1);
     clipForm->addRow(crossfadeRow); clipLayout->addLayout(clipForm);
     clipText_ = new QTextEdit; clipText_->setObjectName("clipText"); clipText_->setMinimumHeight(64); clipText_->setMaximumHeight(90); clipText_->setPlaceholderText("Text on the program output"); clipLayout->addWidget(clipText_);
-    audioTransform_ = new QGroupBox("Audio"); auto* audioForm = formLayout(); audioTransform_->setLayout(audioForm); clipGain_ = realSpin(0, 4, .05); clipPan_ = realSpin(-1, 1, .05);
-    addFormRow(audioForm, "Gain", clipGain_); addFormRow(audioForm, "Pan", clipPan_); clipLayout->addWidget(audioTransform_);
-    videoTransform_ = new QGroupBox("Picture"); auto* videoForm = formLayout(); videoTransform_->setLayout(videoForm);
+    audioTransform_ = new QGroupBox("Audio"); auto* audioForm = theme::compactForm(); audioTransform_->setLayout(audioForm); clipGain_ = realSpin(0, 4, .05); clipPan_ = realSpin(-1, 1, .05);
+    theme::addRow(audioForm, "Gain", clipGain_); theme::addRow(audioForm, "Pan", clipPan_); clipLayout->addWidget(audioTransform_);
+    videoTransform_ = new QGroupBox("Picture"); auto* videoForm = theme::compactForm(); videoTransform_->setLayout(videoForm);
     clipX_ = realSpin(-2, 2, .05); clipY_ = realSpin(-2, 2, .05); clipScale_ = realSpin(.01, 8, .05); clipOpacity_ = realSpin(0, 1, .05); clipScale_->setObjectName("clipScale"); clipOpacity_->setObjectName("clipOpacity");
     clipX_->setToolTip("Horizontal position in frame widths"); clipY_->setToolTip("Vertical position in frame heights");
-    addFormRow(videoForm, "X", clipX_); addFormRow(videoForm, "Y", clipY_); addFormRow(videoForm, "Scale", clipScale_); addFormRow(videoForm, "Opacity", clipOpacity_); clipLayout->addWidget(videoTransform_);
+    theme::addRow(videoForm, "X", clipX_); theme::addRow(videoForm, "Y", clipY_); theme::addRow(videoForm, "Scale", clipScale_); theme::addRow(videoForm, "Opacity", clipOpacity_); clipLayout->addWidget(videoTransform_);
     auto* automation = new QGroupBox("Automation"); automation->setToolTip("Automation follows show time and holds while paused.");
     auto* automationLayout = new QVBoxLayout(automation); automationLayout->setContentsMargins(0, 0, 0, 0); automationLayout->setSpacing(6);
     auto* curveTop = new QHBoxLayout; curveTop->setSpacing(2);
     curveProperty_ = new QComboBox; curveProperty_->addItems({"Volume", "Pan", "Position X", "Position Y", "Scale", "Opacity"}); curveTop->addWidget(curveProperty_, 1);
-    auto* addPoint = button(QString(), curveTop); addPoint->setObjectName("addCurvePoint"); theme::setRole(addPoint, "ghost"); addPoint->setIcon(theme::icon(theme::Icon::Plus));
+    auto* addPoint = button(QString(), curveTop, "addCurvePoint", "ghost"); addPoint->setIcon(theme::icon(theme::Icon::Plus));
     addPoint->setFixedSize(26, 26); addPoint->setAccessibleName("Add automation point"); addPoint->setToolTip("Add a point at the playhead");
-    auto* removePoint = button(QString(), curveTop); removePoint->setObjectName("removeCurvePoint"); theme::setRole(removePoint, "ghost"); removePoint->setIcon(theme::icon(theme::Icon::Minus));
+    auto* removePoint = button(QString(), curveTop, "removeCurvePoint", "ghost"); removePoint->setIcon(theme::icon(theme::Icon::Minus));
     removePoint->setFixedSize(26, 26); removePoint->setAccessibleName("Remove automation point"); removePoint->setToolTip("Remove the selected point");
     automationLayout->addLayout(curveTop);
     curveTable_ = new QTableWidget(0, 4); curveTable_->setHorizontalHeaderLabels({"Time (s)", "Value", "Shape", "Bend"}); curveTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
@@ -624,18 +655,18 @@ void MainWindow::buildInspector() {
     });
     // Cue panel.
     auto* cuePage = new QWidget; auto* cueLayout = new QVBoxLayout(cuePage); cueLayout->setContentsMargins(0, 0, 0, 0);
-    auto* cueForm = formLayout(); markerName_ = new QLineEdit; markerTime_ = new TimeSpin(c_.project.fps, 0); markerHold_ = new QCheckBox("Hold until Space"); markerTime_->setObjectName("markerTime");
+    auto* cueForm = theme::compactForm(); markerName_ = new QLineEdit; markerTime_ = new TimeSpin(c_.project.fps, 0); markerHold_ = new QCheckBox("Hold until Space"); markerTime_->setObjectName("markerTime");
     markerHold_->setToolTip("Playback stops at this cue; Space (or Continue) resumes it.");
-    addFormRow(cueForm, "Name", markerName_); addFormRow(cueForm, "Time", markerTime_); cueForm->addRow(markerHold_); cueLayout->addLayout(cueForm);
+    theme::addRow(cueForm, "Name", markerName_); theme::addRow(cueForm, "Time", markerTime_); cueForm->addRow(markerHold_); cueLayout->addLayout(cueForm);
     cueTiming_ = new QComboBox; cueTiming_->addItems({"At this cue", "After continuing the hold"});
     cueTiming_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon); cueTiming_->setMinimumContentsLength(10);
     cueTiming_->setObjectName("midiCueTiming");
-    addFormRow(cueForm, "Send", cueTiming_);
+    theme::addRow(cueForm, "Send", cueTiming_);
     auto* midiBox = new QGroupBox("MIDI"); auto* midiLayout = new QVBoxLayout(midiBox); midiLayout->setContentsMargins(0, 0, 0, 0); midiLayout->setSpacing(6);
     midiEditor_ = new MidiMessageEditor; midiLayout->addWidget(midiEditor_);
     auto* midiButtons = new QHBoxLayout; midiButtons->setSpacing(4);
     midiDestination_ = new QLabel; midiDestination_->setWordWrap(true); midiDestination_->setProperty("tone", "muted"); midiButtons->addWidget(midiDestination_, 1);
-    midiTest_ = button("Test MIDI", midiButtons); midiTest_->setObjectName("testMidiMessage"); theme::setRole(midiTest_, "ghost");
+    midiTest_ = button("Test MIDI", midiButtons, "testMidiMessage", "ghost");
     midiTest_->setToolTip("Send only the MIDI message now without moving the playhead.");
     connect(midiTest_, &QPushButton::clicked, this, [this] {
         std::vector<unsigned char> bytes; QString error;
@@ -649,7 +680,7 @@ void MainWindow::buildInspector() {
         connect(midiEditor_, &MidiMessageEditor::actionSelected, field, &QWidget::setVisible);
     midiLayout->addLayout(midiButtons);
     cueLayout->addWidget(midiBox);
-    connect(midiEditor_, &MidiMessageEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(midiEditor_); } });
+    connect(midiEditor_, &MidiMessageEditor::edited, this, [this] { fieldEdited(midiEditor_); });
     connect(midiEditor_, &MidiMessageEditor::editingFinished, this, &MainWindow::commitInspector);
     auto* httpBox = new QGroupBox("HTTP"); auto* httpLayout = new QVBoxLayout(httpBox); httpLayout->setContentsMargins(0, 0, 0, 0);
     httpEditor_ = new HttpCueEditor; httpLayout->addWidget(httpEditor_); cueLayout->addWidget(httpBox);
@@ -657,7 +688,7 @@ void MainWindow::buildInspector() {
     updateHost();
     connect(&c_, &Controller::simpleAUHostChanged, this, updateHost);
     connect(httpEditor_, &HttpCueEditor::hostSettingsRequested, this, [this] { showOutputs(OutputSection::SimpleAUHost); });
-    connect(httpEditor_, &HttpCueEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(httpEditor_); } });
+    connect(httpEditor_, &HttpCueEditor::edited, this, [this] { fieldEdited(httpEditor_); });
     connect(httpEditor_, &HttpCueEditor::editingFinished, this, &MainWindow::commitInspector);
     connect(httpEditor_, &HttpCueEditor::testRequested, this, [this] {
         if (const auto error = httpEditor_->error(); !error.isEmpty()) { c_.report(error); return; }
@@ -666,7 +697,7 @@ void MainWindow::buildInspector() {
     });
     oscEditor_ = new OscCueEditor(c_); cueLayout->addWidget(oscEditor_);
     connect(oscEditor_, &OscCueEditor::consoleSettingsRequested, this, [this] { showOutputs(OutputSection::GrandMA3); });
-    connect(oscEditor_, &OscCueEditor::edited, this, [this] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(oscEditor_); } });
+    connect(oscEditor_, &OscCueEditor::edited, this, [this] { fieldEdited(oscEditor_); });
     connect(oscEditor_, &OscCueEditor::editingFinished, this, &MainWindow::commitInspector);
     connect(oscEditor_, &OscCueEditor::testRequested, this, [this] {
         commitInspector();
@@ -765,15 +796,15 @@ void MainWindow::updatePlayback() {
     outputsButton_->setEnabled(outputsAvailable);
     setDot(outputsButton_, midiMissing ? theme::warning : c_.device.running() ? theme::success : QColor());
     setState(outputsButton_, midiMissing ? "Outputs · MIDI needed" : c_.device.running() ? "Outputs · audio connected" : "Outputs", outputsTip);
-    const bool outputOpen = outputWindow_ && outputWindow_->isVisible();
+    const bool open = outputOpen();
     // The screen icon turns green while the audience sees the program.
-    if (showOutputButton_->property("open").toBool() != outputOpen || showOutputButton_->property("open").isNull()) {
-        showOutputButton_->setProperty("open", outputOpen);
-        showOutputButton_->setIcon(theme::icon(theme::Icon::Display, outputOpen ? theme::success : theme::secondary));
+    if (showOutputButton_->property("open").toBool() != open || showOutputButton_->property("open").isNull()) {
+        showOutputButton_->setProperty("open", open);
+        showOutputButton_->setIcon(theme::icon(theme::Icon::Display, open ? theme::success : theme::secondary));
     }
-    showOutputButton_->setText(outputOpen ? " Close show output" : " Open show output");
-    showOutputButton_->setAccessibleName(outputOpen ? "Close show output" : "Open show output");
-    if (outputOpen) showOutputButton_->setToolTip("Close the fullscreen show output on “" + outputScreen_ + "”");
+    showOutputButton_->setText(open ? " Close show output" : " Open show output");
+    showOutputButton_->setAccessibleName(open ? "Close show output" : "Open show output");
+    if (open) showOutputButton_->setToolTip("Close the fullscreen show output on “" + outputScreen_.name + "”");
     else if (const auto screens = QGuiApplication::screens(); !screens.isEmpty()) {
         QScreen* target = screens.value(defaultOutputScreen());
         showOutputButton_->setToolTip(target == screen() ? "Open the fullscreen show output over the editor; connect a second display to keep the editor visible"
@@ -1019,9 +1050,13 @@ void MainWindow::commitInspector() {
     if (!inspectedClip_.empty()) applyClip(); else if (!inspectedMarker_.empty()) applyMarker(); else applyTrack();
     touched_.clear();
 }
+void MainWindow::fieldEdited(QWidget* field) {
+    if (refreshing_) return;
+    inspectorDirty_ = true; touched_.insert(field);
+}
 void MainWindow::autoApply(QWidget* field) {
-    const auto dirty = [this, field] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(field); } };
-    const auto commit = [this, field] { if (!refreshing_) { inspectorDirty_ = true; touched_.insert(field); commitInspector(); } };
+    const auto dirty = [this, field] { fieldEdited(field); };
+    const auto commit = [this, field] { fieldEdited(field); commitInspector(); };
     if (auto* edit = qobject_cast<QLineEdit*>(field)) { connect(edit, &QLineEdit::textEdited, this, dirty); connect(edit, &QLineEdit::editingFinished, this, &MainWindow::commitInspector); }
     else if (auto* spin = qobject_cast<QDoubleSpinBox*>(field)) { connect(spin, &QDoubleSpinBox::valueChanged, this, dirty); connect(spin, &QDoubleSpinBox::editingFinished, this, &MainWindow::commitInspector); }
     else if (auto* spin = qobject_cast<QSpinBox*>(field)) { connect(spin, &QSpinBox::valueChanged, this, dirty); connect(spin, &QSpinBox::editingFinished, this, &MainWindow::commitInspector); }
@@ -1052,30 +1087,24 @@ void MainWindow::importMedia() {
     const quint64 initialRev = c_.projectRevision();
     const auto paths = QFileDialog::getOpenFileNames(this, "Import media", {}, "Media (*." + importableSuffixes().join(" *.") + ");;All files (*)");
     if (paths.isEmpty()) return;
-    if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Import cancelled because the show changed."); return; }
+    if (!unchangedSince(initialRev, "Import")) return;
     importPaths(paths);
 }
 void MainWindow::importPaths(const QStringList& paths) {
     if (paths.isEmpty() || !c_.canEdit()) return;
-    const quint64 lease = c_.acquireBusy();
-    if (!lease) { c_.report("Wait for the current file operation to finish"); return; }
-    auto* progress = new QProgressDialog("Decoding and preparing media…", QString(), 0, 0, this); progress->setWindowModality(Qt::WindowModal); progress->setMinimumDuration(0); progress->show();
-    auto* watcher = new QFutureWatcher<MediaResult>(this);
-    connect(watcher, &QFutureWatcher<MediaResult>::finished, this, [this, watcher, progress, lease] {
-        const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
-        if (!c_.canEdit()) { c_.report("Media import discarded because editing was locked."); return; }
-        if (!result.assets.empty() && !c_.edit([&](Project& p) { for (const auto& a : result.assets) p.assets.insert(a.id, a); })) return;
-        if (!result.errors.isEmpty()) QMessageBox::warning(this, "Some media could not be imported", result.errors.join("\n\n"));
-        else c_.report(QString("Imported %1 media files. Drag them onto the timeline.").arg(result.assets.size()));
-    });
-    watcher->setFuture(QtConcurrent::run([paths, bin = mediaPool_->currentBin()]() {
+    runBusy("Decoding and preparing media…", [paths, bin = mediaPool_->currentBin()] {
         MediaResult result;
         for (const auto& path : paths) {
             try { auto a = loadMedia(path); a.binId = bin; result.assets.push_back(std::move(a)); }
             catch (const std::exception& e) { result.errors << QFileInfo(path).fileName() + ": " + QString::fromUtf8(e.what()); }
         }
         return result;
-    }));
+    }, [this](const MediaResult& result) {
+        if (!c_.canEdit()) { c_.report("Media import discarded because editing was locked."); return; }
+        if (!result.assets.empty() && !c_.edit([&](Project& p) { for (const auto& a : result.assets) p.assets.insert(a.id, a); })) return;
+        if (!result.errors.isEmpty()) QMessageBox::warning(this, "Some media could not be imported", result.errors.join("\n\n"));
+        else c_.report("Imported " + counted(static_cast<qsizetype>(result.assets.size()), "media file") + ". Drag them onto the timeline.");
+    });
 }
 void MainWindow::splitClip() {
     if (!c_.canEdit()) return;
@@ -1093,9 +1122,9 @@ void MainWindow::splitAtCue() {
     const Frame time = marker->time; const auto name = QString::fromStdString(marker->name);
     SplitCount count;
     if (!c_.edit([&](Project& p) { count = splitAllClips(p, time); })) return;
-    auto message = QString("Split %1 clip%2 at “%3”.").arg(QString::number(count.split), count.split == 1 ? "" : "s", name);
-    if (count.looping) message += QString(" Left %1 looping or linked clip%2 whole.").arg(count.looping).arg(count.looping == 1 ? "" : "s");
-    if (count.reshaped) message += QString(" Curved fades changed shape on %1 clip%2; check them or undo.").arg(count.reshaped).arg(count.reshaped == 1 ? "" : "s");
+    auto message = QString("Split %1 at “%2”.").arg(counted(count.split, "clip"), name);
+    if (count.looping) message += " Left " + counted(count.looping, "looping or linked clip") + " whole.";
+    if (count.reshaped) message += " Curved fades changed shape on " + counted(count.reshaped, "clip") + "; check them or undo.";
     c_.report(message);
 }
 void MainWindow::nudge(int step) {
@@ -1124,12 +1153,8 @@ void MainWindow::dropEvent(QDropEvent* event) {
     if (paths.isEmpty()) return;
     event->acceptProposedAction();
     // A dropped show opens; anything else imports into the media library.
-    if (paths.size() == 1 && (paths[0].endsWith(".savshow", Qt::CaseInsensitive) || isProjectPackage(paths[0]))) {
-        quint64 confirmedRev = 0;
-        bool shouldDiscardAutosave = false;
-        if (c_.canEdit() && checkDiscard(&confirmedRev, &shouldDiscardAutosave) && c_.canEdit() && c_.projectRevision() == confirmedRev)
-            openPath(paths[0], shouldDiscardAutosave);
-    }
+    if (paths.size() == 1 && (paths[0].endsWith(".savshow", Qt::CaseInsensitive) || isProjectPackage(paths[0])))
+        replaceShow([this, path = paths[0]](bool discardAutosave) { openPath(path, discardAutosave); });
     else importPaths(paths);
 }
 void MainWindow::relinkMedia(bool afterOpening) {
@@ -1141,26 +1166,19 @@ void MainWindow::relinkMedia(bool afterOpening) {
     commitInspector(); // As in importMedia(): the folder dialog must not turn typed text into a concurrent change.
     const quint64 initialRev = c_.projectRevision();
     if (afterOpening) {
-        QMessageBox box(QMessageBox::Warning, "Media is missing", QString("%1 media file%2 could not be loaded. Their clips stay on the timeline but are silent or blank until relinked.")
-            .arg(missing.size()).arg(missing.size() == 1 ? "" : "s"), QMessageBox::Close, this);
+        QMessageBox box(QMessageBox::Warning, "Media is missing", counted(missing.size(), "media file") + " could not be loaded. Their clips stay on the timeline but are silent or blank until relinked.", QMessageBox::Close, this);
         box.setDetailedText(missing.join("\n"));
         auto* locate = box.addButton("Locate folder…", QMessageBox::AcceptRole); box.setDefaultButton(locate); box.exec();
         if (box.clickedButton() != locate) return;
-        if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Relink cancelled because the show changed."); return; }
+        if (!unchangedSince(initialRev, "Relink")) return;
     }
     const QString folder = QFileDialog::getExistingDirectory(this, "Folder containing the missing media");
     if (folder.isEmpty()) return;
-    if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Relink cancelled because the show changed."); return; }
+    if (!unchangedSince(initialRev, "Relink")) return;
     const auto wanted = c_.mediaToRelink();
     if (wanted.empty()) { c_.report("All media is online."); return; }
-    const quint64 lease = c_.acquireBusy();
-    if (!lease) { c_.report("Wait for the current file operation to finish"); return; }
-    const quint64 expectedRev = initialRev;
-    auto* progress = new QProgressDialog("Searching for missing media…", QString(), 0, 0, this); progress->setWindowModality(Qt::WindowModal); progress->setMinimumDuration(0); progress->show();
-    auto* watcher = new QFutureWatcher<RelinkSearch>(this);
-    connect(watcher, &QFutureWatcher<RelinkSearch>::finished, this, [this, watcher, progress, lease, expectedRev] {
-        const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
-        if (!c_.canEdit() || c_.projectRevision() != expectedRev) { c_.report("Relink discarded because the show changed while searching."); return; }
+    runBusy("Searching for missing media…", [folder, wanted] { return findMissingMedia(folder, wanted); }, [this, initialRev](const RelinkSearch& result) {
+        if (!unchangedSince(initialRev, "Relink")) return;
         // A replacement the show cannot use (shorter than a clip needs) is rejected as a whole; say why.
         auto errors = result.errors; std::size_t relinked = 0;
         for (const auto& item : result.ambiguous)
@@ -1170,40 +1188,19 @@ void MainWindow::relinkMedia(bool afterOpening) {
             else errors << "The found files do not fit the show: " + c_.status;
         }
         const auto remaining = c_.mediaToRelink().size();
-        const QString summary = QString("Relinked %1 media file%2.").arg(relinked).arg(relinked == 1 ? "" : "s") +
+        const QString summary = "Relinked " + counted(static_cast<qsizetype>(relinked), "media file") + "." +
             (remaining ? QString(" %1 still missing.").arg(remaining) : "");
         if (!errors.isEmpty()) QMessageBox::warning(this, "Some media could not be relinked", summary + "\n\n" + errors.join("\n\n"));
         c_.report(summary);
     });
-    watcher->setFuture(QtConcurrent::run([folder, wanted] { return findMissingMedia(folder, wanted); }));
 }
 void MainWindow::reloadAudio(AudioPreparation previous) {
     // Undo and redo can bring back assets the show no longer holds; they are prepared too.
     const auto paths = c_.audioSources();
     if (paths.isEmpty()) { c_.report(audioPreparation() == AudioPreparation::Prepared ? "Audio will be prepared when imported." : "Audio will stream from media files."); return; }
-    const quint64 lease = c_.acquireBusy();
-    if (!lease) {
-        // The show keeps its sources, so the preference does too.
-        c_.setAudioPreparation(previous); c_.report("Audio sources were not changed: wait for the current file operation to finish"); return;
-    }
     const bool preparing = audioPreparation() == AudioPreparation::Prepared;
-    auto* progress = new QProgressDialog(preparing ? "Preparing audio for playback…" : "Switching audio to stream from media files…", QString(), 0, 0, this);
-    progress->setWindowModality(Qt::WindowModal); progress->setMinimumDuration(0); progress->show();
     using Reloaded = std::pair<QMap<QString, std::shared_ptr<const AudioData>>, QStringList>;
-    auto* watcher = new QFutureWatcher<Reloaded>(this);
-    connect(watcher, &QFutureWatcher<Reloaded>::finished, this, [this, watcher, progress, preparing, previous, lease] {
-        const auto [audio, errors] = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
-        const auto outcome = audio.isEmpty() ? Controller::AudioSwap::Applied : c_.replaceAudio(audio);
-        if (outcome == Controller::AudioSwap::Rejected) {
-            // The show could not use the reloaded audio; it keeps its sources, so the preference does too.
-            const auto reason = c_.status; c_.setAudioPreparation(previous);
-            c_.report("Audio sources were not changed: " + reason); return;
-        }
-        if (outcome == Controller::AudioSwap::ArmFailed) return; // The new sources stay; the failure stays on screen.
-        if (!errors.isEmpty()) QMessageBox::warning(this, "Some audio kept its previous preparation", errors.join("\n\n"));
-        else c_.report(QString("Audio sources set to %1; reloaded %2 audio sources.").arg(preparing ? "Prepared cache" : "Stream").arg(audio.size()));
-    });
-    watcher->setFuture(QtConcurrent::run([paths, preparation = audioPreparation()]() {
+    const bool started = runBusy(preparing ? "Preparing audio for playback…" : "Switching audio to stream from media files…", [paths, preparation = audioPreparation()] {
         Reloaded result;
         for (const auto& path : paths) {
             try {
@@ -1214,7 +1211,22 @@ void MainWindow::reloadAudio(AudioPreparation previous) {
             catch (const std::exception& e) { result.second << QFileInfo(path).fileName() + ": " + QString::fromUtf8(e.what()); }
         }
         return result;
-    }));
+    }, [this, preparing, previous](const Reloaded& reloaded) {
+        const auto& [audio, errors] = reloaded;
+        const auto outcome = audio.isEmpty() ? Controller::AudioSwap::Applied : c_.replaceAudio(audio);
+        if (outcome == Controller::AudioSwap::Rejected) {
+            // The show could not use the reloaded audio; it keeps its sources, so the preference does too.
+            const auto reason = c_.status; c_.setAudioPreparation(previous);
+            c_.report("Audio sources were not changed: " + reason); return;
+        }
+        if (outcome == Controller::AudioSwap::ArmFailed) return; // The new sources stay; the failure stays on screen.
+        if (!errors.isEmpty()) QMessageBox::warning(this, "Some audio kept its previous preparation", errors.join("\n\n"));
+        else c_.report(QString("Audio sources set to %1; reloaded %2.").arg(preparing ? "Prepared cache" : "Stream", counted(audio.size(), "audio source")));
+    });
+    if (!started) {
+        // The show keeps its sources, so the preference does too.
+        c_.setAudioPreparation(previous); c_.report("Audio sources were not changed: wait for the current file operation to finish");
+    }
 }
 void MainWindow::placeAsset(QString id, int track, Frame time) {
     if (!c_.canEdit() || !c_.project.assets.contains(id)) return;
@@ -1227,7 +1239,7 @@ void MainWindow::placeAsset(QString id, int track, Frame time) {
     }
     Clip clip; clip.id = newId().toStdString(); clip.assetId = id.toStdString(); clip.track = track; clip.start = time;
     clip.duration = frames(asset.duration); if (clip.duration > maxFrame - clip.start) { c_.report("Media extends beyond representable frame timing"); return; }
-    if (c_.edit([=](Project& p) { p.show.duration = std::max(p.show.duration, clip.end() + std::min(frames(5), maxFrame - clip.end())); p.show.clips.push_back(clip);
+    if (c_.edit([=](Project& p) { addWithRoom(p.show, clip);
         if (visual && asset.video && asset.audio) {
             auto audioTrack = std::find_if(p.show.tracks.begin(), p.show.tracks.end(), soundTrack);
             if (audioTrack != p.show.tracks.end()) {
@@ -1245,24 +1257,18 @@ void MainWindow::addText() {
         if (it == c_.project.show.tracks.end()) { c_.report("Add a picture track first"); return; } track = static_cast<int>(it - c_.project.show.tracks.begin());
     }
     Clip clip; clip.id = newId().toStdString(); clip.track = track; clip.text = "Your text"; clip.start = c_.position(); clip.duration = frames(10);
-    if (c_.edit([=](Project& p) { p.show.duration = std::max(p.show.duration, clip.end() + std::min(frames(5), maxFrame - clip.end())); p.show.clips.push_back(clip); })) timeline_->selectClip(QString::fromStdString(clip.id));
+    if (c_.edit([=](Project& p) { addWithRoom(p.show, clip); })) timeline_->selectClip(QString::fromStdString(clip.id));
 }
 void MainWindow::addMarker() {
     commitInspector(); // Finish the previous cue before creating the next undo step.
-    // Number after the highest existing "Hold N" so names stay unique after deletions.
-    int number = 0;
-    for (const auto& m : c_.project.show.markers) if (m.name.starts_with("Hold ")) number = std::max(number, QString::fromStdString(m.name.substr(5)).toInt());
-    Marker marker; marker.id = newId().toStdString(); marker.name = "Hold " + std::to_string(number + 1); marker.time = c_.position();
+    Marker marker; marker.id = newId().toStdString(); marker.name = nextName(c_.project.show.markers, "Hold "); marker.time = c_.position();
     if (c_.edit([=](Project& p) { p.show.markers.push_back(marker); })) timeline_->selectMarker(QString::fromStdString(marker.id));
 }
 void MainWindow::addTrack(bool visual) {
     if (!c_.canEdit()) return;
     commitInspector(); // Pending fields belong to the current track positions.
     const auto& tracks = c_.project.show.tracks;
-    // Number after the highest existing name, like cues, so names stay unique after deletions.
-    const std::string kind = visual ? "Picture " : "Audio "; int number = 0;
-    for (const auto& t : tracks) if (t.name.starts_with(kind)) number = std::max(number, QString::fromStdString(t.name.substr(kind.size())).toInt());
-    Track track; track.id = newId().toStdString(); track.name = kind + std::to_string(number + 1); track.visual = visual;
+    Track track; track.id = newId().toStdString(); track.name = nextName(tracks, visual ? "Picture " : "Audio "); track.visual = visual;
     // A new picture track goes in front of the others, a new audio track below everything.
     int index = static_cast<int>(tracks.size());
     if (visual) {
@@ -1282,9 +1288,8 @@ void MainWindow::deleteTrack() {
     const std::string trackId = c_.project.show.tracks[index].id;
     const quint64 rev = c_.projectRevision();
     const auto clips = std::count_if(c_.project.show.clips.begin(), c_.project.show.clips.end(), [=](const Clip& clip) { return clip.track == index; });
-    if (QMessageBox::question(this, "Delete track", QString("Delete the track “%1” and its %2 clip%3?").arg(QString::fromStdString(c_.project.show.tracks[index].name))
-            .arg(clips).arg(clips == 1 ? "" : "s"), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
-    if (!c_.canEdit() || c_.projectRevision() != rev) { c_.report("Track deletion cancelled because the show changed."); return; }
+    if (QMessageBox::question(this, "Delete track", QString("Delete the track “%1” and its %2?").arg(QString::fromStdString(c_.project.show.tracks[index].name), counted(clips, "clip")), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return;
+    if (!unchangedSince(rev, "Track deletion")) return;
     c_.edit([=](Project& p) {
         if (const int current = trackIndex(p.show, trackId); current >= 0) sav::deleteTrack(p.show, current);
     });
@@ -1316,7 +1321,7 @@ void MainWindow::projectSettings() {
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel); layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept); connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() == QDialog::Accepted) {
-        if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Project settings cancelled because the show changed."); return; }
+        if (!unchangedSince(initialRev, "Project settings")) return;
         const int w = width->value(), h = height->value(); const double rate = fps->value(); const Frame length = frames(duration->value());
         const bool fitted = length < contentEnd(c_.project.show);
         if (c_.edit([=](Project& p) { p.width = w; p.height = h; p.fps = rate; p.show.duration = length; }) && fitted)
@@ -1332,11 +1337,10 @@ void MainWindow::showOutputs(OutputSection focus) {
     dialog.resize(620, std::min(780, screen()->availableGeometry().height() - 60));
     auto* connectionStatus = new QLabel; connectionStatus->setObjectName("outputConnectionStatus"); connectionStatus->setWordWrap(true);
     layout->addWidget(connectionStatus);
-    auto* stopForSettings = button("Stop All to change connections", layout); stopForSettings->setObjectName("stopForOutputSettings"); theme::setRole(stopForSettings, "danger");
+    auto* stopForSettings = button("Stop All to change connections", layout, "stopForOutputSettings", "danger");
     const auto audio = settings::audio();
     auto* audioBox = new QGroupBox("Audio · speakers or show interface"); auto* audioLayout = new QVBoxLayout(audioBox);
-    auto* audioHint = new QLabel("Play prepares audio automatically. Selecting a device below switches audio to it. Use audio settings to apply channel or latency changes.");
-    audioHint->setWordWrap(true); audioHint->setProperty("tone", "muted"); audioLayout->addWidget(audioHint);
+    auto* audioHint = theme::note("Play prepares audio automatically. Selecting a device below switches audio to it. Use audio settings to apply channel or latency changes."); audioLayout->addWidget(audioHint);
     auto* form = new QFormLayout; audioLayout->addLayout(form); layout->addWidget(audioBox);
     auto* api = new QComboBox; auto* devices = new QComboBox; auto* channels = intSpin(1, std::numeric_limits<int>::max()); channels->setValue(2);
     auto* buffer = new QComboBox; for (int n : {128, 256, 512, 1024, 2048}) buffer->addItem(QString::number(n) + " samples", n); buffer->setCurrentIndex(2);
@@ -1387,7 +1391,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     advanced->hide(); connect(advancedToggle, &QCheckBox::toggled, advanced, &QWidget::setVisible);
     buffer->setToolTip("512 samples is a good starting point. Increase if audio crackles; decrease for lower latency.");
     channels->setToolTip("Stereo speakers use 2 outputs. A show interface may need more for Guide and Click.");
-    auto* audioApply = button("Use audio settings"); audioApply->setObjectName("connectAudioOutput"); form->addRow(audioApply);
+    auto* audioApply = button("Use audio settings", nullptr, "connectAudioOutput"); form->addRow(audioApply);
     auto useAudio = [&] {
         if (!devices->currentData().isValid()) { c_.report("Choose an available audio output, or plug in the missing device and click Refresh devices."); return; }
         const bool ok = c_.configureAudio(static_cast<RtAudio::Api>(api->currentData().toInt()), devices->currentData().toUInt(), devices->currentData(Qt::UserRole + 2).toString(), channels->value(), buffer->currentData().toUInt());
@@ -1395,7 +1399,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     };
     connect(audioApply, &QPushButton::clicked, &dialog, useAudio);
     connect(devices, &QComboBox::activated, &dialog, useAudio);
-    auto* routing = new QLabel("Track routing is edited in the track inspector.\nGuide and Click start disconnected. For one interface with four outputs,\nuse Main 1/2, Guide 3/Off, Click 4/Off. Windows: prefer the interface's ASIO driver."); routing->setWordWrap(true); routing->setProperty("tone", "muted"); form->addRow(routing);
+    auto* routing = theme::note("Track routing is edited in the track inspector.\nGuide and Click start disconnected. For one interface with four outputs,\nuse Main 1/2, Guide 3/Off, Click 4/Off. Windows: prefer the interface's ASIO driver."); form->addRow(routing);
     auto* playbackBox = new QGroupBox("Playback · audio reliability"); auto* playbackForm = new QFormLayout(playbackBox); layout->addWidget(playbackBox);
     auto* sources = new QComboBox; sources->setObjectName("audioSourcePreparation");
     sources->addItem("Stream from media files · fast import", static_cast<int>(AudioPreparation::Stream));
@@ -1410,7 +1414,7 @@ void MainWindow::showOutputs(OutputSection focus) {
     late->setToolTip("Freeze keeps every track, cue and hold aligned, but the show runs slightly late.\n"
         "Gap keeps the show on time with outside clocks (a band, timecode, external video); only the late sound drops out briefly.");
     playbackForm->addRow("Audio sources", sources); playbackForm->addRow("If audio is late", late);
-    auto* clearCache = button("Clear audio cache"); clearCache->setObjectName("clearAudioCache");
+    auto* clearCache = button("Clear audio cache", nullptr, "clearAudioCache");
     auto showCacheSize = [clearCache] { clearCache->setText("Clear audio cache · " + QLocale().formattedDataSize(detail::audioCacheBytes())); };
     showCacheSize(); playbackForm->addRow(clearCache);
     clearCache->setToolTip("Removes prepared audio and waveform files the open show is not using. Other shows prepare or measure their audio again when opened.");
@@ -1432,8 +1436,7 @@ void MainWindow::showOutputs(OutputSection focus) {
         c_.setAudioPreparation(chosen); dialog.reject(); reloadAudio(previous);
     });
     auto* midiBox = new QGroupBox("MIDI · control lights, instruments or other apps"); auto* midiForm = new QFormLayout(midiBox); layout->addWidget(midiBox);
-    auto* midiHint = new QLabel("Only needed for cues that send MIDI. Choose a destination once; selecting it connects immediately and Play reconnects it next time.");
-    midiHint->setWordWrap(true); midiHint->setProperty("tone", "muted"); midiForm->addRow(midiHint);
+    auto* midiHint = theme::note("Only needed for cues that send MIDI. Choose a destination once; selecting it connects immediately and Play reconnects it next time."); midiForm->addRow(midiHint);
     auto* midiPort = new QComboBox; midiPort->setObjectName("midiOutputDevice");
     auto refreshMidi = [&] {
         midiPort->clear(); midiPort->addItem("No MIDI device", -1);
@@ -1445,7 +1448,7 @@ void MainWindow::showOutputs(OutputSection focus) {
         else if (!remembered.isEmpty()) { midiPort->addItem(remembered + " (missing)", -2); midiPort->setCurrentIndex(midiPort->count() - 1); }
     };
     refreshMidi(); midiForm->addRow("Send cues to", midiPort);
-    auto* midiConnect = button("Reconnect MIDI device"); midiConnect->setObjectName("connectMidiOutput"); midiForm->addRow(midiConnect);
+    auto* midiConnect = button("Reconnect MIDI device", nullptr, "connectMidiOutput"); midiForm->addRow(midiConnect);
     auto useMidi = [&] {
         const int port = midiPort->currentData().toInt();
         if (port == -2) { c_.report("This MIDI destination is missing. Plug it in and click Refresh devices."); return; }
@@ -1453,12 +1456,12 @@ void MainWindow::showOutputs(OutputSection focus) {
     };
     connect(midiPort, &QComboBox::activated, &dialog, useMidi);
     connect(midiConnect, &QPushButton::clicked, &dialog, useMidi);
-    auto* refreshPorts = button("Refresh devices", layout); refreshPorts->setObjectName("refreshOutputDevices");
+    auto* refreshPorts = button("Refresh devices", layout, "refreshOutputDevices");
     connect(refreshPorts, &QPushButton::clicked, &dialog, [&] { if (c_.canEdit(false)) { refreshDevices(); refreshMidi(); } });
     auto* displayBox = new QGroupBox("Picture · audience display"); auto* displayForm = new QFormLayout(displayBox); layout->addWidget(displayBox);
     auto* displays = new QComboBox; displays->setObjectName("audienceOutputDisplay"); const auto screens = QGuiApplication::screens();
-    for (int i = 0; i < screens.size(); ++i) displays->addItem(QString("%1 · %2 × %3%4").arg(screens[i]->name()).arg(screens[i]->size().width()).arg(screens[i]->size().height()).arg(screens[i] == screen() ? " (editor)" : ""), i);
-    displayForm->addRow("Show picture on", displays); auto* displayOpen = button("Open fullscreen program output"); displayOpen->setObjectName("openProgramDisplay"); displayForm->addRow(displayOpen);
+    for (int i = 0; i < screens.size(); ++i) displays->addItem(screenLabel(screens[i]), i);
+    displayForm->addRow("Show picture on", displays); auto* displayOpen = button("Open fullscreen program output", nullptr, "openProgramDisplay"); displayForm->addRow(displayOpen);
     if (const int remembered = displays->findText(settings::outputScreen(), Qt::MatchStartsWith); remembered >= 0) displays->setCurrentIndex(remembered);
     connect(displayOpen, &QPushButton::clicked, &dialog, [&] { openOutput(displays->currentData().toInt()); });
     auto* displayClose = button("Close program output"); displayForm->addRow(displayClose); connect(displayClose, &QPushButton::clicked, this, &MainWindow::closeOutput);
@@ -1523,22 +1526,14 @@ void MainWindow::openOutput(int index, bool confirmEditorCover) {
     }
     outputLost_ = false;
     outputTargetScreen_ = target;
-    outputScreen_ = target->name();
-    outputScreenManufacturer_ = target->manufacturer();
-    outputScreenModel_ = target->model();
-    outputScreenSerial_ = target->serialNumber();
+    outputScreen_ = ScreenIdentity::of(*target);
     outputWasNonEditor_ = (target.data() != screen());
     // Remember any other already-connected displays sharing the exact same reported identity so
     // unplugging the chosen display never redirects fullscreen output onto a surviving twin monitor.
     outputTwinScreens_.clear();
-    for (QScreen* s : QGuiApplication::screens()) {
-        if (!s || s == target.data()) continue;
-        if (s->name() == outputScreen_ && s->manufacturer() == outputScreenManufacturer_ &&
-            s->model() == outputScreenModel_ && s->serialNumber() == outputScreenSerial_) {
-            outputTwinScreens_.append(s);
-        }
-    }
-    settings::setOutputScreen(outputScreen_);
+    for (QScreen* s : QGuiApplication::screens())
+        if (s && s != target.data() && ScreenIdentity::of(*s) == outputScreen_) outputTwinScreens_.append(s);
+    settings::setOutputScreen(outputScreen_.name);
     openingOutput_ = true;
     output_->setPicture(c_.compose()); outputWindow_->hide(); outputWindow_->winId();
     if (auto* handle = outputWindow_->windowHandle()) {
@@ -1562,45 +1557,51 @@ int MainWindow::defaultOutputScreen() const {
     // Prefer the remembered display, then the first display that is not showing the editor.
     const auto screens = QGuiApplication::screens(); if (screens.isEmpty()) return -1;
     int match = -1, matches = 0; // outputScreen_ starts as the remembered display/screen setting.
-    for (int i = 0; i < screens.size(); ++i) if (!outputScreen_.isEmpty() && screens[i]->name() == outputScreen_) { match = i; ++matches; }
+    for (int i = 0; i < screens.size(); ++i) if (!outputScreen_.name.isEmpty() && screens[i]->name() == outputScreen_.name) { match = i; ++matches; }
     if (matches == 1) return match;
     for (int i = 0; i < screens.size(); ++i) if (screens[i] != screen()) return i;
     return std::max(0, int(screens.indexOf(screen())));
 }
+QString MainWindow::screenLabel(const QScreen* target) const {
+    return QString("%1 · %2 × %3%4").arg(target->name()).arg(target->size().width()).arg(target->size().height()).arg(target == screen() ? " (editor)" : "");
+}
+MainWindow::ScreenIdentity MainWindow::ScreenIdentity::of(const QScreen& screen) {
+    return {screen.name(), screen.manufacturer(), screen.model(), screen.serialNumber()};
+}
+bool MainWindow::outputOpen() const { return outputWindow_ && outputWindow_->isVisible(); }
 void MainWindow::closeOutput() {
     outputLost_ = false; outputTargetScreen_.clear(); outputTwinScreens_.clear();
     if (outputWindow_) outputWindow_->hide();
     updatePlayback();
 }
 void MainWindow::confirmCloseOutput() {
-    if (!outputWindow_ || !outputWindow_->isVisible()) return;
+    if (!outputOpen()) return;
     if (c_.showMode && QMessageBox::question(this, "Close show output?", "The audience will no longer see the program picture.",
             QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Close) return;
     closeOutput();
 }
 void MainWindow::toggleOutput() {
-    if (outputWindow_ && outputWindow_->isVisible()) confirmCloseOutput();
+    if (outputOpen()) confirmCloseOutput();
     else openOutput(defaultOutputScreen());
 }
 void MainWindow::showOutputMenu() {
     QMenu menu(this); menu.setObjectName("showOutputMenu");
     const auto screens = QGuiApplication::screens();
-    const bool outputOpen = outputWindow_ && outputWindow_->isVisible();
+    const bool open = outputOpen();
     menu.addSection("Show output on");
     for (int i = 0; i < screens.size(); ++i) {
-        auto* action = menu.addAction(QString("%1 · %2 × %3%4").arg(screens[i]->name()).arg(screens[i]->size().width()).arg(screens[i]->size().height())
-            .arg(screens[i] == screen() ? " (editor)" : ""));
-        action->setCheckable(true); action->setChecked(outputOpen && outputWindow_->screen() == screens[i]);
+        auto* action = menu.addAction(screenLabel(screens[i]));
+        action->setCheckable(true); action->setChecked(open && outputWindow_->screen() == screens[i]);
         // Resolve the screen on click: displays can come and go while the menu is open.
         connect(action, &QAction::triggered, this, [this, target = QPointer<QScreen>(screens[i])] {
             const int index = target ? int(QGuiApplication::screens().indexOf(target.data())) : -1;
             if (index < 0) { c_.report("That display is no longer connected."); return; }
             // Re-selecting the display already showing the program must not interrupt the live picture.
-            if (outputWindow_ && outputWindow_->isVisible() && outputWindow_->screen() == target.data()) return;
+            if (outputOpen() && outputWindow_->screen() == target.data()) return;
             openOutput(index);
         });
     }
-    if (outputOpen) {
+    if (open) {
         menu.addSeparator();
         connect(menu.addAction("Close show output"), &QAction::triggered, this, &MainWindow::confirmCloseOutput);
     }
@@ -1615,43 +1616,34 @@ void MainWindow::onOutputWindowScreenChanged(QScreen*) {
 void MainWindow::screensChanged() {
     // A display that drops out must not leave a frameless fullscreen window over the editor; it returns with the display.
     // Track the exact QScreen pointer while open so same-named displays cannot hijack fullscreen output on unplug.
-    if (outputWindow_ && outputWindow_->isVisible()) {
+    if (outputOpen()) {
         const auto screens = QGuiApplication::screens();
         const bool targetValid = outputTargetScreen_ && screens.contains(outputTargetScreen_.data());
         const bool onTarget = targetValid && outputWindow_->screen() == outputTargetScreen_.data();
         const bool hijackedEditor = outputWasNonEditor_ && outputWindow_->screen() == screen();
         if (!targetValid || !onTarget || hijackedEditor) {
             outputWindow_->hide(); outputTargetScreen_.clear(); outputLost_ = true;
-            c_.report("Program display “" + outputScreen_ + "” disconnected. The output reopens when it returns."); c_.playbackProblem = c_.status;
+            c_.report("Program display “" + outputScreen_.name + "” disconnected. The output reopens when it returns."); c_.playbackProblem = c_.status;
             return;
         }
     } else if (outputLost_) {
         const auto screens = QGuiApplication::screens();
-        int matchedIndex = -1;
-        int matchCount = 0;
+        int match = -1, matches = 0;
         for (int i = 0; i < screens.size(); ++i) {
-            QScreen* s = screens[i];
-            if (s == screen()) continue;
-            bool isSurvivingTwin = false;
-            for (const auto& twin : outputTwinScreens_) if (twin && twin.data() == s) { isSurvivingTwin = true; break; }
-            if (isSurvivingTwin) continue;
-            const bool exactIdentity = s->name() == outputScreen_ &&
-                s->manufacturer() == outputScreenManufacturer_ &&
-                s->model() == outputScreenModel_ &&
-                s->serialNumber() == outputScreenSerial_;
-            if (exactIdentity) { matchedIndex = i; ++matchCount; }
+            if (screens[i] == screen() || outputTwinScreens_.contains(screens[i]) || ScreenIdentity::of(*screens[i]) != outputScreen_) continue;
+            match = i; ++matches;
         }
         // Only auto-reopen on an unambiguous non-editor identity match so a duplicate-named screen cannot steal output.
-        if (matchCount == 1 && matchedIndex >= 0) {
-            outputLost_ = false; openOutput(matchedIndex, false);
-            c_.report("Program display “" + outputScreen_ + "” reconnected."); if (c_.playbackProblem.contains("Program display")) c_.playbackProblem.clear();
+        if (matches == 1) {
+            outputLost_ = false; openOutput(match, false);
+            c_.report("Program display “" + outputScreen_.name + "” reconnected."); if (c_.playbackProblem.contains("Program display")) c_.playbackProblem.clear();
         }
     }
 }
 QStringList MainWindow::showModeProblems() {
     auto problems = c_.preflight();
     const bool picture = std::any_of(c_.project.show.clips.begin(), c_.project.show.clips.end(), [this](const Clip& clip) { return c_.project.show.tracks[clip.track].visual; });
-    if (picture && !(outputWindow_ && outputWindow_->isVisible())) problems << "The program output is not open. Click Open show output above the program preview.";
+    if (picture && !outputOpen()) problems << "The program output is not open. Click Open show output above the program preview.";
     return problems;
 }
 void MainWindow::requestShowMode(bool enabled) {
@@ -1669,13 +1661,10 @@ void MainWindow::requestShowMode(bool enabled) {
         struct PreflightGuard { Controller& c; ~PreflightGuard() { c.preflightLock = false; } };
         c_.preflightLock = true;
         PreflightGuard guard{c_};
-        const quint64 initialRev = c_.projectRevision();
-        const QString initialAudio = c_.audioName;
-        const bool initialAudioConfigured = c_.audioConfigured();
-        const bool initialAudioRunning = c_.device.running();
-        const QString initialMidi = c_.midi.name();
-        const bool initialMidiConnected = c_.midi.connected();
-        const bool initialOutputOpen = bool(outputWindow_ && outputWindow_->isVisible());
+        const auto checked = [this] {
+            return std::tuple(c_.projectRevision(), c_.audioName, c_.audioConfigured(), c_.device.running(), c_.midi.name(), c_.midi.connected(), outputOpen());
+        };
+        const auto before = checked();
         const auto problems = showModeProblems();
         bool confirmed = true;
         if (!problems.isEmpty()) {
@@ -1685,10 +1674,7 @@ void MainWindow::requestShowMode(bool enabled) {
             confirmed = box.clickedButton() == start;
         }
         if (!confirmed) { showButton_->setChecked(false); return; }
-        if (c_.projectRevision() != initialRev || c_.audioName != initialAudio ||
-            c_.audioConfigured() != initialAudioConfigured || c_.device.running() != initialAudioRunning ||
-            c_.midi.name() != initialMidi || c_.midi.connected() != initialMidiConnected ||
-            bool(outputWindow_ && outputWindow_->isVisible()) != initialOutputOpen) {
+        if (checked() != before) {
             showButton_->setChecked(false);
             c_.report("Show or output state changed during preflight; review preflight again before entering Show mode.");
             return;
@@ -1730,16 +1716,14 @@ void MainWindow::openPath(const QString& rawPath, bool discardPreviousAutosave) 
             if (box.clickedButton() == recover) { source = newestSidecar.filePath(); recovered = true; }
         }
     }
-    if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Open cancelled because the show changed."); return; }
-    const quint64 lease = c_.acquireBusy();
-    if (!lease) { c_.report("Wait for the current file operation to finish"); return; }
-    const quint64 expectedRev = initialRev;
-    auto* progress = new QProgressDialog("Opening project and preparing media…", QString(), 0, 0, this); progress->setWindowModality(Qt::WindowModal); progress->setMinimumDuration(0); progress->show();
-    auto* watcher = new QFutureWatcher<ProjectResult>(this);
-    connect(watcher, &QFutureWatcher<ProjectResult>::finished, this, [this, watcher, progress, path, source, target, recovered, lease, expectedRev, previousAutosave, previousRecoveredAutosave] {
-        const auto result = watcher->result(); c_.releaseBusy(lease); progress->deleteLater(); watcher->deleteLater();
+    if (!unchangedSince(initialRev, "Open")) return;
+    runBusy("Opening project and preparing media…", [source] {
+        ProjectResult result;
+        try { result.project = readProject(source); } catch (const std::exception& e) { result.error = QString::fromUtf8(e.what()); }
+        return result;
+    }, [this, path, source, target, recovered, initialRev, previousAutosave, previousRecoveredAutosave](const ProjectResult& result) {
         if (!result.error.isEmpty()) { QMessageBox::warning(this, "Could not open project", result.error); return; }
-        if (!c_.canEdit() || c_.projectRevision() != expectedRev) { c_.report("Open cancelled because the show changed while loading."); return; }
+        if (!unchangedSince(initialRev, "Open")) return;
         if (!previousAutosave.isEmpty() && !sameFile(previousAutosave, source) && !sameFile(previousAutosave, path))
             QFile::remove(previousAutosave);
         if (!previousRecoveredAutosave.isEmpty() && !sameFile(previousRecoveredAutosave, source) && !sameFile(previousRecoveredAutosave, path))
@@ -1759,7 +1743,6 @@ void MainWindow::openPath(const QString& rawPath, bool discardPreviousAutosave) 
             c_.setRecoveredAutosavePath(source);
         QTimer::singleShot(0, this, [this] { if (std::any_of(c_.project.assets.cbegin(), c_.project.assets.cend(), [](const MediaAsset& a) { return a.offline; })) relinkMedia(true); });
     });
-    watcher->setFuture(QtConcurrent::run([source] { ProjectResult result; try { result.project = readProject(source); } catch (const std::exception& e) { result.error = QString::fromUtf8(e.what()); } return result; }));
 }
 namespace { constexpr int maxRecentProjects = 10; }
 void MainWindow::addRecentProject(const QString& rawPath) {
@@ -1785,11 +1768,7 @@ void MainWindow::rebuildRecentMenu() {
                 }
                 return;
             }
-            quint64 confirmedRev = 0;
-            bool shouldDiscardAutosave = false;
-            if (!c_.canEdit() || !checkDiscard(&confirmedRev, &shouldDiscardAutosave)) return;
-            if (!c_.canEdit() || c_.projectRevision() != confirmedRev) { c_.report("Open cancelled because the show changed."); return; }
-            openPath(path, shouldDiscardAutosave);
+            replaceShow([this, path](bool discardAutosave) { openPath(path, discardAutosave); });
         });
         action->setToolTip(path);
         if (!info.exists()) action->setText(action->text() + "  (missing)");
@@ -1807,68 +1786,35 @@ void MainWindow::save(bool as) {
     QString target = c_.path;
     if (as || target.isEmpty()) target = QFileDialog::getSaveFileName(this, "Save show", target, "SimpleAVShow (*.savshow)");
     if (target.isEmpty()) return;
-    if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Save cancelled because the show changed."); return; }
+    if (!unchangedSince(initialRev, "Save")) return;
     if (!target.endsWith(".savshow", Qt::CaseInsensitive)) target += ".savshow";
+    const auto failed = [this](const QString& reason) {
+        c_.report("Save failed: " + reason); QMessageBox::warning(this, "Could not save", reason); refresh();
+    };
     try { target = saveTarget(target); }
-    catch (const std::exception& e) {
-        c_.report("Save failed: " + QString::fromUtf8(e.what()));
-        QMessageBox::warning(this, "Could not save", QString::fromUtf8(e.what()));
-        return;
-    }
+    catch (const std::exception& e) { failed(QString::fromUtf8(e.what())); return; }
     if (!c_.savingCopiesMedia()) { c_.save(target); return; }
     // Copying package media can take minutes; stage into a temporary sibling directory first so
     // a failed manifest write rolls back cleanly without leaving orphaned copies behind.
-    const quint64 lease = c_.acquireBusy();
-    if (!lease) { c_.report("Wait for the current file operation to finish"); return; }
     const QString directory = Controller::mediaDirectory(target);
     const QString stageParent = QDir(directory).exists() ? directory : QFileInfo(target).absolutePath();
-    auto stagingDir = std::make_shared<QTemporaryDir>(stageParent + "/.simpleavshow-save-XXXXXX");
-    if (!stagingDir->isValid()) {
-        c_.releaseBusy(lease);
-        c_.report("Save failed: Cannot create staging directory next to target file");
-        QMessageBox::warning(this, "Could not save", "Cannot create staging directory next to target file");
-        return;
-    }
-    const quint64 expectedRev = initialRev;
-    updatePlayback();
-    PackageProgress progress("Copying media next to the show…", QString(), 0, 0, this);
-    progress.setWindowTitle("Saving show"); progress.setWindowModality(Qt::WindowModal); progress.setMinimumDuration(0);
-    progress.setAutoClose(false); progress.setAutoReset(false); progress.setCancelButton(nullptr);
-    struct GuiSavePrep { Project candidate; StagedProjectMedia staged; QString error; };
-    QFutureWatcher<GuiSavePrep> watcher;
-    QEventLoop loop;
-    bool completed = false;
-    GuiSavePrep result;
-    connect(&watcher, &QFutureWatcher<GuiSavePrep>::finished, &loop, [&] {
-        result = watcher.result();
-        completed = true;
-        c_.releaseBusy(lease);
-        progress.hide();
-        loop.quit();
+    const auto stage = std::make_shared<QTemporaryDir>(stageParent + "/.simpleavshow-save-XXXXXX");
+    if (!stage->isValid()) { failed("Cannot create staging directory next to target file"); return; }
+    struct Prepared { Project candidate; StagedProjectMedia staged; QString error; };
+    auto prepared = waitBusy("Saving show", "Copying media next to the show…", [project = c_.project, stage, directory] {
+        Prepared result{project, {}, {}};
+        try { result.staged = stageProjectMedia(result.candidate, stage->path(), directory); }
+        catch (const std::exception& e) { result.error = QString::fromUtf8(e.what()); }
+        return result;
     });
-    watcher.setFuture(QtConcurrent::run([candidate = c_.project, stagingDir, directory]() mutable {
-        GuiSavePrep res;
-        try {
-            res.staged = stageProjectMedia(candidate, stagingDir->path(), directory);
-            res.candidate = std::move(candidate);
-        } catch (const std::exception& e) { res.error = QString::fromUtf8(e.what()); }
-        return res;
-    }));
-    progress.show();
-    if (!completed) loop.exec();
-    if (!result.error.isEmpty()) { c_.report("Save failed: " + result.error); QMessageBox::warning(this, "Could not save", result.error); refresh(); return; }
-    if (!c_.canEdit() || c_.projectRevision() != expectedRev) { c_.report("Save cancelled because the show changed."); refresh(); return; }
+    if (!prepared) return;
+    if (!prepared->error.isEmpty()) { failed(prepared->error); return; }
+    if (!unchangedSince(initialRev, "Save")) { refresh(); return; }
     if (QFileInfo(target).isSymLink()) { c_.report("Save cancelled because destination became a symbolic link."); refresh(); return; }
     PublishedMediaRollback rollback;
-    try {
-        rollback = publishStagedProjectMedia(result.candidate, stagingDir->path(), directory, result.staged);
-    } catch (const std::exception& e) {
-        c_.report("Save failed: " + QString::fromUtf8(e.what()));
-        QMessageBox::warning(this, "Could not save", QString::fromUtf8(e.what()));
-        refresh();
-        return;
-    }
-    if (!c_.commitSave(std::move(result.candidate), target)) {
+    try { rollback = publishStagedProjectMedia(prepared->candidate, stage->path(), directory, prepared->staged); }
+    catch (const std::exception& e) { failed(QString::fromUtf8(e.what())); return; }
+    if (!c_.commitSave(std::move(prepared->candidate), target)) {
         rollback.rollback();
         QMessageBox::warning(this, "Could not save", c_.status);
         refresh();
@@ -1882,48 +1828,24 @@ void MainWindow::exportPackage() {
     QFileDialog dialog(this, "Export show package", suggested, "SimpleAVShow package (*.savpack)");
     dialog.setAcceptMode(QFileDialog::AcceptSave); dialog.setDefaultSuffix("savpack");
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
-    if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Export cancelled because the show changed."); return; }
+    if (!unchangedSince(initialRev, "Export")) return;
     auto target = dialog.selectedFiles().front();
     if (!isProjectPackage(target)) {
         target += ".savpack";
         if (QFileInfo::exists(target) && QMessageBox::question(this, "Replace package?", "A package with this name already exists. Replace it?", QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
-        if (!c_.canEdit() || c_.projectRevision() != initialRev) { c_.report("Export cancelled because the show changed."); return; }
+        if (!unchangedSince(initialRev, "Export")) return;
     }
     writePackage(target);
 }
 void MainWindow::writePackage(const QString& path) {
     if (!c_.canEdit()) return;
-    const quint64 lease = c_.acquireBusy();
-    if (!lease) { c_.report("Wait for the current file operation to finish"); return; }
-    updatePlayback();
-    PackageProgress progress("Collecting show and media into a package…", QString(), 0, 0, this);
-    progress.setWindowTitle("Exporting show package");
-    progress.setWindowModality(Qt::WindowModal); progress.setMinimumDuration(0);
-    progress.setAutoClose(false); progress.setAutoReset(false); progress.setCancelButton(nullptr);
-    QFutureWatcher<QString> watcher;
-    QEventLoop loop;
-    bool completed = false;
-    QString error;
-    connect(&watcher, &QFutureWatcher<QString>::finished, &loop, [&] {
-        error = watcher.result();
-        completed = true;
-        c_.releaseBusy(lease);
-        progress.hide();
-        loop.quit();
-    });
-    const Project snapshot = c_.project;
-    watcher.setFuture(QtConcurrent::run([snapshot, path] {
-        try { writeProjectPackage(snapshot, path); return QString(); }
+    const auto error = waitBusy("Exporting show package", "Collecting show and media into a package…", [project = c_.project, path] {
+        try { writeProjectPackage(project, path); return QString(); }
         catch (const std::exception& e) { return QString::fromUtf8(e.what()); }
-    }));
-    progress.show();
-    if (!completed) loop.exec();
-    if (!error.isEmpty()) {
-        c_.report("Package failed: " + error);
-        QMessageBox::warning(this, "Could not write package", error);
-    } else {
-        c_.report("Exported " + QFileInfo(path).fileName());
-    }
+    });
+    if (!error) return;
+    if (error->isEmpty()) c_.report("Exported " + QFileInfo(path).fileName());
+    else { c_.report("Package failed: " + *error); QMessageBox::warning(this, "Could not write package", *error); }
     refresh();
 }
 void MainWindow::offerUntitledRecovery() {
@@ -1935,32 +1857,29 @@ void MainWindow::offerUntitledRecovery() {
     if (answer == QMessageBox::Yes) openPath(sidecar.filePath());
     else QFile::remove(sidecar.filePath());
 }
-bool MainWindow::checkDiscard(quint64* confirmedRev, bool* shouldDiscardAutosave) {
+bool MainWindow::unchangedSince(quint64 revision, const QString& action) {
+    if (c_.canEdit() && c_.projectRevision() == revision) return true;
+    c_.report(action + " cancelled because the show changed.");
+    return false;
+}
+void MainWindow::replaceShow(const std::function<void(bool)>& replace) {
+    bool discardAutosave = false;
+    // Playback can start while the operator is asked about unsaved changes.
+    if (c_.canEdit() && checkDiscard(discardAutosave) && c_.canEdit()) replace(discardAutosave);
+}
+bool MainWindow::checkDiscard(bool& discardAutosave) {
     commitInspector(); // Typed text counts as an unsaved change before deciding whether to ask.
-    if (shouldDiscardAutosave) *shouldDiscardAutosave = false;
-    if (!c_.dirty) {
-        if (confirmedRev) *confirmedRev = c_.projectRevision();
-        return true;
-    }
+    discardAutosave = false;
+    if (!c_.dirty) return true;
     const quint64 before = c_.projectRevision();
-    const auto result = QMessageBox::question(this, "Unsaved show", "Save changes to this show?", QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-    if (result == QMessageBox::Cancel) return false;
-    if (result == QMessageBox::Save) {
-        if (c_.projectRevision() != before) {
-            c_.report("Save cancelled because the show changed while the prompt was open.");
-            return false;
-        }
-        save();
-        if (c_.dirty) return false;
-        if (confirmedRev) *confirmedRev = c_.projectRevision();
-        return true;
-    }
+    const auto answer = QMessageBox::question(this, "Unsaved show", "Save changes to this show?", QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer != QMessageBox::Save && answer != QMessageBox::Discard) return false;
     if (c_.projectRevision() != before) {
-        c_.report("Discard cancelled because the show changed while the prompt was open.");
+        c_.report(QString(answer == QMessageBox::Save ? "Save" : "Discard") + " cancelled because the show changed while the prompt was open.");
         return false;
     }
-    if (shouldDiscardAutosave) *shouldDiscardAutosave = true;
-    if (confirmedRev) *confirmedRev = before;
+    if (answer == QMessageBox::Save) { save(); return !c_.dirty; }
+    discardAutosave = true;
     return true;
 }
 bool MainWindow::isLive() const {
@@ -1982,15 +1901,11 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         confirmedLiveStop = true;
         if (c_.busy) { c_.report("Wait for media preparation to finish before closing"); event->ignore(); return; }
     }
-    quint64 confirmedRev = 0;
-    bool shouldDiscardAutosave = false;
-    if (!checkDiscard(&confirmedRev, &shouldDiscardAutosave) || c_.busy || c_.projectRevision() != confirmedRev || (!confirmedLiveStop && isLive())) {
-        if (!confirmedLiveStop && isLive()) c_.report("Quit cancelled because playback or Show mode became active.");
-        else if (c_.projectRevision() != confirmedRev) c_.report("Quit cancelled because the show changed.");
-        event->ignore();
-        return;
-    }
-    if (shouldDiscardAutosave) c_.discardAutosave();
+    bool discardAutosave = false;
+    const bool discarded = checkDiscard(discardAutosave), started = !confirmedLiveStop && isLive();
+    if (started) c_.report("Quit cancelled because playback or Show mode became active.");
+    if (!discarded || c_.busy || started) { event->ignore(); return; }
+    if (discardAutosave) c_.discardAutosave();
     if (agentChat_) agentChat_->shutdown();
     c_.stopAll(); event->accept();
 }
@@ -2158,9 +2073,9 @@ void MainWindow::showUpdate() {
     auto* status = new QLabel(advice); status->setObjectName("updateStatus"); status->setWordWrap(true); layout->addWidget(status);
     auto* progress = new QProgressBar; progress->setTextVisible(false); progress->setFixedHeight(6); progress->hide(); layout->addWidget(progress);
     auto* row = new QHBoxLayout; layout->addLayout(row);
-    auto* skip = button("Skip this version", row); skip->setObjectName("skipUpdateButton"); row->addStretch();
+    auto* skip = button("Skip this version", row, "skipUpdateButton"); row->addStretch();
     auto* later = button("Later", row);
-    auto* go = button(install ? "Install and restart" : "Open download page", row); go->setObjectName("installUpdateButton"); theme::setRole(go, "primary"); go->setDefault(true);
+    auto* go = button(install ? "Install and restart" : "Open download page", row, "installUpdateButton"); theme::setRole(go, "primary"); go->setDefault(true);
     connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
     connect(skip, &QPushButton::clicked, &dialog, [&] { updates_.skip(); dialog.reject(); });
     QString installer;
@@ -2197,19 +2112,18 @@ void MainWindow::remoteSettings() {
     auto* links = new QTextEdit; links->setObjectName("remoteLinks"); links->setReadOnly(true); links->setMaximumHeight(96);
     links->setStyleSheet("font-family: 'Menlo', 'Consolas'; font-size: 14px;"); form->addRow("Open on the phone", links);
     auto* actions = new QHBoxLayout; layout->addLayout(actions);
-    auto* copy = button("Copy link", actions); copy->setObjectName("copyRemoteLink");
-    auto* change = button("Change link…", actions); change->setObjectName("changeRemoteLink");
+    auto* copy = button("Copy link", actions, "copyRemoteLink");
+    auto* change = button("Change link…", actions, "changeRemoteLink");
     change->setToolTip("Phones using the current link stop working until they open the new one");
     actions->addStretch();
     auto* status = new QLabel; status->setObjectName("remoteStatus"); status->setWordWrap(true); layout->addWidget(status);
-    auto* note = new QLabel("The link stays the same between sessions, so the page can be bookmarked or added to the home screen. "
-        "Keep the phone awake and charged; the page shows when its connection drops. Stop All needs two taps on the phone.");
-    note->setWordWrap(true); note->setProperty("tone", "muted"); layout->addWidget(note);
+    auto* note = theme::note("The link stays the same between sessions, so the page can be bookmarked or added to the home screen. "
+        "Keep the phone awake and charged; the page shows when its connection drops. Stop All needs two taps on the phone."); layout->addWidget(note);
     layout->addStretch();
     const auto updateStatus = [&] {
         const int devices = remote_.clients();
         status->setText(!remote_.running() ? "Disabled." : remote_.links().isEmpty() ? "No network connection found. Connect this computer to the phone's network." :
-            devices ? QString("%1 device%2 connected.").arg(devices).arg(devices == 1 ? "" : "s") : "Waiting for a phone to open the link.");
+            devices ? counted(devices, "device") + " connected." : "Waiting for a phone to open the link.");
     };
     bool lastRunning = remote_.running();
     int lastSavedPort = remote_.running() ? remote_.port() : settings::remotePort();
