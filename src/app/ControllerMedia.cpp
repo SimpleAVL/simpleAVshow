@@ -1,4 +1,5 @@
 #include "app/Controller.h"
+#include "app/Relink.h"
 #include "media/AudioSources.h"
 #include <QSet>
 #include <algorithm>
@@ -54,20 +55,15 @@ Controller::AudioSwap Controller::replaceAudio(const QMap<QString, std::shared_p
     emit changed(); return outcome;
 }
 
-bool Controller::needsRelink(const MediaAsset& a) {
-    const bool readsSource = a.audio && a.audio->storage && a.audio->storage->readsSource();
-    return a.offline || ((a.video || readsSource) && !a.path.isEmpty() && !detail::present(a.path));
-}
-
 std::vector<MediaAsset> Controller::mediaToRelink() const {
     std::vector<MediaAsset> missing;
     std::copy_if(project.assets.cbegin(), project.assets.cend(), std::back_inserter(missing), needsRelink);
     return missing;
 }
 
-bool Controller::relink(const std::vector<MediaAsset>& found) {
-    if (!edit([&](Project& p) { for (const auto& a : found) p.assets.insert(a.id, a); })) return false;
-    if (!armFailed_ && mediaToRelink().empty()) playbackProblem.clear(); // Still disarmed: keep that warning.
+bool Controller::relink(const RelinkSearch& search) {
+    if (!edit([&](Project& p) { for (const auto& a : search.found) p.assets.insert(a.id, a); })) return false;
+    if (!armFailed_ && search.found.size() == search.missing) playbackProblem.clear(); // Still disarmed: keep that warning.
     return true;
 }
 

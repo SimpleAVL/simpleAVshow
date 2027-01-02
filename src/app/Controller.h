@@ -20,6 +20,7 @@
 #include <atomic>
 
 namespace sav {
+struct RelinkSearch;
 class Controller : public QObject {
     Q_OBJECT
 public:
@@ -89,13 +90,10 @@ public:
     QString missingMediaWarning() const;
     // Starts a background check of the show's media unless one is running; wait finishes it (tests).
     void checkMediaInBackground(bool wait = false);
-    // Whether an asset needs relinking: offline since opening, or its file is gone though playback
-    // needs it (a video, or audio read from its original rather than a prepared cache).
-    static bool needsRelink(const MediaAsset& asset);
     std::vector<MediaAsset> mediaToRelink() const;
-    // Puts found replacements in place of the assets with the same ids, as one undo step. Once nothing is
-    // missing, the playback warning goes too.
-    bool relink(const std::vector<MediaAsset>& found);
+    // Puts the replacements a search found in place of the assets with the same ids, as one undo step. Once
+    // nothing is missing, the playback warning goes too.
+    bool relink(const RelinkSearch& search);
     // Problems worth fixing before a performance; empty when the show is ready.
     QStringList preflight(bool probeHardware = true);
     // Playback preferences for this machine, remembered across sessions.

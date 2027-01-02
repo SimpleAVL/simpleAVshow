@@ -114,19 +114,18 @@ void MainWindow::relinkMedia(bool afterOpening) {
     const QString folder = QFileDialog::getExistingDirectory(this, "Folder containing the missing media");
     if (folder.isEmpty()) return;
     if (!unchangedSince(initialRev, "Relink")) return;
-    const auto wanted = c_.mediaToRelink();
-    if (wanted.empty()) { c_.report("All media is online."); return; }
-    runBusy("Searching for missing media…", [folder, wanted] { return findMissingMedia(folder, wanted); }, [this, initialRev](const RelinkSearch& result) {
+    runBusy("Searching for missing media…", [folder, assets = c_.project.assets] { return findMissingMedia(folder, {assets.cbegin(), assets.cend()}); }, [this, initialRev](const RelinkSearch& result) {
         if (!unchangedSince(initialRev, "Relink")) return;
+        if (!result.missing) { c_.report("All media is online."); return; }
         // A replacement the show cannot use (shorter than a clip needs) is rejected as a whole; say why.
         auto errors = result.errors; std::size_t relinked = 0;
         for (const auto& item : result.ambiguous)
             errors << QString("%1: %2 files fit equally well. Choose a folder that contains only the right one.\n%3").arg(item.name).arg(item.files.size()).arg(item.files.join("\n"));
         if (!result.found.empty()) {
-            if (c_.relink(result.found)) relinked = result.found.size();
+            if (c_.relink(result)) relinked = result.found.size();
             else errors << "The found files do not fit the show: " + c_.status;
         }
-        const auto remaining = c_.mediaToRelink().size();
+        const auto remaining = result.missing - relinked;
         const QString summary = "Relinked " + counted(static_cast<qsizetype>(relinked), "media file") + "." +
             (remaining ? QString(" %1 still missing.").arg(remaining) : "");
         if (!errors.isEmpty()) QMessageBox::warning(this, "Some media could not be relinked", summary + "\n\n" + errors.join("\n\n"));

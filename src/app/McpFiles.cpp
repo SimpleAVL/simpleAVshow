@@ -74,22 +74,14 @@ void McpServer::relinkMedia(const Call& call) {
     checkWrite(call.arguments);
     checkJobSlot();
     const QString folder = existingFolder(stringArg(call.arguments, "directory").trimmed());
-    auto missing = c_.mediaToRelink();
-    const auto report = [this, finish = call.finish](const QJsonObject& relink) {
-        auto result = snapshot(); result.insert("relink", relink); finish(toolResult(result));
-    };
-    if (missing.empty()) {
-        report({{"relinked", 0}, {"remaining_offline", 0}, {"ambiguous", QJsonArray{}}, {"errors", QJsonArray{}}});
-        return;
-    }
-    runJob(call.cancelled, acquireBusyLease(call.cancelled), [folder, missing = std::move(missing), cancelled = call.cancelled, editCancelled = editSessionCancelled_] {
+    runJob(call.cancelled, acquireBusyLease(call.cancelled), [folder, assets = c_.project.assets, cancelled = call.cancelled, editCancelled = editSessionCancelled_] {
         constexpr int maxScanned = 32768;
-        return findMissingMedia(folder, missing, maxScanned, [&] { return cancelled->load() || editCancelled->load(); });
-    }, [this, report, revision = revision_, permission = editGeneration_, finish = call.finish](const RelinkSearch& search) {
+        return findMissingMedia(folder, {assets.cbegin(), assets.cend()}, maxScanned, [&] { return cancelled->load() || editCancelled->load(); });
+    }, [this, revision = revision_, permission = editGeneration_, finish = call.finish](const RelinkSearch& search) {
         if (!mayStillEdit(permission)) { finish(errorResult("Relink finished, but editing is no longer permitted or is locked")); return; }
         if (revision_ != revision) { finish(errorResult("Revision conflict during relink; read get_show and retry")); return; }
         if (!search.found.empty()) {
-            if (!c_.relink(search.found)) { finish(errorResult(c_.status)); return; }
+            if (!c_.relink(search)) { finish(errorResult(c_.status)); return; }
             const QString summary = "Agent relinked " + counted(search.found.size(), "media file") + ".";
             c_.report(summary);
             emit showModified(summary);
@@ -101,13 +93,13 @@ void McpServer::relinkMedia(const Call& call) {
             return result;
         };
         QJsonObject relink{{"relinked", static_cast<int>(search.found.size())},
-            {"remaining_offline", static_cast<int>(c_.mediaToRelink().size())}, {"ambiguous", candidates(search.ambiguous)},
+            {"remaining_offline", static_cast<int>(search.missing - search.found.size())}, {"ambiguous", candidates(search.ambiguous)},
             {"errors", QJsonArray::fromStringList(search.errors)}, {"truncated", search.truncated}};
         if (search.truncated) {
             relink.insert("partial_candidates", candidates(search.partial));
             relink.insert("note", "Directory scan reached the safety limit before completing; no media was relinked. Narrow the directory and retry.");
         }
-        report(relink);
+        auto result = snapshot(); result.insert("relink", relink); finish(toolResult(result));
     });
 }
 

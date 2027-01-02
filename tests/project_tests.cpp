@@ -133,7 +133,7 @@ private slots:
         const auto missing = [](const QString& id, const QString& path) { MediaAsset a; a.id = id; a.name = id; a.path = path; a.binId = "bin"; a.offline = true; return a; };
         const auto search = findMissingMedia(dir.path(), {missing("one", "/old/act1/intro.wav"), missing("two", "/old/act2/INTRO.wav"),
             missing("unclear", "/old/act9/intro.wav"), missing("absent", "/old/outro.wav")});
-        QCOMPARE(search.found.size(), std::size_t{2}); QVERIFY(search.errors.isEmpty()); QVERIFY(!search.truncated);
+        QCOMPARE(search.missing, std::size_t{4}); QCOMPARE(search.found.size(), std::size_t{2}); QVERIFY(search.errors.isEmpty()); QVERIFY(!search.truncated);
         QCOMPARE(search.found[0].id, QString("one")); QVERIFY(search.found[0].path.endsWith("act1/intro.wav"));
         QCOMPARE(search.found[1].id, QString("two")); QVERIFY(search.found[1].path.endsWith("act2/intro.wav")); QCOMPARE(search.found[1].binId, QString("bin"));
         QCOMPARE(search.ambiguous.size(), std::size_t{1}); QCOMPARE(search.ambiguous[0].id, QString("unclear")); QCOMPARE(search.ambiguous[0].files.size(), 3);
@@ -141,6 +141,11 @@ private slots:
         const auto cut = findMissingMedia(dir.path(), {missing("one", "/old/act1/intro.wav")}, 2);
         QVERIFY(cut.truncated); QVERIFY(cut.found.empty());
         QVERIFY(findMissingMedia(dir.path(), {missing("one", "/old/act1/intro.wav")}, 0, [] { return true; }).found.empty());
+        // The search itself picks out what is missing, so that looking for the files never holds up the controls.
+        MediaAsset here; here.id = "here"; here.video = true; here.path = dir.filePath("act1/intro.wav");
+        auto vanished = here; vanished.id = "vanished"; vanished.path = "/old/act1/intro.wav";
+        const auto mixed = findMissingMedia(dir.path(), {here, vanished});
+        QCOMPARE(mixed.missing, std::size_t{1}); QCOMPARE(mixed.found.size(), std::size_t{1}); QCOMPARE(mixed.found[0].id, QString("vanished"));
     }
     void relinkFromTheMenuRestoresEveryMissingFile() {
         QTemporaryDir dir; QDir().mkpath(dir.filePath("new/a")); QDir().mkpath(dir.filePath("new/b"));
